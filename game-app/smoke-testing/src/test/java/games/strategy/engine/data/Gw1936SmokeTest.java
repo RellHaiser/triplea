@@ -117,12 +117,17 @@ class Gw1936SmokeTest {
           data.getMap().getTerritories().stream()
               .mapToLong(t -> t.getUnitCollection().getUnitCount(player))
               .sum();
+      final int purchasable =
+          player.getProductionFrontier() == null
+              ? 0
+              : player.getProductionFrontier().getRules().size();
       log.info(
-          "GW1936 summary: {} owns {} land zones and {} units, {} PUs",
+          "GW1936 summary: {} owns {} land zones and {} units, {} PUs, {} purchase options",
           player.getName(),
           territories,
           units,
-          player.getResources().getQuantity("PUs"));
+          player.getResources().getQuantity("PUs"),
+          purchasable);
     }
   }
 }
