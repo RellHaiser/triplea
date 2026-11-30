@@ -48,7 +48,10 @@ public class GameTestUtils {
   }
 
   public static ServerGame setUpGameWithAis(String xmlName) {
-    Path xmlFilePath = Path.of("src", "test", "resources", "map-xmls", xmlName);
+    return setUpGameWithAis(Path.of("src", "test", "resources", "map-xmls", xmlName));
+  }
+
+  public static ServerGame setUpGameWithAis(Path xmlFilePath) {
     if (!Files.exists(xmlFilePath)) {
       throw new IllegalStateException(
           "Error, expected test file to exist: " + xmlFilePath.toAbsolutePath());

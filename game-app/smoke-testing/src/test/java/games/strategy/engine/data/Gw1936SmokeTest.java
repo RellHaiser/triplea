@@ -1,0 +1,128 @@
+package games.strategy.engine.data;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import games.strategy.engine.data.gameparser.GameParser;
+import games.strategy.engine.framework.ServerGame;
+import games.strategy.triplea.ResourceLoader;
+import games.strategy.triplea.ui.mapdata.MapData;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import lombok.extern.slf4j.Slf4j;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+/**
+ * Smoke test for the Global War 1936 game XMLs, which are generated outside this repository.
+ *
+ * <p>Set {@code GW1936_XML} to the generated game XML to enable it, for example:
+ *
+ * <pre>
+ * GW1936_XML=/path/to/build/maps/gw1936_test/map/games/gw1936_test.xml \
+ *   ./gradlew :smoke-testing:test --tests games.strategy.engine.data.Gw1936SmokeTest
+ * </pre>
+ *
+ * <p>Optional {@code GW1936_ROUNDS} sets how many all-AI rounds to play (default 3).
+ */
+@Slf4j
+@EnabledIfEnvironmentVariable(named = "GW1936_XML", matches = ".+")
+class Gw1936SmokeTest {
+  private static Path xml;
+  private static int rounds;
+
+  @BeforeAll
+  static void setUp() throws IOException {
+    GameTestUtils.setUp();
+    xml = Path.of(System.getenv("GW1936_XML"));
+    final String roundsValue = System.getenv("GW1936_ROUNDS");
+    rounds = roundsValue == null || roundsValue.isBlank() ? 3 : Integer.parseInt(roundsValue);
+  }
+
+  @Test
+  void parses() {
+    final GameData data =
+        GameParser.parse(xml, false).orElseThrow(() -> new AssertionError("parse failed: " + xml));
+    assertThat(data.getDiceSides()).isEqualTo(12);
+    assertThat(data.getPlayerList().getPlayers()).isNotEmpty();
+    assertThat(data.getMap().getTerritories()).isNotEmpty();
+  }
+
+  /** The map folder (the parent of games/) loads, and covers every territory and player. */
+  @Test
+  void mapFilesCoverTheGame() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Path mapFolder = xml.toAbsolutePath().getParent().getParent();
+    final MapData mapData = new MapData(new ResourceLoader(mapFolder));
+
+    assertThat(mapData.getMapDimensions().width).isPositive();
+    for (final Territory territory : data.getMap().getTerritories()) {
+      assertThat(mapData.getPolygons(territory)).as("polygons for %s", territory).isNotEmpty();
+      assertThat(mapData.getCenter(territory)).as("center for %s", territory).isNotNull();
+      assertThat(mapData.getPlacementPoints(territory))
+          .as("placement points for %s", territory)
+          .isNotEmpty();
+    }
+    assertThat(mapData.getTerritories())
+        .as("polygons.txt names must match the game XML")
+        .containsExactlyInAnyOrderElementsOf(
+            data.getMap().getTerritories().stream().map(Territory::getName).toList());
+    for (final GamePlayer player : data.getPlayerList().getPlayers()) {
+      assertThat(mapData.getPlayerColor(player.getName()))
+          .as("color for %s", player.getName())
+          .isNotNull();
+    }
+  }
+
+  @Test
+  void allAiGameRunsWithoutErrors() {
+    final ServerGame game = GameTestUtils.setUpGameWithAis(xml);
+    game.setStopGameOnDelegateExecutionStop(true);
+    try {
+      while (!game.isGameOver() && game.getData().getSequence().getRound() <= rounds) {
+        game.runNextStep();
+      }
+      log.info(
+          "GW1936 all-AI game reached round {} (game over: {})",
+          game.getData().getSequence().getRound(),
+          game.isGameOver());
+      logSummary(game.getData());
+      assertThat(game.getData().getSequence().getRound()).isGreaterThan(rounds);
+    } finally {
+      // Resets ProAI's static battle calculator so later tests see the right GameData.
+      game.stopGame();
+    }
+  }
+
+  /** Logs who is at war with whom, and territories and units per player. */
+  private static void logSummary(final GameData data) {
+    final List<GamePlayer> players = data.getPlayerList().getPlayers();
+    for (int i = 0; i < players.size(); i++) {
+      for (int j = i + 1; j < players.size(); j++) {
+        if (data.getRelationshipTracker().isAtWar(players.get(i), players.get(j))) {
+          log.info(
+              "GW1936 summary: {} at war with {}",
+              players.get(i).getName(),
+              players.get(j).getName());
+        }
+      }
+    }
+    for (final GamePlayer player : players) {
+      final long territories =
+          data.getMap().getTerritories().stream()
+              .filter(t -> !t.isWater() && t.isOwnedBy(player))
+              .count();
+      final long units =
+          data.getMap().getTerritories().stream()
+              .mapToLong(t -> t.getUnitCollection().getUnitCount(player))
+              .sum();
+      log.info(
+          "GW1936 summary: {} owns {} land zones and {} units, {} PUs",
+          player.getName(),
+          territories,
+          units,
+          player.getResources().getQuantity("PUs"));
+    }
+  }
+}
