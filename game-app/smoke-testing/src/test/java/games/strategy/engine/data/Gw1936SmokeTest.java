@@ -334,6 +334,46 @@ class Gw1936SmokeTest {
     return results.getAverageTuvOfUnitsLeftOver(costs, costs).getFirst();
   }
 
+  /**
+   * Capital Ships (13.1.6): each hit changes the ship into its damaged type (-2 attack and defense,
+   * -1 movement per hit for battleships), keeping its hits, and repairs change it back.
+   */
+  @Test
+  void capitalShipsChangeAsTheyTakeHits() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final UnitTypeList types = data.getUnitTypeList();
+    Assumptions.assumeTrue(
+        types.getUnitType("heavy_battleship_damaged2").isPresent(), "maps with Capital Ships");
+    final UnitType heavy = types.getUnitTypeOrThrow("heavy_battleship");
+    final UnitType damaged1 = types.getUnitTypeOrThrow("heavy_battleship_damaged");
+    final UnitType damaged2 = types.getUnitTypeOrThrow("heavy_battleship_damaged2");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+
+    assertThat(heavy.getUnitAttachment().getWhenHitPointsDamagedChangesInto())
+        .containsOnlyKeys(1, 2);
+    assertThat(heavy.getUnitAttachment().getWhenHitPointsDamagedChangesInto().get(1).getSecond())
+        .isEqualTo(damaged1);
+    assertThat(damaged1.getUnitAttachment().getWhenHitPointsDamagedChangesInto().get(2).getSecond())
+        .isEqualTo(damaged2);
+    assertThat(
+            damaged2.getUnitAttachment().getWhenHitPointsRepairedChangesInto().get(0).getSecond())
+        .isEqualTo(heavy);
+    assertThat(
+            List.of(
+                damaged1.getUnitAttachment().getAttack(germany),
+                damaged1.getUnitAttachment().getMovement(germany),
+                damaged2.getUnitAttachment().getDefense(germany),
+                damaged2.getUnitAttachment().getMovement(germany)))
+        .as("heavy battleship 10/10, movement 3: -2/-2/-1 per hit")
+        .containsExactly(8, 2, 6, 1);
+    assertThat(damaged2.getUnitAttachment().getHitPoints()).isEqualTo(3);
+    assertThat(damaged2.getUnitAttachment().getTuv()).isEqualTo(21);
+    assertThat(
+            germany.getProductionFrontier().getRules().stream()
+                .map(rule -> rule.getAnyResultKey().getName()))
+        .noneMatch(name -> name.contains("_damaged"));
+  }
+
   private static PowerStrengthAndRolls strengths(
       final GameData data, final List<Unit> units, final Territory site, final boolean attacking) {
     return PowerStrengthAndRolls.build(
