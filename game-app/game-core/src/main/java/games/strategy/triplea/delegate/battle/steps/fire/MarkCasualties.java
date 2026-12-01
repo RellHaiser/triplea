@@ -80,7 +80,8 @@ public class MarkCasualties implements BattleStep {
     if (returnFire == MustFightBattle.ReturnFire.SUBS) {
       battleActions.removeUnits(
           CollectionUtils.getMatches(
-              fireRoundState.getCasualties().getKilled(), Matches.unitIsFirstStrike().negate()),
+              fireRoundState.getCasualties().getKilled(),
+              Matches.unitIsFirstStrike(battleState.getStatus().getRound()).negate()),
           bridge,
           battleState.getBattleSite(),
           side.getOpposite());

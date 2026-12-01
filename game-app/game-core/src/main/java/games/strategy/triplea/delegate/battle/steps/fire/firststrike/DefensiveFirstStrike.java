@@ -62,7 +62,9 @@ public class DefensiveFirstStrike implements BattleStep {
 
   private State calculateState() {
     if (battleState.filterUnits(ALIVE, side).stream()
-        .noneMatch(Matches.unitIsFirstStrikeOnDefense(battleState.getGameData().getProperties()))) {
+        .noneMatch(
+            Matches.unitIsFirstStrikeOnDefense(
+                battleState.getGameData().getProperties(), battleState.getStatus().getRound()))) {
       return State.NOT_APPLICABLE;
     }
 

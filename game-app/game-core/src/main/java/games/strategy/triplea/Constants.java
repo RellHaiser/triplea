@@ -80,6 +80,7 @@ public interface Constants {
   String LIMIT_ROCKET_DAMAGE_PER_TURN = "Limit Rocket Damage Per Turn";
   String ALLIED_AIR_INDEPENDENT = "Allied Air Independent";
   String DEFENDING_SUBS_SNEAK_ATTACK = "Defending Subs Sneak Attack";
+  String ONLY_HIGHEST_COMBAT_MODIFIERS = "Only Highest Combat Bonus And Penalty Apply";
   String ATTACKER_RETREAT_PLANES = "Attacker Retreat Planes";
   String NAVAL_BOMBARD_CASUALTIES_RETURN_FIRE = "Naval Bombard Casualties Return Fire";
   String SURVIVING_AIR_MOVE_TO_LAND = "Surviving Air Move To Land";

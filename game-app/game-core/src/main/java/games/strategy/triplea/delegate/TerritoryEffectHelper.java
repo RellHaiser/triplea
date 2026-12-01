@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -23,6 +24,19 @@ public final class TerritoryEffectHelper {
     return TerritoryAttachment.get(location)
         .map(TerritoryAttachment::getTerritoryEffect)
         .orElse(new ArrayList<>());
+  }
+
+  /** The combat bonus or penalty of each territory effect, one entry per effect that has one. */
+  public static List<Integer> getTerritoryCombatModifiers(
+      final UnitType type, final Collection<TerritoryEffect> effects, final boolean defending) {
+    final List<Integer> modifiers = new ArrayList<>();
+    for (final TerritoryEffect effect : effects) {
+      final int modifier = TerritoryEffectAttachment.get(effect).getCombatEffect(type, defending);
+      if (modifier != 0) {
+        modifiers.add(modifier);
+      }
+    }
+    return modifiers;
   }
 
   public static int getTerritoryCombatBonus(

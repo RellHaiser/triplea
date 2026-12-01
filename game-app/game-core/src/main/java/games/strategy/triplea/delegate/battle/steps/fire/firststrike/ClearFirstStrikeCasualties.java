@@ -42,7 +42,8 @@ public class ClearFirstStrikeCasualties implements BattleStep {
   }
 
   private State calculateOffenseState() {
-    if (battleState.filterUnits(ALIVE, OFFENSE).stream().anyMatch(Matches.unitIsFirstStrike())) {
+    if (battleState.filterUnits(ALIVE, OFFENSE).stream()
+        .anyMatch(Matches.unitIsFirstStrike(battleState.getStatus().getRound()))) {
       final boolean canSneakAttack =
           battleState.filterUnits(ALIVE, DEFENSE).stream().noneMatch(Matches.unitIsDestroyer());
       if (canSneakAttack) {
@@ -54,7 +55,9 @@ public class ClearFirstStrikeCasualties implements BattleStep {
 
   private State calculateDefenseState() {
     if (battleState.filterUnits(ALIVE, DEFENSE).stream()
-        .anyMatch(Matches.unitIsFirstStrikeOnDefense(battleState.getGameData().getProperties()))) {
+        .anyMatch(
+            Matches.unitIsFirstStrikeOnDefense(
+                battleState.getGameData().getProperties(), battleState.getStatus().getRound()))) {
       final GameState gameData = battleState.getGameData();
       // WWW2V2 always gives defending subs sneak attack
       final boolean canSneakAttack =

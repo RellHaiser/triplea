@@ -143,6 +143,10 @@ public class UnitAttachment extends DefaultAttachment {
   private boolean canEvade = false;
 
   private boolean isFirstStrike = false;
+  // The number of battle rounds, from the first, in which isFirstStrike applies (-1 or 0 = every
+  // round).
+  // In later rounds the unit fires with the other units.
+  @Getter private int firstStrikeRounds = -1;
   private @Nullable Set<UnitType> canNotTarget = null;
   private @Nullable Set<UnitType> canNotBeTargetedBy = null;
   private boolean canMoveThroughEnemies = false;
@@ -741,6 +745,25 @@ public class UnitAttachment extends DefaultAttachment {
 
   public boolean getIsFirstStrike() {
     return isFirstStrike || isSub || isSuicide;
+  }
+
+  private void setFirstStrikeRounds(final String s) throws GameParseException {
+    final int rounds = getInt(s);
+    if (rounds < -1 || rounds == 0) {
+      throw new GameParseException(
+          "firstStrikeRounds must be positive (or -1 for every round) " + thisErrorMsg());
+    }
+    firstStrikeRounds = rounds;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setFirstStrikeRounds(final Integer s) {
+    firstStrikeRounds = s;
+    return this;
+  }
+
+  private void resetFirstStrikeRounds() {
+    firstStrikeRounds = -1;
   }
 
   private void setCanMoveThroughEnemies(final Boolean s) {
@@ -3567,6 +3590,13 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setIsFirstStrike,
                   this::getIsFirstStrike,
                   () -> false));
+      case "firstStrikeRounds" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setFirstStrikeRounds,
+                  this::setFirstStrikeRounds,
+                  this::getFirstStrikeRounds,
+                  this::resetFirstStrikeRounds));
       case "canNotTarget" ->
           Optional.of(
               MutableProperty.of(

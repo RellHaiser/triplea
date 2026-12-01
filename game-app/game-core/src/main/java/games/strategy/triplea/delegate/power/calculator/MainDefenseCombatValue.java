@@ -7,11 +7,13 @@ import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import javax.annotation.Nonnull;
 import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.Value;
@@ -62,7 +64,8 @@ class MainDefenseCombatValue implements CombatValue {
         gameDiceSides,
         territoryEffects,
         strengthSupportFromFriends.copy(),
-        strengthSupportFromEnemies.copy());
+        strengthSupportFromEnemies.copy(),
+        CombatModifiers.onlyHighest(gameSequence));
   }
 
   @Override
@@ -132,6 +135,7 @@ class MainDefenseCombatValue implements CombatValue {
   }
 
   @Value
+  @AllArgsConstructor
   static class MainDefenseStrength implements StrengthCalculator {
 
     GameSequence gameSequence;
@@ -139,6 +143,22 @@ class MainDefenseCombatValue implements CombatValue {
     @Nonnull Collection<TerritoryEffect> territoryEffects;
     AvailableSupports supportFromFriends;
     AvailableSupports supportFromEnemies;
+    boolean onlyHighestModifiers;
+
+    MainDefenseStrength(
+        final GameSequence gameSequence,
+        final int gameDiceSides,
+        final Collection<TerritoryEffect> territoryEffects,
+        final AvailableSupports supportFromFriends,
+        final AvailableSupports supportFromEnemies) {
+      this(
+          gameSequence,
+          gameDiceSides,
+          territoryEffects,
+          supportFromFriends,
+          supportFromEnemies,
+          false);
+    }
 
     @Override
     public StrengthValue getStrength(final Unit unit) {
@@ -148,6 +168,17 @@ class MainDefenseCombatValue implements CombatValue {
         // if first turn is limited, the strength is a max of 1 and no friendly support
         strength = Math.min(1, strength);
         allowFriendly = false;
+      }
+      if (onlyHighestModifiers) {
+        final List<Integer> modifiers =
+            new ArrayList<>(
+                TerritoryEffectHelper.getTerritoryCombatModifiers(
+                    unit.getType(), territoryEffects, true));
+        if (allowFriendly) {
+          modifiers.addAll(supportFromFriends.giveSupportModifiersToUnit(unit));
+        }
+        modifiers.addAll(supportFromEnemies.giveSupportModifiersToUnit(unit));
+        return StrengthValue.of(gameDiceSides, CombatModifiers.apply(strength, modifiers));
       }
       StrengthValue strengthValue =
           StrengthValue.of(gameDiceSides, strength)

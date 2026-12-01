@@ -6,11 +6,13 @@ import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import javax.annotation.Nonnull;
 import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.Value;
@@ -61,7 +63,8 @@ class MainOffenseCombatValue implements CombatValue {
         gameDiceSides,
         territoryEffects,
         strengthSupportFromFriends.copy(),
-        strengthSupportFromEnemies.copy());
+        strengthSupportFromEnemies.copy(),
+        CombatModifiers.onlyHighest(gameSequence));
   }
 
   @Override
@@ -131,16 +134,39 @@ class MainOffenseCombatValue implements CombatValue {
   }
 
   @Value
+  @AllArgsConstructor
   static class MainOffenseStrength implements StrengthCalculator {
 
     int gameDiceSides;
     @Nonnull Collection<TerritoryEffect> territoryEffects;
     AvailableSupports supportFromFriends;
     AvailableSupports supportFromEnemies;
+    boolean onlyHighestModifiers;
+
+    MainOffenseStrength(
+        final int gameDiceSides,
+        final Collection<TerritoryEffect> territoryEffects,
+        final AvailableSupports supportFromFriends,
+        final AvailableSupports supportFromEnemies) {
+      this(gameDiceSides, territoryEffects, supportFromFriends, supportFromEnemies, false);
+    }
 
     @Override
     public StrengthValue getStrength(final Unit unit) {
       final UnitAttachment ua = unit.getUnitAttachment();
+      if (onlyHighestModifiers) {
+        final List<Integer> modifiers = new ArrayList<>();
+        if (ua.getIsMarine() != 0 && unit.getWasAmphibious()) {
+          modifiers.add(ua.getIsMarine());
+        }
+        modifiers.addAll(
+            TerritoryEffectHelper.getTerritoryCombatModifiers(
+                unit.getType(), territoryEffects, false));
+        modifiers.addAll(supportFromFriends.giveSupportModifiersToUnit(unit));
+        modifiers.addAll(supportFromEnemies.giveSupportModifiersToUnit(unit));
+        return StrengthValue.of(
+            gameDiceSides, CombatModifiers.apply(ua.getAttack(unit.getOwner()), modifiers));
+      }
       int strength = ua.getAttack(unit.getOwner());
       if (ua.getIsMarine() != 0 && unit.getWasAmphibious()) {
         strength += ua.getIsMarine();

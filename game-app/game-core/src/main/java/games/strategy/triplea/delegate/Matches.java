@@ -96,7 +96,12 @@ public final class Matches {
   }
 
   public static Predicate<Unit> unitHasSubBattleAbilities() {
-    return unitCanEvade().or(unitIsFirstStrike()).or(unitCanNotBeTargetedByAll());
+    // first strike limited to some rounds (e.g. artillery on the first round) is not a sub ability
+    final Predicate<Unit> firstStrikeEveryRound =
+        unit ->
+            unit.getUnitAttachment().getIsFirstStrike()
+                && unit.getUnitAttachment().getFirstStrikeRounds() <= 0;
+    return unitCanEvade().or(firstStrikeEveryRound).or(unitCanNotBeTargetedByAll());
   }
 
   public static Predicate<Unit> unitCanEvade() {
@@ -107,8 +112,28 @@ public final class Matches {
     return unit -> unit.getUnitAttachment().getIsFirstStrike();
   }
 
+  /** First strike in the given battle round (honours {@code firstStrikeRounds}). */
+  public static Predicate<Unit> unitIsFirstStrike(final int battleRound) {
+    return unit -> {
+      final UnitAttachment ua = unit.getUnitAttachment();
+      final int rounds = ua.getFirstStrikeRounds();
+      return ua.getIsFirstStrike() && (rounds <= 0 || battleRound <= rounds);
+    };
+  }
+
   public static Predicate<Unit> unitIsFirstStrikeOnDefense(final GameProperties properties) {
-    Predicate<Unit> matcher = Matches.unitIsFirstStrike();
+    return unitIsFirstStrikeOnDefense(properties, unitIsFirstStrike());
+  }
+
+  /** First strike on defense in the given battle round (honours {@code firstStrikeRounds}). */
+  public static Predicate<Unit> unitIsFirstStrikeOnDefense(
+      final GameProperties properties, final int battleRound) {
+    return unitIsFirstStrikeOnDefense(properties, unitIsFirstStrike(battleRound));
+  }
+
+  private static Predicate<Unit> unitIsFirstStrikeOnDefense(
+      final GameProperties properties, final Predicate<Unit> firstStrike) {
+    Predicate<Unit> matcher = firstStrike;
 
     // units with the deprecated isSuicide attribute automatically get isFirstStrike
     // but they shouldn't have first strike on defense if

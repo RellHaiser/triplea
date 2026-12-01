@@ -2,9 +2,11 @@ package games.strategy.triplea.delegate.power.calculator;
 
 import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.UnitSupportAttachment;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.AccessLevel;
@@ -122,12 +124,21 @@ class AvailableSupports {
    * returned.
    */
   int giveSupportToUnit(final Unit unit) {
-    int amountOfSupportGiven = 0;
+    return giveSupportModifiersToUnit(unit).stream().mapToInt(Integer::intValue).sum();
+  }
+
+  /**
+   * Like {@link #giveSupportToUnit}, but returns each support given as a modifier of its own, for
+   * games where only the highest bonus and the highest penalty count.
+   */
+  List<Integer> giveSupportModifiersToUnit(final Unit unit) {
+    final List<Integer> modifiers = new ArrayList<>();
     for (final List<UnitSupportAttachment> rulesByBonusType : supportRules.values()) {
+      giveNotSupportedModifier(unit, rulesByBonusType).ifPresent(modifiers::add);
 
       int maxPerBonusType = rulesByBonusType.get(0).getBonusType().getCount();
       for (final UnitSupportAttachment rule : rulesByBonusType) {
-        if (!rule.getUnitType().contains(unit.getType())) {
+        if (rule.getWhenNotSupported() || !rule.getUnitType().contains(unit.getType())) {
           continue;
         }
 
@@ -137,7 +148,7 @@ class AvailableSupports {
           // requested position must be clamped to the current count.
           final int position = Math.min(i, getSupportersAvailable(rule));
           final Unit supporter = getNextAvailableSupporter(rule, position);
-          amountOfSupportGiven += rule.getBonus();
+          modifiers.add(rule.getBonus());
           unitsGivingSupport
               .computeIfAbsent(supporter, (newSupport) -> new IntegerMap<>())
               .add(unit, rule.getBonus());
@@ -149,7 +160,30 @@ class AvailableSupports {
         }
       }
     }
-    return amountOfSupportGiven;
+    return modifiers;
+  }
+
+  /**
+   * For {@code whenNotSupported} rules: a receiver that can still be paired with a supporter uses
+   * one up and gets nothing; one that cannot gets the rule's bonus.
+   */
+  private Optional<Integer> giveNotSupportedModifier(
+      final Unit unit, final List<UnitSupportAttachment> rules) {
+    final List<UnitSupportAttachment> matching =
+        rules.stream()
+            .filter(UnitSupportAttachment::getWhenNotSupported)
+            .filter(rule -> rule.getUnitType().contains(unit.getType()))
+            .toList();
+    if (matching.isEmpty()) {
+      return Optional.empty();
+    }
+    for (final UnitSupportAttachment rule : matching) {
+      if (getSupportersAvailable(rule) > 0) {
+        getNextAvailableSupporter(rule, 1);
+        return Optional.empty();
+      }
+    }
+    return Optional.of(matching.get(0).getBonus());
   }
 
   /**

@@ -157,6 +157,14 @@ public final class Properties implements Constants {
     return properties.get(DEFENDING_SUBS_SNEAK_ATTACK, false);
   }
 
+  /**
+   * Each unit gets only its highest combat bonus and its highest combat penalty each round (from
+   * terrain, supports and marines), and penalties never take a value below 1.
+   */
+  public static boolean getOnlyHighestCombatModifiers(final GameProperties properties) {
+    return properties.get(ONLY_HIGHEST_COMBAT_MODIFIERS, false);
+  }
+
   /** Attacker retreat planes from Amphib assault. */
   public static boolean getAttackerRetreatPlanes(final GameProperties properties) {
     return properties.get(ATTACKER_RETREAT_PLANES, false);

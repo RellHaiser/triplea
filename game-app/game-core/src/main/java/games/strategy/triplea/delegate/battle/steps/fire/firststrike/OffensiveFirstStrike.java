@@ -61,7 +61,8 @@ public class OffensiveFirstStrike implements BattleStep {
   }
 
   private State calculateState() {
-    if (battleState.filterUnits(ALIVE, side).stream().noneMatch(Matches.unitIsFirstStrike())) {
+    if (battleState.filterUnits(ALIVE, side).stream()
+        .noneMatch(Matches.unitIsFirstStrike(battleState.getStatus().getRound()))) {
       return State.NOT_APPLICABLE;
     }
 

@@ -73,6 +73,14 @@ public class UnitSupportAttachment extends DefaultAttachment {
     UNIT_TYPE(
         "unitType",
         a -> MutableProperty.of(a::setUnitType, a::setUnitType, a::getUnitType, a::resetUnitType)),
+    WHEN_NOT_SUPPORTED(
+        "whenNotSupported",
+        a ->
+            MutableProperty.of(
+                a::setWhenNotSupported,
+                a::setWhenNotSupported,
+                a::getWhenNotSupported,
+                a::resetWhenNotSupported)),
     ;
 
     @ToString.Include private final String value;
@@ -109,6 +117,9 @@ public class UnitSupportAttachment extends DefaultAttachment {
   private @Nullable BonusType bonusType = null;
   private @Nullable List<GamePlayer> players = null;
   private boolean impArtTech = false;
+  // Inverts the rule: each supporter pairs off one receiver, and the bonus goes to the receivers
+  // left without a supporter (e.g. -1 for artillery not paired 1:1 with infantry).
+  private boolean whenNotSupported = false;
   // strings
   // roll or strength or AAroll or AAstrength
   private @Nullable String dice;
@@ -345,6 +356,24 @@ public class UnitSupportAttachment extends DefaultAttachment {
 
   private void resetImpArtTech() {
     impArtTech = false;
+  }
+
+  private void setWhenNotSupported(final String value) {
+    whenNotSupported = getBool(value);
+  }
+
+  @VisibleForTesting
+  public UnitSupportAttachment setWhenNotSupported(final Boolean value) {
+    whenNotSupported = value;
+    return this;
+  }
+
+  public boolean getWhenNotSupported() {
+    return whenNotSupported;
+  }
+
+  private void resetWhenNotSupported() {
+    whenNotSupported = false;
   }
 
   @Nullable

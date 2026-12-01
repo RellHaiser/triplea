@@ -116,8 +116,9 @@ public class FiringGroupSplitterGeneral
   private Predicate<Unit> getFiringUnitPredicate(final BattleState battleState) {
     final Predicate<Unit> predicate =
         (side == OFFENSE)
-            ? Matches.unitIsFirstStrike()
-            : Matches.unitIsFirstStrikeOnDefense(battleState.getGameData().getProperties());
+            ? Matches.unitIsFirstStrike(battleState.getStatus().getRound())
+            : Matches.unitIsFirstStrikeOnDefense(
+                battleState.getGameData().getProperties(), battleState.getStatus().getRound());
     return type == Type.NORMAL ? predicate.negate() : predicate;
   }
 

@@ -5,11 +5,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import games.strategy.engine.data.gameparser.GameParser;
 import games.strategy.engine.framework.ServerGame;
 import games.strategy.triplea.ResourceLoader;
+import games.strategy.triplea.delegate.TerritoryEffectHelper;
+import games.strategy.triplea.delegate.battle.BattleState;
+import games.strategy.triplea.delegate.power.calculator.CombatValueBuilder;
+import games.strategy.triplea.delegate.power.calculator.PowerStrengthAndRolls;
 import games.strategy.triplea.ui.mapdata.MapData;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -129,5 +135,57 @@ class Gw1936SmokeTest {
           player.getResources().getQuantity("PUs"),
           purchasable);
     }
+  }
+
+  /**
+   * Rule 0.5 (only the highest bonus and penalty), 13.1.1 (infantry +1 paired with artillery) and
+   * 13.1.3 (artillery -1 unless paired), on the full map.
+   */
+  @Test
+  void combatValuesFollowTheModifierRules() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory albania = data.getMap().getTerritoryOrNull("Albania");
+    final Territory paris = data.getMap().getTerritoryOrNull("Paris");
+    Assumptions.assumeTrue(albania != null && paris != null, "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final List<Unit> attackers = new ArrayList<>();
+    attackers.addAll(data.getUnitTypeList().getUnitTypeOrThrow("infantry").createTemp(1, germany));
+    attackers.addAll(data.getUnitTypeList().getUnitTypeOrThrow("artillery").createTemp(2, germany));
+
+    // Albania is mountains (-1 to attacking land units)
+    final PowerStrengthAndRolls inMountains = strengths(data, attackers, albania, true);
+    assertThat(inMountains.getStrength(attackers.get(0)))
+        .as("infantry: 2, +1 paired with artillery, -1 mountains")
+        .isEqualTo(2);
+    assertThat(
+            List.of(
+                inMountains.getStrength(attackers.get(1)),
+                inMountains.getStrength(attackers.get(2))))
+        .as("artillery: 3 -1 mountains; the unpaired one's -1 does not add to it")
+        .containsExactly(2, 2);
+
+    // Paris is a city: +1 to defending infantry-class units
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    final List<Unit> defenders =
+        data.getUnitTypeList().getUnitTypeOrThrow("infantry").createTemp(1, france);
+    assertThat(strengths(data, defenders, paris, false).getStrength(defenders.get(0)))
+        .as("infantry defending in a city: 4 + 1")
+        .isEqualTo(5);
+  }
+
+  private static PowerStrengthAndRolls strengths(
+      final GameData data, final List<Unit> units, final Territory site, final boolean attacking) {
+    return PowerStrengthAndRolls.build(
+        units,
+        CombatValueBuilder.mainCombatValue()
+            .enemyUnits(List.of())
+            .friendlyUnits(units)
+            .side(attacking ? BattleState.Side.OFFENSE : BattleState.Side.DEFENSE)
+            .gameSequence(data.getSequence())
+            .supportAttachments(data.getUnitTypeList().getSupportRules())
+            .lhtrHeavyBombers(false)
+            .gameDiceSides(data.getDiceSides())
+            .territoryEffects(TerritoryEffectHelper.getEffects(site))
+            .build());
   }
 }

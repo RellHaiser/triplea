@@ -75,7 +75,8 @@ public class SupportCalculator {
           unitsForRule.add(unit, rule.getNumber());
         }
       }
-      if (!unitsForRule.isEmpty()) {
+      // a whenNotSupported rule matters most when nothing can pair with its receivers
+      if (!unitsForRule.isEmpty() || rule.getWhenNotSupported()) {
         supportUnits.put(rule, unitsForRule);
         supportRules.computeIfAbsent(rule.getBonusType(), (bt) -> new ArrayList<>()).add(rule);
       }
