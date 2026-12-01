@@ -9,6 +9,8 @@ import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.power.calculator.CombatValueBuilder;
 import games.strategy.triplea.delegate.power.calculator.PowerStrengthAndRolls;
+import games.strategy.triplea.odds.calculator.AggregateResults;
+import games.strategy.triplea.odds.calculator.ConcurrentBattleCalculator;
 import games.strategy.triplea.ui.mapdata.MapData;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -171,6 +173,59 @@ class Gw1936SmokeTest {
     assertThat(strengths(data, defenders, paris, false).getStrength(defenders.get(0)))
         .as("infantry defending in a city: 4 + 1")
         .isEqualTo(5);
+  }
+
+  /**
+   * Rule 1.7.7: a city battle lasts at most 3 rounds, after which the attacker must retreat (here,
+   * with nowhere to go, it is eliminated). The same battle in open country lasts longer.
+   */
+  @Test
+  void cityBattlesLastAtMostThreeRounds() throws Exception {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory paris = data.getMap().getTerritoryOrNull("Paris");
+    Assumptions.assumeTrue(paris != null, "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    final Territory openCountry =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.isOwnedBy(france))
+            .filter(t -> TerritoryEffectHelper.getEffects(t).isEmpty())
+            .findFirst()
+            .orElseThrow();
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+
+    final ConcurrentBattleCalculator calculator = new ConcurrentBattleCalculator();
+    calculator.setGameData(data).get();
+    final AggregateResults inParis =
+        calculator.calculate(
+            germany,
+            france,
+            paris,
+            infantry.createTemp(12, germany),
+            infantry.createTemp(12, france),
+            List.of(),
+            TerritoryEffectHelper.getEffects(paris),
+            false,
+            200);
+    final AggregateResults inOpenCountry =
+        calculator.calculate(
+            germany,
+            france,
+            openCountry,
+            infantry.createTemp(12, germany),
+            infantry.createTemp(12, france),
+            List.of(),
+            TerritoryEffectHelper.getEffects(openCountry),
+            false,
+            200);
+    log.info(
+        "GW1936 round limit: Paris {} rounds on average, {} {} rounds",
+        inParis.getAverageBattleRoundsFought(),
+        openCountry.getName(),
+        inOpenCountry.getAverageBattleRoundsFought());
+    assertThat(inParis.getAverageBattleRoundsFought()).isLessThanOrEqualTo(3.0);
+    assertThat(inOpenCountry.getAverageBattleRoundsFought()).isGreaterThan(3.0);
+    calculator.setGameData(null);
   }
 
   private static PowerStrengthAndRolls strengths(

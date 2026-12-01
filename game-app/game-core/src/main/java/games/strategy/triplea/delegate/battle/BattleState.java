@@ -83,6 +83,15 @@ public interface BattleState {
   BattleStatus getStatus();
 
   /**
+   * Whether the battle's round limit comes from its site's terrain, so that at the last round the
+   * attacker must retreat (units that cannot are eliminated) instead of the battle ending in a
+   * stalemate.
+   */
+  default boolean isRoundLimitRetreat() {
+    return false;
+  }
+
+  /**
    * The round-scoped die shared by Same Luck low-luck rolls. The default returns a throwaway pool
    * (no sharing); only the real battle keeps one that persists across a round's fire steps.
    */

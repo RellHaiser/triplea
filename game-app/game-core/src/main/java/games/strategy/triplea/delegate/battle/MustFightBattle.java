@@ -29,9 +29,11 @@ import games.strategy.engine.history.change.units.TransformDamagedUnitsHistoryCh
 import games.strategy.engine.player.Player;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
+import games.strategy.triplea.attachments.TerritoryEffectAttachment;
 import games.strategy.triplea.delegate.ExecutionStack;
 import games.strategy.triplea.delegate.IExecutable;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.battle.casualty.CasualtySortingUtil;
 import games.strategy.triplea.delegate.battle.steps.BattleStep;
@@ -154,6 +156,9 @@ public class MustFightBattle extends DependentBattle
   private final List<Unit> defendingUnitsRetreated = new ArrayList<>();
   // -1 would mean forever until one side is eliminated (the default is infinite)
   private final int maxRounds;
+  // The round limit comes from the battle site's terrain (maxBattleRounds): at the limit the
+  // attacker must retreat, instead of the battle ending in a stalemate.
+  private final boolean roundLimitForcesRetreat;
 
   public MustFightBattle(
       final Territory battleSite,
@@ -162,10 +167,26 @@ public class MustFightBattle extends DependentBattle
       final BattleTracker battleTracker) {
     super(battleSite, attacker, battleTracker, data);
     defendingUnits.addAll(this.battleSite.getMatches(Matches.enemyUnit(attacker)));
-    maxRounds =
+    final int propertyRounds =
         battleSite.isWater()
             ? Properties.getSeaBattleRounds(data.getProperties())
             : Properties.getLandBattleRounds(data.getProperties());
+    final int terrainRounds =
+        battleSite.isWater()
+            ? 0
+            : TerritoryEffectHelper.getEffects(battleSite).stream()
+                .mapToInt(effect -> TerritoryEffectAttachment.get(effect).getMaxBattleRounds())
+                .filter(rounds -> rounds > 0)
+                .min()
+                .orElse(0);
+    roundLimitForcesRetreat =
+        terrainRounds > 0 && (propertyRounds <= 0 || terrainRounds <= propertyRounds);
+    maxRounds = roundLimitForcesRetreat ? terrainRounds : propertyRounds;
+  }
+
+  @Override
+  public boolean isRoundLimitRetreat() {
+    return roundLimitForcesRetreat;
   }
 
   private void readObject(final ObjectInputStream in) throws IOException, ClassNotFoundException {

@@ -69,6 +69,8 @@ public class FakeBattleState implements BattleState {
 
   final boolean headless;
 
+  final boolean roundLimitRetreat;
+
   @Getter(onMethod = @__({@Override}))
   final Collection<Territory> attackerRetreatTerritories;
 
@@ -101,6 +103,11 @@ public class FakeBattleState implements BattleState {
   @Override
   public BattleStatus getStatus() {
     return BattleStatus.of(battleRound, maxBattleRounds, over, amphibious, headless);
+  }
+
+  @Override
+  public boolean isRoundLimitRetreat() {
+    return roundLimitRetreat;
   }
 
   @Override

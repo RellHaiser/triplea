@@ -37,6 +37,9 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
   private @Nullable Map<UnitType, BigDecimal> movementCostModifier = null;
   private @Nullable List<UnitType> noBlitz = null;
   private @Nullable List<UnitType> unitsNotAllowed = null;
+  // Land battles here last at most this many rounds per turn (0 = no limit). At the limit the
+  // attacker must retreat; attacking units that cannot retreat are eliminated.
+  private int maxBattleRounds = 0;
 
   public TerritoryEffectAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -204,6 +207,28 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
     unitsNotAllowed = null;
   }
 
+  private void setMaxBattleRounds(final String value) throws GameParseException {
+    final int rounds = getInt(value);
+    if (rounds < 0) {
+      throw new GameParseException("maxBattleRounds must be 0 (no limit) or more" + thisErrorMsg());
+    }
+    maxBattleRounds = rounds;
+  }
+
+  @VisibleForTesting
+  public TerritoryEffectAttachment setMaxBattleRounds(final Integer value) {
+    maxBattleRounds = value;
+    return this;
+  }
+
+  public int getMaxBattleRounds() {
+    return maxBattleRounds;
+  }
+
+  private void resetMaxBattleRounds() {
+    maxBattleRounds = 0;
+  }
+
   @Override
   public void validate(final GameState data) {}
 
@@ -242,6 +267,13 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
                   this::setUnitsNotAllowed,
                   this::getUnitsNotAllowed,
                   this::resetUnitsNotAllowed));
+      case "maxBattleRounds" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setMaxBattleRounds,
+                  this::setMaxBattleRounds,
+                  this::getMaxBattleRounds,
+                  this::resetMaxBattleRounds));
       default -> Optional.empty();
     };
   }

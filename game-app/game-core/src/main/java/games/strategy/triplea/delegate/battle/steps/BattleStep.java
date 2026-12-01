@@ -26,6 +26,7 @@ import games.strategy.triplea.delegate.battle.steps.fire.general.OffensiveGenera
 import games.strategy.triplea.delegate.battle.steps.retreat.DefensiveSubsRetreat;
 import games.strategy.triplea.delegate.battle.steps.retreat.OffensiveGeneralRetreat;
 import games.strategy.triplea.delegate.battle.steps.retreat.OffensiveSubsRetreat;
+import games.strategy.triplea.delegate.battle.steps.retreat.RoundLimitRetreat;
 import games.strategy.triplea.delegate.battle.steps.retreat.sub.SubmergeSubsVsOnlyAirStep;
 import java.util.List;
 import lombok.Value;
@@ -70,6 +71,7 @@ public interface BattleStep extends IExecutable {
     GENERAL_REMOVE_CASUALTIES,
     SUICIDE_REMOVE_CASUALTIES,
     REMOVE_UNPROTECTED_UNITS_GENERAL,
+    ROUND_LIMIT_RETREAT,
     GENERAL_BATTLE_END_CHECK,
     SUB_OFFENSIVE_RETREAT_AFTER_BATTLE,
     OFFENSIVE_GENERAL_RETREAT,
@@ -121,6 +123,7 @@ public interface BattleStep extends IExecutable {
         new OffensiveGeneralRetreat(battleState, battleActions),
         new ClearGeneralCasualties(battleState, battleActions),
         new RemoveUnprotectedUnitsGeneral(battleState, battleActions),
+        new RoundLimitRetreat(battleState, battleActions),
         new CheckGeneralBattleEnd(battleState, battleActions),
         new CheckStalemateBattleEnd(battleState, battleActions));
   }
