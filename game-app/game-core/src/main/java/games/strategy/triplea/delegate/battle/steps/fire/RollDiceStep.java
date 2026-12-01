@@ -61,5 +61,14 @@ public class RollDiceStep implements BattleStep {
     final DiceRoll dice = rollDice.apply(bridge, this);
 
     fireRoundState.setDice(dice);
+    if (rollDice instanceof MainDiceRoller) {
+      fireRoundState.setTargetSelectionHits(
+          TargetSelection.findHits(
+              battleState,
+              side,
+              firingGroup.getFiringUnits(),
+              dice,
+              MainDiceRoller.buildCombatValue(this)));
+    }
   }
 }

@@ -43,7 +43,7 @@ public class MainDiceRoller
     return bridge::getRandom;
   }
 
-  private static CombatValue buildCombatValue(final RollDiceStep step) {
+  static CombatValue buildCombatValue(final RollDiceStep step) {
     return CombatValueBuilder.mainCombatValue()
         .enemyUnits(step.getBattleState().filterUnits(ACTIVE, step.getSide().getOpposite()))
         .friendlyUnits(step.getBattleState().filterUnits(ACTIVE, step.getSide()))

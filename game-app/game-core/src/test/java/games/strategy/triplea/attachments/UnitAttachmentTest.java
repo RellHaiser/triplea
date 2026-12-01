@@ -376,4 +376,38 @@ class UnitAttachmentTest {
           Tuple.of(5, "owned"), unitAttachment.getPropertyOrThrow("placementLimit").getValue());
     }
   }
+
+  @Nested
+  class TargetSelectionOption {
+    @Mock private UnitType armor;
+    @Mock private UnitType tiger;
+
+    @BeforeEach
+    void setUp() {
+      lenient().when(unitTypeList.getUnitType("armor")).thenReturn(Optional.of(armor));
+      lenient().when(unitTypeList.getUnitType("tiger")).thenReturn(Optional.of(tiger));
+    }
+
+    @Test
+    void parsesTheRollAndTheUnitTypes() throws Exception {
+      attachment.getPropertyOrThrow("targetSelection").setValue("3:armor:tiger");
+      assertEquals(3, attachment.getTargetSelection());
+      assertEquals(Set.of(armor, tiger), attachment.getTargetSelectionVersus());
+    }
+
+    @Test
+    void rejectsAMissingRollOrUnitType() {
+      assertThrows(
+          Exception.class, () -> attachment.getPropertyOrThrow("targetSelection").setValue("3"));
+      assertThrows(
+          Exception.class,
+          () -> attachment.getPropertyOrThrow("targetSelection").setValue("0:armor"));
+    }
+
+    @Test
+    void noneByDefault() {
+      assertEquals(0, attachment.getTargetSelection());
+      assertEquals(Set.of(), attachment.getTargetSelectionVersus());
+    }
+  }
 }

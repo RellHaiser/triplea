@@ -13,10 +13,13 @@ import games.strategy.triplea.Constants;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import org.jetbrains.annotations.NonNls;
 import org.triplea.java.collections.IntegerMap;
@@ -40,6 +43,12 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
   // Land battles here last at most this many rounds per turn (0 = no limit). At the limit the
   // attacker must retreat; attacking units that cannot retreat are eliminated.
   private int maxBattleRounds = 0;
+  // Target Selection given to defending units here: a hit rolled at defenseTargetSelection or lower
+  // (1-based) by one of the defenseTargetSelectionUnits lets the defender choose the casualty among
+  // the defenseTargetSelectionVersus unit types (0 = none).
+  private int defenseTargetSelection = 0;
+  private @Nullable Set<UnitType> defenseTargetSelectionUnits = null;
+  private @Nullable Set<UnitType> defenseTargetSelectionVersus = null;
 
   public TerritoryEffectAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -229,6 +238,70 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
     maxBattleRounds = 0;
   }
 
+  /** "1:infantry:militia" = defending infantry and militia get Target Selection on a 1. */
+  private void setDefenseTargetSelection(final String value) throws GameParseException {
+    final String[] parts = splitOnColon(value);
+    if (parts.length < 2 || getInt(parts[0]) < 1) {
+      throw new GameParseException(
+          "defenseTargetSelection must be the highest roll (1 or more) and at least one unit type"
+              + thisErrorMsg());
+    }
+    defenseTargetSelection = getInt(parts[0]);
+    defenseTargetSelectionUnits =
+        parseUnitTypes(
+            "defenseTargetSelection", value.substring(value.indexOf(':') + 1), new HashSet<>());
+  }
+
+  private String getDefenseTargetSelectionString() {
+    return defenseTargetSelection == 0
+        ? ""
+        : defenseTargetSelection + ":" + typeNames(defenseTargetSelectionUnits);
+  }
+
+  private void resetDefenseTargetSelection() {
+    defenseTargetSelection = 0;
+    defenseTargetSelectionUnits = null;
+  }
+
+  private void setDefenseTargetSelectionVersus(final String value) throws GameParseException {
+    defenseTargetSelectionVersus =
+        parseUnitTypes("defenseTargetSelectionVersus", value, new HashSet<>());
+  }
+
+  private String getDefenseTargetSelectionVersusString() {
+    return typeNames(defenseTargetSelectionVersus);
+  }
+
+  private void resetDefenseTargetSelectionVersus() {
+    defenseTargetSelectionVersus = null;
+  }
+
+  @VisibleForTesting
+  public TerritoryEffectAttachment setDefenseTargetSelection(
+      final int max, final Set<UnitType> units, final Set<UnitType> versus) {
+    defenseTargetSelection = max;
+    defenseTargetSelectionUnits = units;
+    defenseTargetSelectionVersus = versus;
+    return this;
+  }
+
+  /** The Target Selection roll this terrain gives the defending unit type (0 = none). */
+  public int getDefenseTargetSelection(final UnitType type) {
+    return defenseTargetSelectionUnits != null && defenseTargetSelectionUnits.contains(type)
+        ? defenseTargetSelection
+        : 0;
+  }
+
+  public Set<UnitType> getDefenseTargetSelectionVersus() {
+    return getSetProperty(defenseTargetSelectionVersus);
+  }
+
+  private static String typeNames(final @Nullable Set<UnitType> types) {
+    return types == null
+        ? ""
+        : types.stream().map(UnitType::getName).sorted().collect(Collectors.joining(":"));
+  }
+
   @Override
   public void validate(final GameState data) {}
 
@@ -267,6 +340,18 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
                   this::setUnitsNotAllowed,
                   this::getUnitsNotAllowed,
                   this::resetUnitsNotAllowed));
+      case "defenseTargetSelection" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setDefenseTargetSelection,
+                  this::getDefenseTargetSelectionString,
+                  this::resetDefenseTargetSelection));
+      case "defenseTargetSelectionVersus" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setDefenseTargetSelectionVersus,
+                  this::getDefenseTargetSelectionVersusString,
+                  this::resetDefenseTargetSelectionVersus));
       case "maxBattleRounds" ->
           Optional.of(
               MutableProperty.of(

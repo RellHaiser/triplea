@@ -147,6 +147,10 @@ public class UnitAttachment extends DefaultAttachment {
   // round).
   // In later rounds the unit fires with the other units.
   @Getter private int firstStrikeRounds = -1;
+  // Target Selection: a hit rolled at this value or lower (1-based) lets the firing player choose
+  // the casualty among the targetSelectionVersus unit types (0 = none).
+  @Getter private int targetSelection = 0;
+  private @Nullable Set<UnitType> targetSelectionVersus = null;
   private @Nullable Set<UnitType> canNotTarget = null;
   private @Nullable Set<UnitType> canNotBeTargetedBy = null;
   private boolean canMoveThroughEnemies = false;
@@ -764,6 +768,49 @@ public class UnitAttachment extends DefaultAttachment {
 
   private void resetFirstStrikeRounds() {
     firstStrikeRounds = -1;
+  }
+
+  /** "3:armor:tiger" = Target Selection on a roll of 1-3 versus armor and tigers. */
+  private void setTargetSelection(final String value) throws GameParseException {
+    final String[] parts = splitOnColon(value);
+    if (parts.length < 2) {
+      throw new GameParseException(
+          "targetSelection must be the highest roll and at least one unit type, e.g. 3:armor"
+              + thisErrorMsg());
+    }
+    final int max = getInt(parts[0]);
+    if (max < 1) {
+      throw new GameParseException("targetSelection roll must be 1 or more" + thisErrorMsg());
+    }
+    targetSelection = max;
+    targetSelectionVersus =
+        parseUnitTypes("targetSelection", value.substring(value.indexOf(':') + 1), null);
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setTargetSelection(final int max, final Set<UnitType> versus) {
+    targetSelection = max;
+    targetSelectionVersus = versus;
+    return this;
+  }
+
+  private String getTargetSelectionString() {
+    return targetSelection == 0
+        ? ""
+        : targetSelection
+            + ":"
+            + getSetProperty(targetSelectionVersus).stream()
+                .map(UnitType::getName)
+                .collect(Collectors.joining(":"));
+  }
+
+  public Set<UnitType> getTargetSelectionVersus() {
+    return getSetProperty(targetSelectionVersus);
+  }
+
+  private void resetTargetSelection() {
+    targetSelection = 0;
+    targetSelectionVersus = null;
   }
 
   private void setCanMoveThroughEnemies(final Boolean s) {
@@ -3590,6 +3637,12 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setIsFirstStrike,
                   this::getIsFirstStrike,
                   () -> false));
+      case "targetSelection" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setTargetSelection,
+                  this::getTargetSelectionString,
+                  this::resetTargetSelection));
       case "firstStrikeRounds" ->
           Optional.of(
               MutableProperty.of(

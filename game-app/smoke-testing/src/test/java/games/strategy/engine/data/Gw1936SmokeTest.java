@@ -228,6 +228,112 @@ class Gw1936SmokeTest {
     calculator.setGameData(null);
   }
 
+  /**
+   * Rule 10.2 Target Selection: Tigers (8[3]) choose vehicles on a 1-3, so a defending army of
+   * infantry and heavy armor loses more of its armor than when the defender chooses every casualty.
+   */
+  @Test
+  void targetSelectionKillsTheChosenUnits() throws Exception {
+    final double withTargetSelection = defenderValueLeftAfterTigerAttack(true);
+    final double withoutTargetSelection = defenderValueLeftAfterTigerAttack(false);
+    log.info(
+        "GW1936 Target Selection: defender value left {} with it, {} without",
+        withTargetSelection,
+        withoutTargetSelection);
+    assertThat(withTargetSelection).isLessThan(withoutTargetSelection - 1.0);
+  }
+
+  private static double defenderValueLeftAfterTigerAttack(final boolean targetSelection)
+      throws Exception {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory site = data.getMap().getTerritoryOrNull("Alsace-Lorraine");
+    Assumptions.assumeTrue(site != null, "the full map only");
+    final UnitType tiger = data.getUnitTypeList().getUnitTypeOrThrow("tiger");
+    if (!targetSelection) {
+      tiger.getUnitAttachment().setTargetSelection(0, java.util.Set.of());
+    }
+    final UnitType heavyArmor = data.getUnitTypeList().getUnitTypeOrThrow("heavy_armor");
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    final List<Unit> defenders = new ArrayList<>(infantry.createTemp(8, france));
+    defenders.addAll(heavyArmor.createTemp(3, france));
+
+    final ConcurrentBattleCalculator calculator = new ConcurrentBattleCalculator();
+    calculator.setGameData(data).get();
+    calculator.setRetreatAfterRound(1);
+    final AggregateResults results =
+        calculator.calculate(
+            germany,
+            france,
+            site,
+            tiger.createTemp(6, germany),
+            defenders,
+            List.of(),
+            TerritoryEffectHelper.getEffects(site),
+            false,
+            400);
+    calculator.setGameData(null);
+    // the defender's value left: heavy armor 7, infantry 3 (their costs)
+    final org.triplea.java.collections.IntegerMap<UnitType> costs =
+        new org.triplea.java.collections.IntegerMap<>(
+            java.util.Map.of(heavyArmor, 7, infantry, 3, tiger, 7));
+    return results.getAverageTuvOfUnitsLeftOver(costs, costs).getSecond();
+  }
+
+  /**
+   * Rule 1.7.7: infantry defending a city choose vehicles on a 1, so an attack on Paris with
+   * infantry and heavy armor loses more of its armor than when the attacker chooses every casualty.
+   */
+  @Test
+  void cityInfantryChooseVehicles() throws Exception {
+    final double withTargetSelection = attackerValueLeftAfterParisAttack(true);
+    final double withoutTargetSelection = attackerValueLeftAfterParisAttack(false);
+    log.info(
+        "GW1936 city Target Selection: attacker value left {} with it, {} without",
+        withTargetSelection,
+        withoutTargetSelection);
+    assertThat(withTargetSelection).isLessThan(withoutTargetSelection - 1.0);
+  }
+
+  private static double attackerValueLeftAfterParisAttack(final boolean targetSelection)
+      throws Exception {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory paris = data.getMap().getTerritoryOrNull("Paris");
+    Assumptions.assumeTrue(paris != null, "the full map only");
+    if (!targetSelection) {
+      for (final TerritoryEffect effect : TerritoryEffectHelper.getEffects(paris)) {
+        games.strategy.triplea.attachments.TerritoryEffectAttachment.get(effect)
+            .setDefenseTargetSelection(0, java.util.Set.of(), java.util.Set.of());
+      }
+    }
+    final UnitType heavyArmor = data.getUnitTypeList().getUnitTypeOrThrow("heavy_armor");
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    final List<Unit> attackers = new ArrayList<>(infantry.createTemp(6, germany));
+    attackers.addAll(heavyArmor.createTemp(4, germany));
+
+    final ConcurrentBattleCalculator calculator = new ConcurrentBattleCalculator();
+    calculator.setGameData(data).get();
+    calculator.setRetreatAfterRound(1);
+    final AggregateResults results =
+        calculator.calculate(
+            germany,
+            france,
+            paris,
+            attackers,
+            infantry.createTemp(10, france),
+            List.of(),
+            TerritoryEffectHelper.getEffects(paris),
+            false,
+            400);
+    calculator.setGameData(null);
+    final org.triplea.java.collections.IntegerMap<UnitType> costs =
+        new org.triplea.java.collections.IntegerMap<>(java.util.Map.of(heavyArmor, 7, infantry, 3));
+    return results.getAverageTuvOfUnitsLeftOver(costs, costs).getFirst();
+  }
+
   private static PowerStrengthAndRolls strengths(
       final GameData data, final List<Unit> units, final Territory site, final boolean attacking) {
     return PowerStrengthAndRolls.build(
