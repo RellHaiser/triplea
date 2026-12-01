@@ -192,6 +192,13 @@ public final class TileImageFactory {
     if (baseFile == null && reliefFile != null) {
       baseFile = makeMissingBaseTile(reliefFile);
     }
+    // A map leaves out relief tiles with nothing on them. Blend those against an empty relief
+    // tile, as the empty parts of other relief tiles are, so they do not stand out unblended.
+    if (reliefFile == null && baseFile != null) {
+      reliefFile =
+          configuration.createCompatibleImage(
+              baseFile.getWidth(), baseFile.getHeight(), Transparency.TRANSLUCENT);
+    }
     /* reversing the to/from files leaves white underlays visible */
     if (reliefFile != null) {
       final BufferedImage blendedImage =
