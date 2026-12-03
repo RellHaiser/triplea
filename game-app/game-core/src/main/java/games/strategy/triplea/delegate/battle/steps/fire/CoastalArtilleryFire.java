@@ -138,8 +138,9 @@ public class CoastalArtilleryFire implements BattleStep {
             attacker,
             new ArrayList<>(targets.keySet()),
             CombatValueBuilder.navalBombardmentCombatValue()
-                .enemyUnits(battleState.filterUnits(ALIVE, DEFENSE))
-                .friendlyUnits(targets.keySet())
+                // copies: the AI is called through a remote interface (arguments must serialize)
+                .enemyUnits(new ArrayList<>(battleState.filterUnits(ALIVE, DEFENSE)))
+                .friendlyUnits(new ArrayList<>(targets.keySet()))
                 .supportAttachments(battleState.getGameData().getUnitTypeList().getSupportRules())
                 .lhtrHeavyBombers(
                     Properties.getLhtrHeavyBombers(battleState.getGameData().getProperties()))

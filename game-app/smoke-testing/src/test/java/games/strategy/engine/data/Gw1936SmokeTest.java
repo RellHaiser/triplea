@@ -17,10 +17,12 @@ import games.strategy.triplea.ResourceLoader;
 import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
+import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
 import games.strategy.triplea.delegate.BorderDefenses;
+import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.PlacementLimits;
 import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
@@ -1136,6 +1138,95 @@ class Gw1936SmokeTest {
     return territory;
   }
 
+  /**
+   * Rule 5.3 on the full map: Wartime Bonus Income is paid with income while at war with a Major
+   * Power, while the national sheet's conditions hold.
+   */
+  @Test
+  void wartimeBonusIncomeIsPaidAtWar() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    Assumptions.assumeTrue(
+        germany != null && !RulesAttachment.getNationalObjectives(germany).isEmpty(),
+        "the full map only");
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer italy = data.getPlayerList().getPlayerId("Italy");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer anzac = data.getPlayerList().getPlayerId("ANZAC");
+    final GamePlayer kmt = data.getPlayerList().getPlayerId("KMT");
+    final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+
+    // at peace with every Major Power: nothing
+    for (final GamePlayer p : List.of(germany, italy, japan, anzac, kmt, usa)) {
+      assertThat(bonus(data, p)).as(p.getName()).isZero();
+    }
+    final int germanIncome = income(data, "Germany");
+
+    // Germany at war with France: Sweden is neutral (+3); Northern Norway and Romania are not
+    // German
+    declareWar(data, germany, france);
+    assertThat(bonus(data, germany)).isEqualTo(3);
+    assertThat(income(data, "Germany")).as("the income estimate").isEqualTo(germanIncome + 3);
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Northern Norway"), germany));
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Southern Iran"), germany));
+    assertThat(bonus(data, germany))
+        .as("+2 each for Northern Norway and Southern Iran")
+        .isEqualTo(7);
+
+    // Japan's Chinese zones pay at peace too, +1 each
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Nanking"), japan));
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Beiping"), japan));
+    assertThat(bonus(data, japan)).isEqualTo(2);
+
+    // the USA at war: all its Home Country cities (+12)
+    declareWar(data, usa, japan);
+    assertThat(bonus(data, usa)).isEqualTo(12);
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Chicago"), japan));
+    assertThat(bonus(data, usa)).isZero();
+
+    // Italy at war: the Allies' warships in the Mediterranean, not their transports, stop it
+    declareWar(data, italy, britain);
+    final List<Territory> mediterranean =
+        data.getMap().getTerritories().stream()
+            .filter(t -> t.isWater() && t.getName().matches("M[1-9]"))
+            .toList();
+    final UnitType transport = data.getUnitTypeList().getUnitTypeOrThrow("naval_transport");
+    final UnitType destroyer = data.getUnitTypeList().getUnitTypeOrThrow("destroyer");
+    for (final Territory t : mediterranean) {
+      t.getUnitCollection()
+          .removeAll(t.getUnitCollection().getMatches(u -> u.getUnitAttachment().isSea()));
+    }
+    mediterranean.get(0).getUnitCollection().addAll(transport.create(1, britain));
+    assertThat(bonus(data, italy)).isEqualTo(2);
+    mediterranean.get(0).getUnitCollection().addAll(destroyer.create(1, france));
+    assertThat(bonus(data, italy)).as("a French destroyer, though not at war").isZero();
+
+    // ANZAC at war: no enemy warships within two sea zones of Australia
+    declareWar(data, japan, anzac);
+    final Territory p72 = territory(data, "P72");
+    p72.getUnitCollection()
+        .removeAll(p72.getUnitCollection().getMatches(u -> u.getUnitAttachment().isSea()));
+    final int anzacBonus = bonus(data, anzac);
+    assertThat(anzacBonus).isEqualTo(2);
+    p72.getUnitCollection().addAll(destroyer.create(1, japan));
+    assertThat(bonus(data, anzac)).isEqualTo(anzacBonus - 2);
+
+    // the Burma Road: from July 1938, Japan and KMT at war, KMT in Yunnan, the Allies in Burma
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Yunnan"), kmt));
+    declareWar(data, japan, kmt);
+    assertThat(bonus(data, kmt)).as("before July 1938").isZero();
+    data.getSequence().setRoundOffset(4); // July 1938
+    assertThat(bonus(data, kmt)).isEqualTo(2);
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Burma"), japan));
+    assertThat(bonus(data, kmt)).isZero();
+  }
+
+  private static int bonus(final GameData data, final GamePlayer player) {
+    return EndTurnDelegate.findNationalObjectiveAndTriggerResources(player, data)
+        .getInt(data.getResourceList().getResourceOrThrow("PUs"));
+  }
+
   @Test
   void incomeStartsBelowFullProductionAndRises() {
     final GameData data = GameParser.parse(xml, false).orElseThrow();
@@ -1178,7 +1269,9 @@ class Gw1936SmokeTest {
     assertThat(PlayerAttachment.getIncomeShortfall(france))
         .as("+5 for the USSR, +2D12 for Poland")
         .isEqualTo(12 - 5 - 2);
-    assertThat(income(data, "USSR")).isEqualTo(46);
+    assertThat(income(data, "USSR"))
+        .as("Full Production, and +3 Wartime Bonus Income for Moscow, Leningrad and Stalingrad")
+        .isEqualTo(46 + 3);
     fireBeforePurchase(data, bridge, britain);
     assertThat(PlayerAttachment.getIncomeShortfall(britain)).as("each only once").isEqualTo(11);
   }
