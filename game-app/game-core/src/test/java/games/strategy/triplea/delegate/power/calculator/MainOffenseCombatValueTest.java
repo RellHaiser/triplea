@@ -216,6 +216,47 @@ class MainOffenseCombatValueTest {
           .isEqualTo(5);
     }
 
+    @Test
+    void borderEffectsApplyOnlyToTheUnitsThatCrossedThem() {
+      final GamePlayer player = mock(GamePlayer.class);
+      final GameData gameData = givenGameData().withDiceSides(6).build();
+      final UnitType unitType = new UnitType("test", gameData);
+      unitType.addAttachment(
+          UNIT_ATTACHMENT_NAME, new UnitAttachment("attachment", unitType, gameData));
+      unitType.getUnitAttachment().setAttack(3);
+      final Unit crossed = unitType.createTemp(1, player).get(0);
+      final Unit other = unitType.createTemp(1, player).get(0);
+
+      final TerritoryEffect mountain = new TerritoryEffect("mountain", gameData);
+      final TerritoryEffectAttachment attachment =
+          new TerritoryEffectAttachment("territoryEffectAttachment", mountain, gameData);
+      mountain.addAttachment(TERRITORYEFFECT_ATTACHMENT_NAME, attachment);
+      attachment.setCombatOffenseEffect(new IntegerMap<>(Map.of(unitType, -1)));
+
+      final MainOffenseCombatValue.MainOffenseStrength strength =
+          new MainOffenseCombatValue.MainOffenseStrength(
+              6,
+              List.of(),
+              AvailableSupports.EMPTY_RESULT,
+              AvailableSupports.EMPTY_RESULT,
+              false,
+              Map.of(crossed, List.of(mountain)));
+      assertThat(strength.getStrength(crossed).getValue()).isEqualTo(2);
+      assertThat(strength.getStrength(other).getValue()).isEqualTo(3);
+
+      final MainOffenseCombatValue.MainOffenseStrength inMountains =
+          new MainOffenseCombatValue.MainOffenseStrength(
+              6,
+              List.of(mountain),
+              AvailableSupports.EMPTY_RESULT,
+              AvailableSupports.EMPTY_RESULT,
+              false,
+              Map.of(crossed, List.of(mountain)));
+      assertThat(inMountains.getStrength(crossed).getValue())
+          .as("the same terrain on the border and in the zone counts once")
+          .isEqualTo(2);
+    }
+
     UnitSupportAttachment givenUnitSupportAttachment(
         final GameData gameData, final UnitType unitType, final String name)
         throws GameParseException {

@@ -6,6 +6,9 @@ import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.UnitSupportAttachment;
 import games.strategy.triplea.delegate.battle.BattleState;
 import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import javax.annotation.Nullable;
 import lombok.Builder;
 import lombok.experimental.UtilityClass;
 
@@ -21,12 +24,15 @@ public class CombatValueBuilder {
       final Collection<UnitSupportAttachment> supportAttachments,
       final boolean lhtrHeavyBombers,
       final int gameDiceSides,
-      final Collection<TerritoryEffect> territoryEffects) {
+      final Collection<TerritoryEffect> territoryEffects,
+      final @Nullable Map<Unit, List<TerritoryEffect>> attackerBorderEffects) {
 
     // Get all friendly supports
     final AvailableSupports supportFromFriends =
         AvailableSupports.getSortedSupport(
             new SupportCalculator(friendlyUnits, supportAttachments, side, true));
+    final Map<Unit, List<TerritoryEffect>> borderEffects =
+        attackerBorderEffects == null ? Map.of() : attackerBorderEffects;
 
     // Get all enemy supports
     final AvailableSupports supportFromEnemies =
@@ -47,6 +53,7 @@ public class CombatValueBuilder {
             .friendUnits(friendlyUnits)
             .enemyUnits(enemyUnits)
             .territoryEffects(territoryEffects)
+            .attackerBorderEffects(borderEffects)
             .build()
         : MainOffenseCombatValue.builder()
             .gameSequence(gameSequence)
@@ -61,6 +68,7 @@ public class CombatValueBuilder {
             .friendUnits(friendlyUnits)
             .enemyUnits(enemyUnits)
             .territoryEffects(territoryEffects)
+            .attackerBorderEffects(borderEffects)
             .build();
   }
 

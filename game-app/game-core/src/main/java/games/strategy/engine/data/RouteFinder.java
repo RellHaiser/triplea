@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -55,7 +55,7 @@ class RouteFinder {
 
   Optional<Route> findRouteByDistance(
       final @Nonnull Territory start, final @Nonnull Territory end) {
-    return findRouteByCost(start, end, t -> BigDecimal.ONE);
+    return findRouteByCost(start, end, (from, t) -> BigDecimal.ONE);
   }
 
   Optional<Route> findRouteByCost(final @Nonnull Territory start, final @Nonnull Territory end) {
@@ -65,7 +65,7 @@ class RouteFinder {
   private Optional<Route> findRouteByCost(
       final Territory start,
       final Territory end,
-      final Function<Territory, BigDecimal> territoryCostFunction) {
+      final BiFunction<Territory, Territory, BigDecimal> territoryCostFunction) {
     Preconditions.checkNotNull(start);
     Preconditions.checkNotNull(end);
 
@@ -89,7 +89,9 @@ class RouteFinder {
       for (final Territory neighbor :
           getNeighborsValidatingCanals(currentTerritory, condition, units, player)) {
         final BigDecimal routeCost =
-            routeCosts.get(currentTerritory).add(territoryCostFunction.apply(neighbor));
+            routeCosts
+                .get(currentTerritory)
+                .add(territoryCostFunction.apply(currentTerritory, neighbor));
         if (!previous.containsKey(neighbor) || routeCost.compareTo(routeCosts.get(neighbor)) < 0) {
           previous.put(neighbor, currentTerritory);
           routeCosts.put(neighbor, routeCost);
@@ -122,6 +124,13 @@ class RouteFinder {
   @VisibleForTesting
   BigDecimal getMaxMovementCost(final Territory t) {
     return TerritoryEffectHelper.getMaxMovementCost(t, units);
+  }
+
+  /** The cost of entering {@code t} from {@code from}, border effects included. */
+  private BigDecimal getMaxMovementCost(final Territory from, final Territory t) {
+    return TerritoryEffectHelper.getBorderEffects(from, t).isEmpty()
+        ? getMaxMovementCost(t)
+        : TerritoryEffectHelper.getMaxMovementCost(from, t, units);
   }
 
   private static Route getRoute(

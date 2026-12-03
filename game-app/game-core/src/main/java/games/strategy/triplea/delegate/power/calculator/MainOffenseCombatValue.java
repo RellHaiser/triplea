@@ -42,6 +42,13 @@ class MainOffenseCombatValue implements CombatValue {
 
   @Nonnull Collection<TerritoryEffect> territoryEffects;
 
+  /**
+   * The border territory effects (border terrain) each attacking unit crossed into the battle site.
+   * Only given for the first battle round: attackers get their own border's modifiers, defenders
+   * those of every border the attackers crossed.
+   */
+  @Nonnull @Builder.Default Map<Unit, List<TerritoryEffect>> attackerBorderEffects = Map.of();
+
   @Getter(onMethod_ = @Override)
   @Nonnull
   @Builder.Default
@@ -64,7 +71,8 @@ class MainOffenseCombatValue implements CombatValue {
         territoryEffects,
         strengthSupportFromFriends.copy(),
         strengthSupportFromEnemies.copy(),
-        CombatModifiers.onlyHighest(gameSequence));
+        CombatModifiers.onlyHighest(gameSequence),
+        attackerBorderEffects);
   }
 
   @Override
@@ -95,6 +103,7 @@ class MainOffenseCombatValue implements CombatValue {
         .friendUnits(List.of())
         .enemyUnits(List.of())
         .territoryEffects(territoryEffects)
+        .attackerBorderEffects(attackerBorderEffects)
         .build();
   }
 
@@ -111,6 +120,7 @@ class MainOffenseCombatValue implements CombatValue {
         .friendUnits(enemyUnits)
         .enemyUnits(friendUnits)
         .territoryEffects(territoryEffects)
+        .attackerBorderEffects(attackerBorderEffects)
         .build();
   }
 
@@ -142,6 +152,7 @@ class MainOffenseCombatValue implements CombatValue {
     AvailableSupports supportFromFriends;
     AvailableSupports supportFromEnemies;
     boolean onlyHighestModifiers;
+    @Nonnull Map<Unit, List<TerritoryEffect>> borderEffects;
 
     MainOffenseStrength(
         final int gameDiceSides,
@@ -151,9 +162,27 @@ class MainOffenseCombatValue implements CombatValue {
       this(gameDiceSides, territoryEffects, supportFromFriends, supportFromEnemies, false);
     }
 
+    MainOffenseStrength(
+        final int gameDiceSides,
+        final Collection<TerritoryEffect> territoryEffects,
+        final AvailableSupports supportFromFriends,
+        final AvailableSupports supportFromEnemies,
+        final boolean onlyHighestModifiers) {
+      this(
+          gameDiceSides,
+          territoryEffects,
+          supportFromFriends,
+          supportFromEnemies,
+          onlyHighestModifiers,
+          Map.of());
+    }
+
     @Override
     public StrengthValue getStrength(final Unit unit) {
       final UnitAttachment ua = unit.getUnitAttachment();
+      final Collection<TerritoryEffect> territoryEffects =
+          TerritoryEffectHelper.withBorderEffects(
+              this.territoryEffects, List.of(borderEffects.getOrDefault(unit, List.of())));
       if (onlyHighestModifiers) {
         final List<Integer> modifiers = new ArrayList<>();
         if (ua.getIsMarine() != 0 && unit.getWasAmphibious()) {

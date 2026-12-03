@@ -54,6 +54,7 @@ public class MainDiceRoller
             Properties.getLhtrHeavyBombers(step.getBattleState().getGameData().getProperties()))
         .gameDiceSides(step.getBattleState().getGameData().getDiceSides())
         .territoryEffects(step.getBattleState().getTerritoryEffects())
+        .attackerBorderEffects(step.getBattleState().getRoundBorderEffects())
         .build();
   }
 }

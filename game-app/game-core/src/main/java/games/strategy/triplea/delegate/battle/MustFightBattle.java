@@ -189,6 +189,43 @@ public class MustFightBattle extends DependentBattle
     return roundLimitForcesRetreat;
   }
 
+  /**
+   * Each attacking unit's border effects, from the territory it attacked from. A head-less battle
+   * (the battle calculator) records no origins, so there each unit is taken to attack from the
+   * neighbouring territory that holds it, if any. Airborne units dropped this turn cross no border.
+   */
+  @Override
+  public Map<Unit, List<TerritoryEffect>> getAttackerBorderEffects() {
+    final Map<Unit, List<TerritoryEffect>> effects = new HashMap<>();
+    final Set<Unit> attackers = new HashSet<>(attackingUnits);
+    final Set<Unit> placed = new HashSet<>();
+    for (final Map.Entry<Territory, Collection<Unit>> entry : attackingFromMap.entrySet()) {
+      final List<TerritoryEffect> border =
+          TerritoryEffectHelper.getBorderEffects(entry.getKey(), battleSite);
+      for (final Unit unit : entry.getValue()) {
+        placed.add(unit);
+        if (!border.isEmpty() && attackers.contains(unit) && !unit.getAirborne()) {
+          effects.put(unit, border);
+        }
+      }
+    }
+    if (headless && placed.isEmpty()) {
+      for (final Territory neighbor : gameData.getMap().getNeighbors(battleSite)) {
+        final List<TerritoryEffect> border =
+            TerritoryEffectHelper.getBorderEffects(neighbor, battleSite);
+        if (border.isEmpty()) {
+          continue;
+        }
+        for (final Unit unit : neighbor.getUnitCollection()) {
+          if (attackers.contains(unit) && !unit.getAirborne()) {
+            effects.putIfAbsent(unit, border);
+          }
+        }
+      }
+    }
+    return effects;
+  }
+
   private void readObject(final ObjectInputStream in) throws IOException, ClassNotFoundException {
     in.defaultReadObject();
     if (sameLuckDiePool == null) {

@@ -22,8 +22,10 @@ import java.io.Serial;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -63,6 +65,10 @@ public class TerritoryAttachment extends DefaultAttachment {
   @Getter private int unitProduction = 0;
   private boolean blockadeZone = false;
   private @Nullable List<TerritoryEffect> territoryEffect = null;
+  // Border terrain (e.g. Global War 1936 rule 1.7): territory effects met when entering this
+  // territory from a given neighbour. Their movement rules apply on entering across that border;
+  // their combat modifiers apply in the first battle round only, to the units that crossed it.
+  private @Nullable Map<Territory, List<TerritoryEffect>> borderTerritoryEffect = null;
   private @Nullable List<String> whenCapturedByGoesTo = null;
   private @Nullable ResourceCollection resources = null;
 
@@ -619,6 +625,52 @@ public class TerritoryAttachment extends DefaultAttachment {
     territoryEffect = null;
   }
 
+  /** The border territory effects of each neighbour that has any (see the field comment). */
+  public Map<Territory, List<TerritoryEffect>> getBorderTerritoryEffect() {
+    return getMapProperty(borderTerritoryEffect);
+  }
+
+  /** The territory effects met when entering this territory from {@code from}. */
+  public List<TerritoryEffect> getBorderTerritoryEffects(final Territory from) {
+    return borderTerritoryEffect == null
+        ? List.of()
+        : borderTerritoryEffect.getOrDefault(from, List.of());
+  }
+
+  /** "Belgium:mountain:river": entering from Belgium crosses mountains and a river. */
+  private void setBorderTerritoryEffect(final String value) throws GameParseException {
+    final String[] s = splitOnColon(value);
+    if (s.length < 2) {
+      throw new GameParseException(
+          "borderTerritoryEffect must name a territory and at least one TerritoryEffect"
+              + thisErrorMsg());
+    }
+    final Territory from =
+        getTerritory(s[0])
+            .orElseThrow(
+                () -> new GameParseException("No territory named: " + s[0] + thisErrorMsg()));
+    final List<TerritoryEffect> effects = new ArrayList<>();
+    for (int i = 1; i < s.length; i++) {
+      final TerritoryEffect effect = getData().getTerritoryEffectList().get(s[i]);
+      if (effect == null) {
+        throw new GameParseException("No TerritoryEffect named: " + s[i] + thisErrorMsg());
+      }
+      effects.add(effect);
+    }
+    if (borderTerritoryEffect == null) {
+      borderTerritoryEffect = new HashMap<>();
+    }
+    borderTerritoryEffect.computeIfAbsent(from, k -> new ArrayList<>()).addAll(effects);
+  }
+
+  private void setBorderTerritoryEffect(final Map<Territory, List<TerritoryEffect>> value) {
+    borderTerritoryEffect = value;
+  }
+
+  private void resetBorderTerritoryEffect() {
+    borderTerritoryEffect = null;
+  }
+
   public Set<Territory> getConvoyAttached() {
     return getSetProperty(convoyAttached);
   }
@@ -947,6 +999,13 @@ public class TerritoryAttachment extends DefaultAttachment {
                   this::setBlockadeZone,
                   this::getBlockadeZone,
                   this::resetBlockadeZone));
+      case "borderTerritoryEffect" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setBorderTerritoryEffect,
+                  this::setBorderTerritoryEffect,
+                  this::getBorderTerritoryEffect,
+                  this::resetBorderTerritoryEffect));
       case "territoryEffect" ->
           Optional.of(
               MutableProperty.of(

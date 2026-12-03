@@ -525,6 +525,13 @@ public class MoveValidator {
                 Matches.unitIsOfTypes(
                     TerritoryEffectHelper.getUnitTypesThatLostBlitz(
                         (wasStartFoughtOver ? route.getAllTerritories() : route.getSteps())))));
+        // and on the borders crossed (border terrain)
+        nonBlitzingUnits.addAll(
+            CollectionUtils.getMatches(
+                units,
+                Matches.unitIsOfTypes(
+                    TerritoryEffectHelper.getUnitTypesThatLostBlitzOnBorders(
+                        route.getAllTerritories()))));
         if (!wasStartFoughtOver
             && !route.anyMatch(notEndOrFriendlyTerrs)
             && !route.anyMatch(notEndWasFought)) {

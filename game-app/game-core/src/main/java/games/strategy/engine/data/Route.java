@@ -149,20 +149,23 @@ public class Route implements Serializable, Iterable<Territory> {
   }
 
   public BigDecimal getMovementCost(final Unit unit) {
-    return findMovementCost(unit, steps);
+    return findMovementCost(unit, start, steps);
   }
 
   public BigDecimal getMovementCostIgnoreEnd(final Unit unit) {
     final List<Territory> territories =
         !steps.isEmpty() ? steps.subList(0, steps.size() - 1) : steps;
-    return findMovementCost(unit, territories);
+    return findMovementCost(unit, start, territories);
   }
 
+  /** Each step costs its territory's movement cost plus that of the border it crosses. */
   private static BigDecimal findMovementCost(
-      final Unit unit, final Collection<Territory> territories) {
+      final Unit unit, final Territory start, final Collection<Territory> territories) {
     BigDecimal movementCost = BigDecimal.ZERO;
+    Territory from = start;
     for (final Territory t : territories) {
-      movementCost = movementCost.add(TerritoryEffectHelper.getMovementCost(t, unit));
+      movementCost = movementCost.add(TerritoryEffectHelper.getMovementCost(from, t, unit));
+      from = t;
     }
     return movementCost;
   }

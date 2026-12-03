@@ -989,9 +989,13 @@ public class ProTerritoryManager {
     final Route route = optionalRoute.get();
     if (route.hasMoreThanOneStep()
         && route.getMiddleSteps().stream().anyMatch(Matches.isTerritoryEnemy(player))
-        && Matches.unitIsOfTypes(
-                TerritoryEffectHelper.getUnitTypesThatLostBlitz(route.getAllTerritories()))
-            .test(u)) {
+        && (Matches.unitIsOfTypes(
+                    TerritoryEffectHelper.getUnitTypesThatLostBlitz(route.getAllTerritories()))
+                .test(u)
+            || Matches.unitIsOfTypes(
+                    TerritoryEffectHelper.getUnitTypesThatLostBlitzOnBorders(
+                        route.getAllTerritories()))
+                .test(u))) {
       // If blitzing then make sure none of the territories cause blitz ability to be lost
       return Optional.empty();
     }

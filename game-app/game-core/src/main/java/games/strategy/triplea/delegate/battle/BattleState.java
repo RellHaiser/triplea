@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.Getter;
@@ -102,6 +103,20 @@ public interface BattleState {
   Territory getBattleSite();
 
   Collection<TerritoryEffect> getTerritoryEffects();
+
+  /**
+   * The border territory effects (border terrain) each attacking unit crossed to enter the battle
+   * site; units that crossed none are left out. Their combat modifiers count in the first round
+   * only.
+   */
+  default Map<Unit, List<TerritoryEffect>> getAttackerBorderEffects() {
+    return Map.of();
+  }
+
+  /** {@link #getAttackerBorderEffects()} in the first battle round, none in later rounds. */
+  default Map<Unit, List<TerritoryEffect>> getRoundBorderEffects() {
+    return getStatus().getRound() == 1 ? getAttackerBorderEffects() : Map.of();
+  }
 
   @ChangeOnNextMajorRelease("Use a BattleId class instead of UUID")
   UUID getBattleId();

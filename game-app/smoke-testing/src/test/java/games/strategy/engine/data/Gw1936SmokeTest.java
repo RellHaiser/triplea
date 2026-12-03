@@ -2,20 +2,25 @@ package games.strategy.engine.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.data.gameparser.GameParser;
 import games.strategy.engine.framework.ServerGame;
 import games.strategy.triplea.ResourceLoader;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
+import games.strategy.triplea.delegate.battle.BattleTracker;
+import games.strategy.triplea.delegate.battle.MustFightBattle;
 import games.strategy.triplea.delegate.power.calculator.CombatValueBuilder;
 import games.strategy.triplea.delegate.power.calculator.PowerStrengthAndRolls;
 import games.strategy.triplea.odds.calculator.AggregateResults;
 import games.strategy.triplea.odds.calculator.ConcurrentBattleCalculator;
 import games.strategy.triplea.ui.mapdata.MapData;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
@@ -374,8 +379,116 @@ class Gw1936SmokeTest {
         .noneMatch(name -> name.contains("_damaged"));
   }
 
+  /**
+   * Rule 1.7 border terrain, on the full map: the Ardennes lie on the Belgian side of the
+   * Picardy-Belgium border, and the way from Eastern to Western Ukraine crosses a river. Crossing
+   * mountains ends a move; in combat, border terrain counts in the first round only, for the units
+   * that crossed it (and the defenders).
+   */
+  @Test
+  void borderTerrainFollowsTheBoard() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory picardy = data.getMap().getTerritoryOrNull("Picardy");
+    final Territory belgium = data.getMap().getTerritoryOrNull("Belgium");
+    final Territory easternUkraine = data.getMap().getTerritoryOrNull("Eastern Ukraine");
+    final Territory westernUkraine = data.getMap().getTerritoryOrNull("Western Ukraine");
+    Assumptions.assumeTrue(picardy != null && belgium != null, "the full map only");
+    assertThat(names(TerritoryEffectHelper.getBorderEffects(picardy, belgium)))
+        .containsExactly("mountain");
+    assertThat(TerritoryEffectHelper.getBorderEffects(belgium, picardy)).isEmpty();
+    assertThat(names(TerritoryEffectHelper.getBorderEffects(easternUkraine, westernUkraine)))
+        .containsExactly("river");
+
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final Unit armor =
+        data.getUnitTypeList().getUnitTypeOrThrow("light_armor").createTemp(1, germany).get(0);
+    final Unit cavalry =
+        data.getUnitTypeList().getUnitTypeOrThrow("cavalry").createTemp(1, germany).get(0);
+    assertThat(new Route(picardy, belgium).getMovementCost(armor))
+        .as("crossing the mountains ends the move")
+        .isGreaterThan(new BigDecimal(2));
+    assertThat(new Route(picardy, belgium).getMovementCost(cavalry))
+        .as("cavalry ignore mountain movement rules")
+        .isEqualByComparingTo(BigDecimal.ONE);
+    assertThat(new Route(belgium, picardy).getMovementCost(armor))
+        .isEqualByComparingTo(BigDecimal.ONE);
+
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final List<Unit> fromPicardy = infantry.createTemp(1, germany);
+    final List<Unit> fromElsewhere = infantry.createTemp(1, germany);
+    final List<Unit> attackers = new ArrayList<>(fromPicardy);
+    attackers.addAll(fromElsewhere);
+    final Map<Unit, List<TerritoryEffect>> border =
+        Map.of(fromPicardy.get(0), TerritoryEffectHelper.getBorderEffects(picardy, belgium));
+    final PowerStrengthAndRolls round1 = strengths(data, attackers, belgium, true, border);
+    assertThat(round1.getStrength(fromPicardy.get(0))).as("infantry 2, -1 mountains").isEqualTo(1);
+    assertThat(round1.getStrength(fromElsewhere.get(0))).isEqualTo(2);
+
+    // a river: -1 for infantry, nothing for artillery
+    final Unit artillery =
+        data.getUnitTypeList().getUnitTypeOrThrow("artillery").createTemp(1, germany).get(0);
+    final List<TerritoryEffect> river =
+        TerritoryEffectHelper.getBorderEffects(easternUkraine, westernUkraine);
+    final List<Unit> pair = List.of(fromElsewhere.get(0), artillery);
+    final PowerStrengthAndRolls acrossRiver =
+        strengths(
+            data,
+            pair,
+            westernUkraine,
+            true,
+            Map.of(fromElsewhere.get(0), river, artillery, river));
+    assertThat(acrossRiver.getStrength(fromElsewhere.get(0)))
+        .as("infantry 2, +1 paired with artillery, -1 river")
+        .isEqualTo(2);
+    assertThat(acrossRiver.getStrength(artillery)).as("artillery 3, no river penalty").isEqualTo(3);
+  }
+
+  /**
+   * The battle calculator records no attack origins, so its battles take each attacker's origin
+   * from the neighbouring territory holding it: that is how the AI sees border terrain.
+   */
+  @Test
+  void headlessBattlesFindBorderTerrainFromWhereUnitsStand() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory picardy = data.getMap().getTerritoryOrNull("Picardy");
+    final Territory belgium = data.getMap().getTerritoryOrNull("Belgium");
+    Assumptions.assumeTrue(picardy != null && belgium != null, "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final List<Unit> inPicardy = infantry.create(2, germany);
+    final List<Unit> offMap = infantry.createTemp(2, germany);
+    data.performChange(ChangeFactory.addUnits(picardy, inPicardy));
+    final List<Unit> attackers = new ArrayList<>(inPicardy);
+    attackers.addAll(offMap);
+
+    final MustFightBattle battle = new MustFightBattle(belgium, germany, data, new BattleTracker());
+    battle.setHeadless(true);
+    battle.setUnits(
+        belgium.getUnits(),
+        attackers,
+        List.of(),
+        belgium.getOwner(),
+        TerritoryEffectHelper.getEffects(belgium));
+    assertThat(battle.getAttackerBorderEffects()).containsOnlyKeys(inPicardy);
+    assertThat(names(battle.getAttackerBorderEffects().get(inPicardy.get(0))))
+        .containsExactly("mountain");
+  }
+
+  private static List<String> names(final List<TerritoryEffect> effects) {
+    return effects.stream().map(TerritoryEffect::getName).toList();
+  }
+
   private static PowerStrengthAndRolls strengths(
       final GameData data, final List<Unit> units, final Territory site, final boolean attacking) {
+    return strengths(data, units, site, attacking, Map.of());
+  }
+
+  private static PowerStrengthAndRolls strengths(
+      final GameData data,
+      final List<Unit> units,
+      final Territory site,
+      final boolean attacking,
+      final Map<Unit, List<TerritoryEffect>> borderEffects) {
     return PowerStrengthAndRolls.build(
         units,
         CombatValueBuilder.mainCombatValue()
@@ -387,6 +500,7 @@ class Gw1936SmokeTest {
             .lhtrHeavyBombers(false)
             .gameDiceSides(data.getDiceSides())
             .territoryEffects(TerritoryEffectHelper.getEffects(site))
+            .attackerBorderEffects(borderEffects)
             .build());
   }
 }

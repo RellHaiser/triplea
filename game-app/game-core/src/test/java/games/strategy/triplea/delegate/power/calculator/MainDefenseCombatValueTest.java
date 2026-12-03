@@ -163,6 +163,44 @@ class MainDefenseCombatValueTest {
   class MainDefenseStrengthTest {
 
     @Test
+    void defendersGetTheBorderEffectsTheAttackersCrossed() {
+      final GameData gameData = givenGameData().withDiceSides(6).build();
+      final GamePlayer player = mock(GamePlayer.class);
+      final UnitType unitType = new UnitType("test", gameData);
+      unitType.addAttachment(
+          UNIT_ATTACHMENT_NAME, new UnitAttachment("attachment", unitType, gameData));
+      unitType.getUnitAttachment().setDefense(3);
+      final Unit defender = unitType.createTemp(1, player).get(0);
+      final Unit attacker = unitType.createTemp(1, player).get(0);
+
+      final TerritoryEffect jungle = new TerritoryEffect("jungle", gameData);
+      final TerritoryEffectAttachment attachment =
+          new TerritoryEffectAttachment("territoryEffectAttachment", jungle, gameData);
+      jungle.addAttachment(TERRITORYEFFECT_ATTACHMENT_NAME, attachment);
+      attachment.setCombatDefenseEffect(new IntegerMap<>(Map.of(unitType, -2)));
+
+      final MainDefenseCombatValue.MainDefenseCombatValueBuilder builder =
+          MainDefenseCombatValue.builder()
+              .gameSequence(gameData.getSequence())
+              .gameDiceSides(6)
+              .lhtrHeavyBombers(false)
+              .strengthSupportFromFriends(AvailableSupports.EMPTY_RESULT)
+              .strengthSupportFromEnemies(AvailableSupports.EMPTY_RESULT)
+              .rollSupportFromFriends(AvailableSupports.EMPTY_RESULT)
+              .rollSupportFromEnemies(AvailableSupports.EMPTY_RESULT)
+              .territoryEffects(List.of());
+      assertThat(builder.build().getStrength().getStrength(defender).getValue()).isEqualTo(3);
+      assertThat(
+              builder
+                  .attackerBorderEffects(Map.of(attacker, List.of(jungle)))
+                  .build()
+                  .getStrength()
+                  .getStrength(defender)
+                  .getValue())
+          .isEqualTo(1);
+    }
+
+    @Test
     void calculatesValue() throws GameParseException {
       final GameData gameData = givenGameData().withDiceSides(6).build();
 

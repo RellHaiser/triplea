@@ -42,6 +42,13 @@ class MainDefenseCombatValue implements CombatValue {
 
   @Nonnull Collection<TerritoryEffect> territoryEffects;
 
+  /**
+   * The border territory effects (border terrain) each attacking unit crossed into the battle site.
+   * Only given for the first battle round: attackers get their own border's modifiers, defenders
+   * those of every border the attackers crossed.
+   */
+  @Nonnull @Builder.Default Map<Unit, List<TerritoryEffect>> attackerBorderEffects = Map.of();
+
   @Getter(onMethod_ = @Override)
   @Nonnull
   @Builder.Default
@@ -62,7 +69,7 @@ class MainDefenseCombatValue implements CombatValue {
     return new MainDefenseStrength(
         gameSequence,
         gameDiceSides,
-        territoryEffects,
+        TerritoryEffectHelper.withBorderEffects(territoryEffects, attackerBorderEffects.values()),
         strengthSupportFromFriends.copy(),
         strengthSupportFromEnemies.copy(),
         CombatModifiers.onlyHighest(gameSequence));
@@ -96,6 +103,7 @@ class MainDefenseCombatValue implements CombatValue {
         .friendUnits(List.of())
         .enemyUnits(List.of())
         .territoryEffects(territoryEffects)
+        .attackerBorderEffects(attackerBorderEffects)
         .build();
   }
 
@@ -112,6 +120,7 @@ class MainDefenseCombatValue implements CombatValue {
         .friendUnits(enemyUnits)
         .enemyUnits(friendUnits)
         .territoryEffects(territoryEffects)
+        .attackerBorderEffects(attackerBorderEffects)
         .build();
   }
 
