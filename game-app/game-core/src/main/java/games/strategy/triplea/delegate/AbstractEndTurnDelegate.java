@@ -71,8 +71,10 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
       if (player.equals(step.getPlayerId())) {
         if (step.getDelegateName().equals("endTurn")) {
           final List<Territory> territories = data.getMap().getTerritoriesOwnedBy(player);
+          final int production = getProduction(territories, data);
           final int pusFromTerritories =
-              getProduction(territories, data) * Properties.getPuMultiplier(data.getProperties());
+              (production - Math.min(PlayerAttachment.getIncomeShortfall(player), production))
+                  * Properties.getPuMultiplier(data.getProperties());
           resources.add(new Resource(Constants.PUS, data), pusFromTerritories);
           resources.add(EndTurnDelegate.getResourceProduction(territories, data));
         }
@@ -110,7 +112,15 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
     } else {
       // just collect resources
       final Collection<Territory> territories = data.getMap().getTerritoriesOwnedBy(player);
-      int toAdd = getProduction(territories);
+      final int production = getProduction(territories);
+      // Income below the territories' production (income shortfall). Income cannot fall below
+      // zero: territory losses beyond it come off the shortfall.
+      final int shortfall = PlayerAttachment.getIncomeShortfall(player);
+      if (pa != null && shortfall > production) {
+        bridge.addChange(ChangeFactory.attachmentPropertyChange(pa, production, "incomeShortfall"));
+      }
+      final int belowFullProduction = Math.min(shortfall, production);
+      int toAdd = production - belowFullProduction;
       final int blockadeLoss = getBlockadeProductionLoss(player, data, bridge, endTurnReport);
       toAdd -= blockadeLoss;
       toAdd *= Properties.getPuMultiplier(data.getProperties());
@@ -122,6 +132,9 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
                 + " collect "
                 + toAdd
                 + MyFormatter.pluralize(" PU", toAdd)
+                + (belowFullProduction > 0
+                    ? " (" + belowFullProduction + " below Full Production)"
+                    : "")
                 + "; end with "
                 + total
                 + MyFormatter.pluralize(" PU", total);

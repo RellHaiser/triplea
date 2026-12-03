@@ -60,6 +60,13 @@ public class PlayerAttachment extends DefaultAttachment {
   // attacking limits on a flexible per player basis
   private @Nullable Set<Triple<Integer, String, Set<UnitType>>> attackingLimit = null;
 
+  // how far income stays below the production of the player's territories; income increases
+  // (TriggerAttachment incomeIncrease) close the gap
+  @Getter private int incomeShortfall = 0;
+
+  // players this player has declared war on through a political action (recorded by the game)
+  private @Nullable List<GamePlayer> declaredWarOn = null;
+
   public PlayerAttachment(final String name, final Attachable attachable, final GameData gameData) {
     super(name, attachable, gameData);
   }
@@ -77,6 +84,38 @@ public class PlayerAttachment extends DefaultAttachment {
           "No player attachment for: " + p.getName() + " with name: " + nameOfAttachment);
     }
     return playerAttachment;
+  }
+
+  /** The player's income shortfall, 0 without a player attachment. */
+  public static int getIncomeShortfall(final GamePlayer p) {
+    final PlayerAttachment pa = get(p);
+    return pa == null ? 0 : pa.getIncomeShortfall();
+  }
+
+  /** The players that {@code p} has declared war on, empty without a player attachment. */
+  public static List<GamePlayer> getDeclaredWarOn(final GamePlayer p) {
+    final PlayerAttachment pa = get(p);
+    return pa == null ? List.of() : pa.getDeclaredWarOn();
+  }
+
+  private void setIncomeShortfall(final int value) {
+    incomeShortfall = Math.max(0, value);
+  }
+
+  private void setDeclaredWarOn(final String value) throws GameParseException {
+    declaredWarOn = parsePlayerList(value, declaredWarOn);
+  }
+
+  private void setDeclaredWarOn(final List<GamePlayer> value) {
+    declaredWarOn = value;
+  }
+
+  public List<GamePlayer> getDeclaredWarOn() {
+    return getListProperty(declaredWarOn);
+  }
+
+  private void resetDeclaredWarOn() {
+    declaredWarOn = null;
   }
 
   private void setPlacementLimit(final String value) throws GameParseException {
@@ -467,6 +506,20 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setAttackingLimit,
                   this::getAttackingLimit,
                   this::resetAttackingLimit));
+      case "incomeShortfall" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setIncomeShortfall,
+                  this::getIncomeShortfall,
+                  () -> 0));
+      case "declaredWarOn" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setDeclaredWarOn,
+                  this::setDeclaredWarOn,
+                  this::getDeclaredWarOn,
+                  this::resetDeclaredWarOn));
       default -> Optional.empty();
     };
   }

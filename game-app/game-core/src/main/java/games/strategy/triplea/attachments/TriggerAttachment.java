@@ -28,6 +28,7 @@ import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.data.gameparser.GameParseException;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.engine.history.IDelegateHistoryWriter;
+import games.strategy.engine.random.IRandomStats.DiceType;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
@@ -108,6 +109,9 @@ public class TriggerAttachment extends AbstractTriggerAttachment {
   // List of relationshipChanges that should be executed when this trigger hits.
   private @Nullable List<String> relationshipChange = null;
   private @Nullable String victory = null;
+  // income increase for the trigger's players: "full", a number (negative to decrease) or dice
+  // such as "1D12"; it reduces their PlayerAttachment incomeShortfall
+  private @Nullable String incomeIncrease = null;
   private @Nullable List<Tuple<String, String>> activateTrigger = null;
   private @Nullable List<String> changeOwnership = null;
   // raw property changes below:
@@ -311,6 +315,7 @@ public class TriggerAttachment extends AbstractTriggerAttachment {
     triggerPurchase(triggersToFire, bridge, noChanceFireTriggerParams);
     triggerUnitPlacement(triggersToFire, bridge, noChanceFireTriggerParams);
     triggerResourceChange(triggersToFire, bridge, noChanceFireTriggerParams);
+    triggerIncomeIncrease(triggersToFire, bridge, noChanceFireTriggerParams);
     // Activating other triggers, and trigger victory, should ALWAYS be LAST in this list!
     // Triggers firing other triggers
     triggerActivateTriggerOther(
@@ -1552,6 +1557,87 @@ public class TriggerAttachment extends AbstractTriggerAttachment {
     return t -> t.getResource().isPresent() && t.getResourceCount() != 0;
   }
 
+  public static Predicate<TriggerAttachment> incomeIncreaseMatch() {
+    return t -> t.incomeIncrease != null;
+  }
+
+  /**
+   * Income increases: each of the trigger's players has its income shortfall reduced by the amount
+   * ("full" removes it; a negative amount adds to it). Dice are rolled only for players below Full
+   * Production.
+   */
+  public static void triggerIncomeIncrease(
+      final Set<TriggerAttachment> satisfiedTriggers,
+      final IDelegateBridge bridge,
+      final FireTriggerParams fireTriggerParams) {
+    final Collection<TriggerAttachment> trigs =
+        filterSatisfiedTriggers(satisfiedTriggers, incomeIncreaseMatch(), fireTriggerParams);
+    for (final TriggerAttachment t : trigs) {
+      if (fireTriggerParams.testChance && !t.testChance(bridge)) {
+        continue;
+      }
+      if (fireTriggerParams.useUses) {
+        t.use(bridge);
+      }
+      final int eachMultiple = getEachMultiple(t);
+      for (final GamePlayer player : t.getPlayers()) {
+        for (int i = 0; i < eachMultiple; ++i) {
+          applyIncomeIncrease(t, player, bridge);
+        }
+      }
+    }
+  }
+
+  private static void applyIncomeIncrease(
+      final TriggerAttachment t, final GamePlayer player, final IDelegateBridge bridge) {
+    final PlayerAttachment pa = PlayerAttachment.get(player);
+    final int shortfall = pa == null ? 0 : pa.getIncomeShortfall();
+    final String increase = Preconditions.checkNotNull(t.incomeIncrease);
+    final int amount;
+    String how = "";
+    if (increase.equalsIgnoreCase("full")) {
+      amount = shortfall;
+    } else if (increase.toUpperCase().contains("D")) {
+      if (shortfall == 0) {
+        return;
+      }
+      final String[] dice = increase.toUpperCase().split("D");
+      final int count = Integer.parseInt(dice[0]);
+      final int sides = Integer.parseInt(dice[1]);
+      final int[] rolls =
+          bridge.getRandom(
+              sides,
+              count,
+              player,
+              DiceType.NONCOMBAT,
+              "Income increase " + increase + " for " + player.getName());
+      int sum = 0;
+      for (final int roll : rolls) {
+        sum += roll + 1;
+      }
+      amount = sum;
+      how = " (rolled " + sum + " on " + increase + ")";
+    } else {
+      amount = Integer.parseInt(increase);
+    }
+    if (pa == null || (amount > 0 && shortfall == 0) || amount == 0) {
+      return;
+    }
+    final int newShortfall = Math.max(0, shortfall - amount);
+    bridge.addChange(ChangeFactory.attachmentPropertyChange(pa, newShortfall, "incomeShortfall"));
+    final String text =
+        MyFormatter.attachmentNameToText(t.getName())
+            + ": "
+            + player.getName()
+            + " income "
+            + (newShortfall < shortfall ? "+" + (shortfall - newShortfall) : "-" + -amount)
+            + how
+            + (newShortfall == 0
+                ? "; at Full Production"
+                : "; " + newShortfall + " below Full Production");
+    bridge.getHistoryWriter().startEvent(text);
+  }
+
   public static Predicate<TriggerAttachment> supportMatch() {
     return t -> !t.getSupport().isEmpty();
   }
@@ -1718,6 +1804,22 @@ public class TriggerAttachment extends AbstractTriggerAttachment {
 
   private void resetResourceCount() {
     resourceCount = 0;
+  }
+
+  private void setIncomeIncrease(final String value) throws GameParseException {
+    if (!value.matches("(?i)full|-?\\d+|\\d+D\\d+")) {
+      throw new GameParseException(
+          "incomeIncrease must be 'full', a number or dice such as '1D12'" + thisErrorMsg());
+    }
+    incomeIncrease = value.intern();
+  }
+
+  private @Nullable String getIncomeIncrease() {
+    return incomeIncrease;
+  }
+
+  private void resetIncomeIncrease() {
+    incomeIncrease = null;
   }
 
   private Optional<String> getVictory() {
@@ -2691,6 +2793,10 @@ public class TriggerAttachment extends AbstractTriggerAttachment {
                   this::setRelationshipChange,
                   this::getRelationshipChange,
                   this::resetRelationshipChange));
+      case "incomeIncrease" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setIncomeIncrease, this::getIncomeIncrease, this::resetIncomeIncrease));
       case "victory" ->
           Optional.of(
               MutableProperty.ofString(

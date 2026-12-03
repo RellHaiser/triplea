@@ -63,6 +63,8 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
   // condition for being at war
   private @Nullable Set<GamePlayer> atWarPlayers = null;
   private int atWarCount = -1;
+  // condition for having declared war (through a political action) on any of these players
+  private @Nullable Set<GamePlayer> declaredWarOn = null;
   // condition for having destroyed at least X enemy non-neutral TUV (total unit value) [according
   // to
   // the prices the defender pays for the units]
@@ -560,6 +562,30 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
     atWarPlayers = value;
   }
 
+  private void setDeclaredWarOn(final String value) throws GameParseException {
+    declaredWarOn = new HashSet<>();
+    for (final String name : splitOnColon(value)) {
+      declaredWarOn.add(
+          getPlayerByName(name)
+              .orElseThrow(
+                  () ->
+                      new GameParseException(
+                          "declaredWarOn: no player called " + name + thisErrorMsg())));
+    }
+  }
+
+  private void setDeclaredWarOn(final Set<GamePlayer> value) {
+    declaredWarOn = value;
+  }
+
+  private Set<GamePlayer> getDeclaredWarOn() {
+    return getSetProperty(declaredWarOn);
+  }
+
+  private void resetDeclaredWarOn() {
+    declaredWarOn = null;
+  }
+
   private Set<GamePlayer> getAtWarPlayers() {
     return getSetProperty(atWarPlayers);
   }
@@ -645,6 +671,7 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
             && gameProperty == null
             && getIsAI() == null
             && (atWarPlayers == null || atWarPlayers.isEmpty())
+            && (declaredWarOn == null || declaredWarOn.isEmpty())
             && (techs == null || techs.isEmpty())
             && (relationship == null || relationship.isEmpty())
             && destroyedTuv == null
@@ -841,6 +868,15 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
     // check for players at war
     if (objectiveMet && !getAtWarPlayers().isEmpty()) {
       objectiveMet = checkAtWar(playerAttachedTo, getAtWarPlayers(), getAtWarCount());
+    }
+    // check for declarations of war by any of the players
+    if (objectiveMet && !getDeclaredWarOn().isEmpty()) {
+      objectiveMet =
+          players.stream()
+              .anyMatch(
+                  p ->
+                      PlayerAttachment.getDeclaredWarOn(p).stream()
+                          .anyMatch(getDeclaredWarOn()::contains));
     }
     // check for techs
     if (objectiveMet && !getTechs().isEmpty()) {
@@ -1215,6 +1251,13 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
                   this::getAtWarPlayers,
                   this::resetAtWarPlayers));
       case "atWarCount" -> Optional.of(MutableProperty.ofReadOnly(this::getAtWarCount));
+      case "declaredWarOn" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setDeclaredWarOn,
+                  this::setDeclaredWarOn,
+                  this::getDeclaredWarOn,
+                  this::resetDeclaredWarOn));
       case "destroyedTUV" ->
           Optional.of(
               MutableProperty.ofString(

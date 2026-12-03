@@ -15,6 +15,7 @@ import games.strategy.engine.random.IRandomStats.DiceType;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.FireTriggerParams;
 import games.strategy.triplea.attachments.ICondition;
+import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.attachments.TriggerAttachment;
@@ -27,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -382,6 +384,7 @@ public class PoliticsDelegate extends BaseTripleADelegate implements IPoliticsDe
     boolean newWarDeclared = getMyselfOutOfAlliance(paa, player, bridge);
     newWarDeclared |= getNeutralOutOfWarWithAllies(paa, player, bridge);
     final CompositeChange change = new CompositeChange();
+    final List<GamePlayer> declaredWarOn = new ArrayList<>();
     for (final PoliticalActionAttachment.RelationshipChange relationshipChange :
         paa.getRelationshipChanges()) {
       final GamePlayer player1 = relationshipChange.player1;
@@ -411,7 +414,17 @@ public class PoliticsDelegate extends BaseTripleADelegate implements IPoliticsDe
           .addRelationshipChangesThisTurn(player1, player2, oldRelation, newRelation);
       if (isNewWar(oldRelation, newRelation)) {
         newWarDeclared = true;
+        if (player.equals(player1) || player.equals(player2)) {
+          declaredWarOn.add(player.equals(player1) ? player2 : player1);
+        }
       }
+    }
+    final PlayerAttachment pa = PlayerAttachment.get(player);
+    if (pa != null && !declaredWarOn.isEmpty()) {
+      // remember who declared war on whom, for conditions on declarations of war
+      final List<GamePlayer> all = new ArrayList<>(pa.getDeclaredWarOn());
+      declaredWarOn.stream().filter(p -> !all.contains(p)).forEach(all::add);
+      change.add(ChangeFactory.attachmentPropertyChange(pa, all, "declaredWarOn"));
     }
     if (!change.isEmpty()) {
       bridge.addChange(change);

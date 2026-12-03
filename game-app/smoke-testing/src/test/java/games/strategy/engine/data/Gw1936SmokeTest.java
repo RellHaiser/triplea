@@ -1,13 +1,26 @@
 package games.strategy.engine.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.data.gameparser.GameParser;
+import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.engine.framework.ServerGame;
+import games.strategy.engine.history.IDelegateHistoryWriter;
 import games.strategy.triplea.ResourceLoader;
 import games.strategy.triplea.ai.BorderFacingChoice;
+import games.strategy.triplea.attachments.PlayerAttachment;
+import games.strategy.triplea.attachments.PoliticalActionAttachment;
+import games.strategy.triplea.attachments.TriggerAttachment;
+import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
 import games.strategy.triplea.delegate.BorderDefenses;
+import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.BattleTracker;
@@ -26,6 +39,7 @@ import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +47,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.mockito.Mockito;
 
 /**
  * Smoke test for the Global War 1936 game XMLs, which are generated outside this repository.
@@ -109,10 +124,46 @@ class Gw1936SmokeTest {
           game.isGameOver());
       logSummary(game.getData());
       assertThat(game.getData().getSequence().getRound()).isGreaterThan(rounds);
+      checkDeclarations(game.getData());
     } finally {
       // Resets ProAI's static battle calculator so later tests see the right GameData.
       game.stopGame();
     }
+  }
+
+  /**
+   * Every recorded declaration of war is a war, and a nation that a Major Power declared war on is
+   * at Full Production by the end of the game (rule 5.1). The increase comes at the beginning of
+   * the target's Production Phase, so this is checked only where the target plays after the
+   * declarer (a later declarer may have declared in the last round).
+   */
+  private static void checkDeclarations(final GameData data) {
+    final List<String> majors =
+        List.of("Germany", "Italy", "Japan", "USSR", "Great_Britain", "France", "USA");
+    for (final GamePlayer player : data.getPlayerList().getPlayers()) {
+      for (final GamePlayer target : PlayerAttachment.getDeclaredWarOn(player)) {
+        log.info("GW1936 summary: {} declared war on {}", player.getName(), target.getName());
+        assertThat(data.getRelationshipTracker().isAtWar(player, target)).isTrue();
+        if (majors.contains(player.getName())
+            && majors.contains(target.getName())
+            && turnIndex(data, player) < turnIndex(data, target)) {
+          assertThat(PlayerAttachment.getIncomeShortfall(target))
+              .as("%s declared war on %s", player.getName(), target.getName())
+              .isZero();
+        }
+      }
+    }
+  }
+
+  private static int turnIndex(final GameData data, final GamePlayer player) {
+    int i = 0;
+    for (final GameStep step : data.getSequence()) {
+      if (player.equals(step.getPlayerId())) {
+        return i;
+      }
+      i++;
+    }
+    return Integer.MAX_VALUE;
   }
 
   /** Logs who is at war with whom, and territories and units per player. */
@@ -142,12 +193,14 @@ class Gw1936SmokeTest {
               ? 0
               : player.getProductionFrontier().getRules().size();
       log.info(
-          "GW1936 summary: {} owns {} land zones and {} units, {} PUs, {} purchase options",
+          "GW1936 summary: {} owns {} land zones and {} units, {} PUs, {} purchase options, "
+              + "{} below Full Production",
           player.getName(),
           territories,
           units,
           player.getResources().getQuantity("PUs"),
-          purchasable);
+          purchasable,
+          PlayerAttachment.getIncomeShortfall(player));
     }
   }
 
@@ -972,6 +1025,103 @@ class Gw1936SmokeTest {
         .build()
         .getPower()
         .getValue(units.get(0));
+  }
+
+  /**
+   * Rules 5.1 and 5.2: nations start at their starting income, below Full Production. The USSR's
+   * rearmament roll in January 1937 raises it; Germany declaring war on the USSR (through its
+   * politics step) moves the USSR to Full Production and gives Great Britain and France the
+   * increases their sheets list; declaring war on Poland gives both +2D12.
+   */
+  @Test
+  void incomeStartsBelowFullProductionAndRises() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    Assumptions.assumeTrue(
+        ussr != null && PlayerAttachment.getIncomeShortfall(ussr) > 0, "the income rules only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    assertThat(income(data, "USSR")).isEqualTo(4);
+    assertThat(income(data, "Great_Britain")).isEqualTo(11);
+    assertThat(income(data, "USA")).isEqualTo(6);
+    assertThat(income(data, "Germany")).isEqualTo(20);
+
+    // every die rolls a 1
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    data.getSequence().setRoundOffset(1); // January 1937
+    fireBeforePurchase(data, bridge, ussr);
+    assertThat(PlayerAttachment.getIncomeShortfall(ussr)).as("rearmament 1D6").isEqualTo(41);
+    fireBeforePurchase(data, bridge, ussr);
+    assertThat(PlayerAttachment.getIncomeShortfall(ussr)).as("once in January 1937").isEqualTo(41);
+
+    final PoliticsDelegate politics = data.getPoliticsDelegate();
+    politics.setDelegateBridgeAndPlayer(bridge);
+    for (final String target : List.of("USSR", "Poland")) {
+      politics.attemptAction(
+          (PoliticalActionAttachment)
+              germany.getAttachment("politicalActionAttachment_Germany_DeclareWar_" + target));
+    }
+    assertThat(PlayerAttachment.getDeclaredWarOn(germany))
+        .extracting(GamePlayer::getName)
+        .containsExactly("USSR", "Poland");
+    fireBeforePurchase(data, bridge, ussr);
+    assertThat(PlayerAttachment.getIncomeShortfall(ussr)).as("Full Production").isZero();
+    fireBeforePurchase(data, bridge, britain);
+    assertThat(PlayerAttachment.getIncomeShortfall(britain))
+        .as("+1D12 for the USSR, +2D12 for Poland")
+        .isEqualTo(14 - 1 - 2);
+    fireBeforePurchase(data, bridge, france);
+    assertThat(PlayerAttachment.getIncomeShortfall(france))
+        .as("+5 for the USSR, +2D12 for Poland")
+        .isEqualTo(12 - 5 - 2);
+    assertThat(income(data, "USSR")).isEqualTo(46);
+    fireBeforePurchase(data, bridge, britain);
+    assertThat(PlayerAttachment.getIncomeShortfall(britain)).as("each only once").isEqualTo(11);
+  }
+
+  private static int income(final GameData data, final String player) {
+    return AbstractEndTurnDelegate.findEstimatedIncome(
+            data.getPlayerList().getPlayerId(player), data)
+        .getInt(data.getResourceList().getResourceOrThrow("PUs"));
+  }
+
+  private static void fireBeforePurchase(
+      final GameData data, final IDelegateBridge bridge, final GamePlayer player) {
+    final String step =
+        Character.toLowerCase(player.getName().charAt(0))
+            + player.getName().substring(1).replace("_", "")
+            + "Purchase";
+    TriggerAttachment.collectAndFireTriggers(
+        new HashSet<>(data.getPlayerList().getPlayers()),
+        TriggerAttachment.availableUses.and(TriggerAttachment.whenOrDefaultMatch("before", step)),
+        bridge,
+        "before",
+        step);
+  }
+
+  /** A delegate bridge on {@code data} whose dice all roll {@code die} (0-based). */
+  private static IDelegateBridge bridge(
+      final GameData data, final GamePlayer player, final int die) {
+    final IDelegateBridge bridge = mock(IDelegateBridge.class, Mockito.RETURNS_DEEP_STUBS);
+    when(bridge.getData()).thenReturn(data);
+    when(bridge.getGamePlayer()).thenReturn(player);
+    when(bridge.getHistoryWriter()).thenReturn(mock(IDelegateHistoryWriter.class));
+    doAnswer(
+            invocation -> {
+              data.performChange(invocation.getArgument(0, Change.class));
+              return null;
+            })
+        .when(bridge)
+        .addChange(any());
+    when(bridge.getRandom(anyInt(), anyInt(), any(), any(), anyString()))
+        .thenAnswer(
+            invocation -> {
+              final int[] dice = new int[invocation.getArgument(1, Integer.class)];
+              java.util.Arrays.fill(dice, die);
+              return dice;
+            });
+    return bridge;
   }
 
   private static void declareWar(final GameData data, final GamePlayer a, final GamePlayer b) {
