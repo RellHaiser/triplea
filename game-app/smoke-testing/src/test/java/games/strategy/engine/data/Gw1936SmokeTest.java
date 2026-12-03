@@ -15,6 +15,7 @@ import games.strategy.triplea.delegate.battle.MustFightBattle;
 import games.strategy.triplea.delegate.battle.steps.fire.CoastalArtilleryFire;
 import games.strategy.triplea.delegate.battle.steps.fire.FiringGroup;
 import games.strategy.triplea.delegate.battle.steps.fire.aa.FiringGroupSplitterAa;
+import games.strategy.triplea.delegate.battle.steps.fire.general.FiringGroupSplitterGeneral;
 import games.strategy.triplea.delegate.power.calculator.CombatValueBuilder;
 import games.strategy.triplea.delegate.power.calculator.PowerStrengthAndRolls;
 import games.strategy.triplea.odds.calculator.AggregateResults;
@@ -678,6 +679,184 @@ class Gw1936SmokeTest {
             .findFirst()
             .orElseThrow();
     assertThat(BorderDefenses.capacity(coastalArtillery, inland, inland.getUnits())).isZero();
+  }
+
+  /**
+   * Rule 10.8.3 on Picardy, attacked by sea from A23 and overland: the land units from the sea are
+   * amphibious; armor sits out the first round (except when landed from an Attack Naval Transport);
+   * amphibious land units other than marines take double casualties in round 1.
+   */
+  @Test
+  void amphibiousAssaultsSortTheAttackers() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory picardy = data.getMap().getTerritoryOrNull("Picardy");
+    Assumptions.assumeTrue(picardy != null, "the full map only");
+    final Territory a23 = data.getMap().getTerritoryOrNull("A23");
+    final Territory belgium = data.getMap().getTerritoryOrNull("Belgium");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    declareWar(data, germany, data.getPlayerList().getPlayerId("France"));
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final UnitType armor = data.getUnitTypeList().getUnitTypeOrThrow("medium_armor");
+    final List<Unit> seaInfantry = infantry.create(2, germany);
+    final List<Unit> marines =
+        data.getUnitTypeList().getUnitTypeOrThrow("marines").create(1, germany);
+    final List<Unit> seaArmor = armor.create(2, germany);
+    final List<Unit> attackTransportArmor = armor.create(1, germany);
+    final Unit attackTransport =
+        data.getUnitTypeList()
+            .getUnitTypeOrThrow("attack_naval_transport")
+            .create(1, germany)
+            .get(0);
+    attackTransportArmor.get(0).setTransportedBy(attackTransport);
+    final List<Unit> fromSea = new ArrayList<>(seaInfantry);
+    fromSea.addAll(marines);
+    fromSea.addAll(seaArmor);
+    fromSea.addAll(attackTransportArmor);
+    final List<Unit> inA23 = new ArrayList<>(fromSea);
+    inA23.add(attackTransport);
+    data.performChange(ChangeFactory.addUnits(a23, inA23));
+    final List<Unit> fromBelgium = infantry.create(2, germany);
+    data.performChange(ChangeFactory.addUnits(belgium, fromBelgium));
+    final List<Unit> attackers = new ArrayList<>(fromSea);
+    attackers.addAll(fromBelgium);
+
+    final MustFightBattle battle = headlessBattle(data, picardy, germany, attackers, List.of());
+    assertThat(battle.getAmphibiousAttackers()).containsExactlyInAnyOrderElementsOf(fromSea);
+    assertThat(battle.getUnitsSittingOutRound()).containsExactlyInAnyOrderElementsOf(seaArmor);
+    final List<Unit> doubled = new ArrayList<>(seaInfantry);
+    doubled.addAll(seaArmor);
+    doubled.addAll(attackTransportArmor);
+    assertThat(battle.getDoubleCasualtyUnits()).containsExactlyInAnyOrderElementsOf(doubled);
+    for (final BattleState.Side side : BattleState.Side.values()) {
+      final List<Unit> inFire =
+          FiringGroupSplitterGeneral.of(side, FiringGroupSplitterGeneral.Type.NORMAL, "fire")
+              .apply(battle)
+              .stream()
+              .flatMap(
+                  g ->
+                      side == BattleState.Side.OFFENSE
+                          ? g.getFiringUnits().stream()
+                          : g.getTargetUnits().stream())
+              .toList();
+      assertThat(inFire).as(side + " fire").doesNotContainAnyElementsOf(seaArmor);
+      assertThat(inFire).as(side + " fire").containsAll(seaInfantry);
+    }
+  }
+
+  /**
+   * Rule 10.8.3 in the battle calculator: the same force does far worse landing from the sea (armor
+   * waits a round, double casualties in round 1) than attacking overland; and with only one
+   * infantry landing first, the armor is lost whenever the infantry falls in round 1.
+   */
+  @Test
+  void amphibiousAssaultsCostTheAttacker() throws Exception {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory picardy = data.getMap().getTerritoryOrNull("Picardy");
+    Assumptions.assumeTrue(picardy != null, "the full map only");
+    final Territory a23 = data.getMap().getTerritoryOrNull("A23");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    declareWar(data, germany, france);
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final UnitType armor = data.getUnitTypeList().getUnitTypeOrThrow("medium_armor");
+    final List<Unit> defenders = infantry.createTemp(5, france);
+    // [force][0 = overland (off the map, so no border), 1 = by sea (in A23)]
+    final int[][] mixes = {{6, 3}, {1, 4}};
+    final List<List<List<Unit>>> forces = new ArrayList<>();
+    for (final int[] mix : mixes) {
+      final List<List<Unit>> ways = new ArrayList<>();
+      for (int sea = 0; sea < 2; sea++) {
+        final List<Unit> units = new ArrayList<>(infantry.create(mix[0], germany));
+        units.addAll(armor.create(mix[1], germany));
+        if (sea == 1) {
+          data.performChange(ChangeFactory.addUnits(a23, units));
+        }
+        ways.add(units);
+      }
+      forces.add(ways);
+    }
+    final ConcurrentBattleCalculator calculator = new ConcurrentBattleCalculator();
+    calculator.setGameData(data).get();
+    final double[][] wins = new double[2][2];
+    for (int force = 0; force < 2; force++) {
+      for (int sea = 0; sea < 2; sea++) {
+        wins[force][sea] =
+            calculator
+                .calculate(
+                    germany,
+                    france,
+                    picardy,
+                    forces.get(force).get(sea),
+                    defenders,
+                    List.of(),
+                    TerritoryEffectHelper.getEffects(picardy),
+                    false,
+                    1000)
+                .getAttackerWinPercent();
+      }
+    }
+    calculator.setGameData(null);
+    log.info(
+        "GW1936 amphibious: 6 infantry and 3 armor win {} by sea, {} overland; "
+            + "1 infantry and 4 armor win {} by sea, {} overland",
+        wins[0][1],
+        wins[0][0],
+        wins[1][1],
+        wins[1][0]);
+    assertThat(wins[0][1]).isLessThan(wins[0][0] - 0.1);
+    assertThat(wins[1][1]).isLessThan(wins[1][0] - 0.3);
+  }
+
+  /**
+   * Rule 10.8.3: with land units attacking overland as well, the amphibiously assaulting ones are
+   * the first casualties, even though they cost more (mountain infantry from the sea, infantry
+   * overland).
+   */
+  @Test
+  void amphibiousUnitsAreTheFirstCasualties() throws Exception {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory picardy = data.getMap().getTerritoryOrNull("Picardy");
+    Assumptions.assumeTrue(picardy != null, "the full map only");
+    final Territory a23 = data.getMap().getTerritoryOrNull("A23");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    declareWar(data, germany, france);
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final List<Unit> fromSea =
+        data.getUnitTypeList().getUnitTypeOrThrow("mountain_infantry").create(4, germany);
+    data.performChange(ChangeFactory.addUnits(a23, fromSea));
+    final List<Unit> attackers = new ArrayList<>(fromSea);
+    attackers.addAll(infantry.createTemp(4, germany));
+    final List<Unit> defenders = infantry.createTemp(4, france);
+    final org.triplea.java.collections.IntegerMap<UnitType> infantryOnly =
+        new org.triplea.java.collections.IntegerMap<>(Map.of(infantry, 1));
+    final ConcurrentBattleCalculator calculator = new ConcurrentBattleCalculator();
+    final double[] overlandLeft = new double[2];
+    for (int i = 0; i < 2; i++) {
+      data.getProperties().set("Amphibious Assaulting Units Are Casualties First", i == 0);
+      calculator.setGameData(data).get();
+      calculator.setRetreatAfterRound(1);
+      overlandLeft[i] =
+          calculator
+              .calculate(
+                  germany,
+                  france,
+                  picardy,
+                  attackers,
+                  defenders,
+                  List.of(),
+                  TerritoryEffectHelper.getEffects(picardy),
+                  false,
+                  1000)
+              .getAverageTuvOfUnitsLeftOver(infantryOnly, infantryOnly)
+              .getFirst();
+    }
+    calculator.setGameData(null);
+    log.info(
+        "GW1936 amphibious casualties first: {} overland infantry left with the rule, {} without",
+        overlandLeft[0],
+        overlandLeft[1]);
+    assertThat(overlandLeft[0]).isGreaterThan(overlandLeft[1] + 0.5);
   }
 
   private static void declareWar(final GameData data, final GamePlayer a, final GamePlayer b) {

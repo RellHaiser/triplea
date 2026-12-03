@@ -12,6 +12,7 @@ import games.strategy.triplea.delegate.power.calculator.CombatValue;
 import games.strategy.triplea.delegate.power.calculator.CombatValueBuilder;
 import java.io.Serializable;
 import java.util.function.BiFunction;
+import org.triplea.java.collections.CollectionUtils;
 
 /** Rolls dice for normal (basically, anything that isn't AA) dice requests */
 public class MainDiceRoller
@@ -45,8 +46,15 @@ public class MainDiceRoller
 
   static CombatValue buildCombatValue(final RollDiceStep step) {
     return CombatValueBuilder.mainCombatValue()
-        .enemyUnits(step.getBattleState().filterUnits(ACTIVE, step.getSide().getOpposite()))
-        .friendlyUnits(step.getBattleState().filterUnits(ACTIVE, step.getSide()))
+        // units sitting out this round (an amphibious second wave) give and get no support
+        .enemyUnits(
+            CollectionUtils.difference(
+                step.getBattleState().filterUnits(ACTIVE, step.getSide().getOpposite()),
+                step.getBattleState().getUnitsSittingOutRound()))
+        .friendlyUnits(
+            CollectionUtils.difference(
+                step.getBattleState().filterUnits(ACTIVE, step.getSide()),
+                step.getBattleState().getUnitsSittingOutRound()))
         .side(step.getSide())
         .gameSequence(step.getBattleState().getGameData().getSequence())
         .supportAttachments(step.getBattleState().getGameData().getUnitTypeList().getSupportRules())

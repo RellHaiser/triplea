@@ -56,9 +56,11 @@ public class FiringGroupSplitterAa
                     battleState.getGameData().getTechnologyFrontier()))
             : Map.of();
 
+    // units sitting out this round (an amphibious second wave) neither fire nor can be hit
+    final Set<Unit> sittingOut = battleState.getUnitsSittingOutRound();
     final Collection<Unit> aaUnits =
         CollectionUtils.getMatches(
-            battleState.filterUnits(ACTIVE, side),
+            CollectionUtils.difference(battleState.filterUnits(ACTIVE, side), sittingOut),
             Matches.unitIsAaThatCanFire(
                 battleState.filterUnits(ALIVE, side.getOpposite()),
                 airborneTechTargetsAllowed,
@@ -72,7 +74,7 @@ public class FiringGroupSplitterAa
     final Collection<Unit> validTargetUnits =
         CollectionUtils.getMatches(
             battleState.filterUnits(ALIVE, side.getOpposite()),
-            Matches.unitIsBeingTransported().negate());
+            Matches.unitIsBeingTransported().negate().and(u -> !sittingOut.contains(u)));
 
     final List<FiringGroup> firingGroups = new ArrayList<>();
     Map<Unit, Territory> origins = null;

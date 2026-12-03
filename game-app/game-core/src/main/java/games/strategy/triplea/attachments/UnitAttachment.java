@@ -158,6 +158,15 @@ public class UnitAttachment extends DefaultAttachment {
   // the most border defenses of this type that may guard one border (-1: no limit); in a territory
   // defended as a whole (TerritoryAttachment wholeZoneBorderDefense), the most in the territory
   @Getter private int maxPerBorder = -1;
+  // Amphibious assaults (e.g. Global War 1936, rule 10.8.3). amphibiousDoubleCasualties: a land
+  // unit amphibiously assaulting takes double casualties in the first battle round.
+  // amphibiousSecondWave: a land unit amphibiously assaulting joins the battle in the second round
+  // (if any other attacking land unit survives the first; otherwise it is lost), unless no
+  // defending units are present. amphibiousFirstWave: land units unloaded from this transport fight
+  // from the first round.
+  @Getter private boolean amphibiousDoubleCasualties = false;
+  @Getter private boolean amphibiousSecondWave = false;
+  @Getter private boolean amphibiousFirstWave = false;
   // Target Selection: a hit rolled at this value or lower (1-based) lets the firing player choose
   // the casualty among the targetSelectionVersus unit types (0 = none).
   @Getter private int targetSelection = 0;
@@ -817,6 +826,24 @@ public class UnitAttachment extends DefaultAttachment {
   /** Whether this border defense may face only sea borders (coastal artillery). */
   public boolean isBorderDefenseSeaOnly() {
     return borderDefenseEffect == null && coastalDefenseShots > 0;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setAmphibiousDoubleCasualties(final Boolean value) {
+    amphibiousDoubleCasualties = value;
+    return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setAmphibiousSecondWave(final Boolean value) {
+    amphibiousSecondWave = value;
+    return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setAmphibiousFirstWave(final Boolean value) {
+    amphibiousFirstWave = value;
+    return this;
   }
 
   @VisibleForTesting
@@ -3746,6 +3773,27 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setMaxPerBorder,
                   this::getMaxPerBorder,
                   this::resetMaxPerBorder));
+      case "amphibiousDoubleCasualties" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setAmphibiousDoubleCasualties,
+                  this::isAmphibiousDoubleCasualties,
+                  () -> false));
+      case "amphibiousSecondWave" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setAmphibiousSecondWave,
+                  this::isAmphibiousSecondWave,
+                  () -> false));
+      case "amphibiousFirstWave" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setAmphibiousFirstWave,
+                  this::isAmphibiousFirstWave,
+                  () -> false));
       case "coastalDefense" ->
           Optional.of(
               MutableProperty.ofString(

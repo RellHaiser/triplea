@@ -79,6 +79,11 @@ public class LazyBattleCalculator implements IBattleCalculator {
   }
 
   @Override
+  public void setAmphibiousUnits(final Collection<Unit> units) {
+    delegate().setAmphibiousUnits(units);
+  }
+
+  @Override
   public void setRetreatAfterRound(final int value) {
     delegate().setRetreatAfterRound(value);
   }

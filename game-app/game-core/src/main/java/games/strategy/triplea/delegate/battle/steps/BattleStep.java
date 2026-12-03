@@ -3,6 +3,7 @@ package games.strategy.triplea.delegate.battle.steps;
 import games.strategy.triplea.delegate.IExecutable;
 import games.strategy.triplea.delegate.battle.BattleActions;
 import games.strategy.triplea.delegate.battle.BattleState;
+import games.strategy.triplea.delegate.battle.steps.change.AmphibiousSecondWave;
 import games.strategy.triplea.delegate.battle.steps.change.CheckGeneralBattleEnd;
 import games.strategy.triplea.delegate.battle.steps.change.CheckStalemateBattleEnd;
 import games.strategy.triplea.delegate.battle.steps.change.ClearAaCasualties;
@@ -73,6 +74,7 @@ public interface BattleStep extends IExecutable {
     GENERAL_REMOVE_CASUALTIES,
     SUICIDE_REMOVE_CASUALTIES,
     REMOVE_UNPROTECTED_UNITS_GENERAL,
+    AMPHIBIOUS_SECOND_WAVE,
     ROUND_LIMIT_RETREAT,
     GENERAL_BATTLE_END_CHECK,
     SUB_OFFENSIVE_RETREAT_AFTER_BATTLE,
@@ -126,6 +128,7 @@ public interface BattleStep extends IExecutable {
         new OffensiveGeneralRetreat(battleState, battleActions),
         new ClearGeneralCasualties(battleState, battleActions),
         new RemoveUnprotectedUnitsGeneral(battleState, battleActions),
+        new AmphibiousSecondWave(battleState, battleActions),
         new RoundLimitRetreat(battleState, battleActions),
         new CheckGeneralBattleEnd(battleState, battleActions),
         new CheckStalemateBattleEnd(battleState, battleActions));

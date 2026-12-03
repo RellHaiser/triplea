@@ -23,7 +23,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import lombok.Setter;
 
@@ -33,6 +36,8 @@ class BattleCalculator {
   private final TuvCostsCalculator tuvCalculator = new TuvCostsCalculator();
   @Setter private boolean keepOneAttackingLandUnit = false;
   @Setter private boolean amphibious = false;
+  // ids of attacking units that land from the sea (see IBattleCalculator.setAmphibiousUnits)
+  private Set<UUID> amphibiousUnitIds = Set.of();
   @Setter private int retreatAfterRound = -1;
   @Setter private int retreatAfterXUnitsLeft = -1;
   @Setter private String attackerOrderOfLosses = null;
@@ -95,36 +100,46 @@ class BattleCalculator {
       final List<Unit> defenderOrderOfLosses =
           OrderOfLossesInputPanel.getUnitListByOrderOfLoss(
               this.defenderOrderOfLosses, defendingUnits, gameData);
-      for (int i = 0; i < runCount && !cancelled; i++) {
-        final CompositeChange allChanges = new CompositeChange();
-        final DummyDelegateBridge bridge =
-            new DummyDelegateBridge(
-                attacker2,
-                gameData,
-                allChanges,
-                attackerOrderOfLosses,
-                defenderOrderOfLosses,
-                keepOneAttackingLandUnit,
-                retreatAfterRound,
-                retreatAfterXUnitsLeft,
-                retreatWhenOnlyAirLeft,
-                tuvCalculator,
-                randomSource);
-        final MustFightBattle battle =
-            new MustFightBattle(location2, attacker2, gameData, battleTracker);
-        battle.setHeadless(true);
-        if (amphibious) {
-          attackingUnits.forEach(unit -> unit.setWasAmphibious(true));
+      // mark the units landing from the sea for these runs only
+      final List<Unit> markedAmphibious =
+          attackingUnits.stream()
+              .filter(u -> !u.getWasAmphibious() && amphibiousUnitIds.contains(u.getId()))
+              .toList();
+      markedAmphibious.forEach(u -> u.setWasAmphibious(true));
+      try {
+        for (int i = 0; i < runCount && !cancelled; i++) {
+          final CompositeChange allChanges = new CompositeChange();
+          final DummyDelegateBridge bridge =
+              new DummyDelegateBridge(
+                  attacker2,
+                  gameData,
+                  allChanges,
+                  attackerOrderOfLosses,
+                  defenderOrderOfLosses,
+                  keepOneAttackingLandUnit,
+                  retreatAfterRound,
+                  retreatAfterXUnitsLeft,
+                  retreatWhenOnlyAirLeft,
+                  tuvCalculator,
+                  randomSource);
+          final MustFightBattle battle =
+              new MustFightBattle(location2, attacker2, gameData, battleTracker);
+          battle.setHeadless(true);
+          if (amphibious) {
+            attackingUnits.forEach(unit -> unit.setWasAmphibious(true));
+          }
+          battle.setUnits(
+              defendingUnits, attackingUnits, bombardingUnits, defender2, territoryEffects2);
+          bridge.setBattle(battle);
+          battle.fight(bridge);
+          aggregateResults.addResult(new BattleResults(battle, gameData));
+          // restore the game to its original state
+          gameData.performChange(allChanges.invert());
+          battleTracker.clear();
+          battleTracker.clearBattleRecords();
         }
-        battle.setUnits(
-            defendingUnits, attackingUnits, bombardingUnits, defender2, territoryEffects2);
-        bridge.setBattle(battle);
-        battle.fight(bridge);
-        aggregateResults.addResult(new BattleResults(battle, gameData));
-        // restore the game to its original state
-        gameData.performChange(allChanges.invert());
-        battleTracker.clear();
-        battleTracker.clearBattleRecords();
+      } finally {
+        markedAmphibious.forEach(u -> u.setWasAmphibious(false));
       }
       aggregateResults.setTime(System.currentTimeMillis() - start);
       cancelled = false;
@@ -132,6 +147,11 @@ class BattleCalculator {
     } finally {
       isRunning.set(false);
     }
+  }
+
+  /** The attacking units that land from the sea (see IBattleCalculator.setAmphibiousUnits). */
+  public void setAmphibiousUnits(final Collection<Unit> units) {
+    amphibiousUnitIds = units.stream().map(Unit::getId).collect(Collectors.toUnmodifiableSet());
   }
 
   private <T> Collection<T> translateCollectionIntoOtherGameData(

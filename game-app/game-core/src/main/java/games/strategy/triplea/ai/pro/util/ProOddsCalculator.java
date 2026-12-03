@@ -190,6 +190,28 @@ public class ProOddsCalculator {
     return null;
   }
 
+  /**
+   * The attacking land units the AI plans to land in {@code t} from the sea: units in its planned
+   * amphibious attacks that do not stand in a land territory next to {@code t}. (Units already on a
+   * ship count as landing in the simulation anyway.)
+   */
+  private static List<Unit> plannedLandings(
+      final ProData proData, final Territory t, final Collection<Unit> attackers) {
+    if (t.isWater() || proData.getPlannedAmphibiousUnits().isEmpty()) {
+      return List.of();
+    }
+    return attackers.stream()
+        .filter(proData.getPlannedAmphibiousUnits()::contains)
+        .filter(
+            u -> {
+              final Territory from = proData.getUnitTerritory(u);
+              return from == null
+                  || from.isWater()
+                  || !t.getData().getMap().getNeighbors(t).contains(from);
+            })
+        .toList();
+  }
+
   /** Whether all {@code defendingUnits} can evade {@code attackingUnits} before any shots. */
   public static boolean canSubmergeBeforeBattle(
       final GameState data,
@@ -289,25 +311,12 @@ public class ProOddsCalculator {
 
     final int minArmySize = Math.min(mainBattleAttackers.size(), mainBattleDefenders.size());
     final int runCount = Math.max(16, 100 - minArmySize);
-    AggregateResults results =
-        calc.calculate(
-            attacker,
-            defender,
-            t,
-            mainBattleAttackers,
-            mainBattleDefenders,
-            bombardingUnits,
-            TerritoryEffectHelper.getEffects(t),
-            retreatWhenOnlyAirLeft,
-            runCount);
-
-    // Hard Beta's capture floor sits inside the sampling noise of a small run, so a borderline
-    // capture gets more runs before the AI commits to or drops the attack
-    if (proData.isBeta()
-        && !t.isWater()
-        && Math.abs(capturePercentage(results) - proData.getMinWinPercentage())
-            < BORDERLINE_CAPTURE_PERCENTAGE) {
-      // Results can't be merged across calculators, so rerun at the full 4x sample size
+    final List<Unit> landing = plannedLandings(proData, t, mainBattleAttackers);
+    if (!landing.isEmpty()) {
+      calc.setAmphibiousUnits(landing);
+    }
+    AggregateResults results;
+    try {
       results =
           calc.calculate(
               attacker,
@@ -318,7 +327,31 @@ public class ProOddsCalculator {
               bombardingUnits,
               TerritoryEffectHelper.getEffects(t),
               retreatWhenOnlyAirLeft,
-              4 * runCount);
+              runCount);
+
+      // Hard Beta's capture floor sits inside the sampling noise of a small run, so a borderline
+      // capture gets more runs before the AI commits to or drops the attack
+      if (proData.isBeta()
+          && !t.isWater()
+          && Math.abs(capturePercentage(results) - proData.getMinWinPercentage())
+              < BORDERLINE_CAPTURE_PERCENTAGE) {
+        // Results can't be merged across calculators, so rerun at the full 4x sample size
+        results =
+            calc.calculate(
+                attacker,
+                defender,
+                t,
+                mainBattleAttackers,
+                mainBattleDefenders,
+                bombardingUnits,
+                TerritoryEffectHelper.getEffects(t),
+                retreatWhenOnlyAirLeft,
+                4 * runCount);
+      }
+    } finally {
+      if (!landing.isEmpty()) {
+        calc.setAmphibiousUnits(List.of());
+      }
     }
 
     // Find battle result statistics

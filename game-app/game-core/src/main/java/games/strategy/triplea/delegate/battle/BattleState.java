@@ -127,11 +127,37 @@ public interface BattleState {
   }
 
   /**
+   * The attacking land units that are amphibiously assaulting: unloaded from the sea into the
+   * battle site (in the battle calculator: standing in a neighbouring sea zone).
+   */
+  default Set<Unit> getAmphibiousAttackers() {
+    return Set.of();
+  }
+
+  /**
+   * The attacking units that are not in the battle this round: in the first round, the amphibiously
+   * assaulting units of a second wave (unit option amphibiousSecondWave) while defending units are
+   * present. They neither fire nor can be hit.
+   */
+  default Set<Unit> getUnitsSittingOutRound() {
+    return Set.of();
+  }
+
+  /** The units sitting out the first round join the battle (at the end of that round). */
+  default void endSittingOut() {}
+
+  /**
    * The attacking units that take double casualties: those whose border effects give their type
-   * double casualties. This holds in every round.
+   * double casualties (in every round), and in the first round amphibiously assaulting units with
+   * the unit option amphibiousDoubleCasualties.
    */
   default Set<Unit> getDoubleCasualtyUnits() {
     final Set<Unit> units = new HashSet<>();
+    if (getStatus().getRound() == 1) {
+      getAmphibiousAttackers().stream()
+          .filter(u -> u.getUnitAttachment().isAmphibiousDoubleCasualties())
+          .forEach(units::add);
+    }
     getAttackerBorderEffects()
         .forEach(
             (unit, effects) -> {

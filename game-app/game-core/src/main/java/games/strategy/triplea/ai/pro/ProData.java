@@ -43,6 +43,9 @@ public final class ProData {
   // consumed. These are already located at the factory locations, so should not be moved. In the
   // future, we could add logic about moving such units to factory territories from elsewhere.
   private final Set<Unit> unitsToBeConsumed = new HashSet<>();
+  // land units the AI plans to land from the sea this turn (amphibious attacks it considers, its
+  // own and the enemy's), so its battle simulations count them as amphibiously assaulting
+  private final Set<Unit> plannedAmphibiousUnits = new HashSet<>();
   private double minCostPerHitPoint = Double.MAX_VALUE;
 
   private AbstractProAi proAi;
@@ -91,6 +94,7 @@ public final class ProData {
     this.data = data;
     this.player = player;
     this.isSimulation = isSimulation;
+    plannedAmphibiousUnits.clear();
 
     if (!Properties.getLowLuck(data.getProperties())) {
       winPercentage = 90;

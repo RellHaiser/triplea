@@ -81,6 +81,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.annotation.Nullable;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.triplea.java.PredicateBuilder;
@@ -127,6 +128,10 @@ public class MustFightBattle extends DependentBattle
   // Holds the Same Luck shared remainder die for the current round; reset when the round advances.
   // Not final: readObject backfills it for saves made before it existed.
   private SameLuckDiePool sameLuckDiePool = new SameLuckDiePool();
+  // the amphibious attackers of a head-less battle (its attackers are fixed), worked out once
+  private transient @Nullable Set<Unit> amphibiousAttackers;
+  // set once the first round's second wave has joined the battle
+  private boolean secondWaveJoined = false;
 
   @Getter private List<String> stepStrings;
   // Stores the firing units corresponding to the casualty steps in stepStrings. This is to fix a
@@ -210,6 +215,79 @@ public class MustFightBattle extends DependentBattle
       origins.putAll(neighbourHolding(attackers));
     }
     return origins;
+  }
+
+  /**
+   * The attacking land units that are amphibiously assaulting: those unloaded from the sea, and
+   * those that attacked from a sea zone. In the battle calculator (no recorded origins) that is the
+   * land units still on a ship (or held by a neighbouring sea zone).
+   */
+  @Override
+  public Set<Unit> getAmphibiousAttackers() {
+    if (headless && amphibiousAttackers != null) {
+      return amphibiousAttackers;
+    }
+    final Map<Unit, Territory> origins = getAttackerOrigins();
+    final Set<Unit> units =
+        attackingUnits.stream()
+            .filter(Matches.unitIsLand())
+            .filter(
+                u ->
+                    u.getWasAmphibious()
+                        || (origins.get(u) != null && origins.get(u).isWater())
+                        || (u.getTransportedBy() != null
+                            && u.getTransportedBy().getUnitAttachment().isSea()))
+            .collect(Collectors.toCollection(HashSet::new));
+    if (headless) {
+      amphibiousAttackers = units;
+    }
+    return units;
+  }
+
+  /**
+   * In the first round, the amphibiously assaulting second-wave units (unit option
+   * amphibiousSecondWave) that did not land from a first-wave transport, while the defender has
+   * units present (other than infrastructure), until they join at the end of the round.
+   */
+  @Override
+  public Set<Unit> getUnitsSittingOutRound() {
+    // defending units hit this round still count as present until they are removed
+    if (round != 1
+        || secondWaveJoined
+        || Stream.concat(defendingUnits.stream(), defendingWaitingToDie.stream())
+            .noneMatch(Matches.unitIsNotInfrastructure())) {
+      return Set.of();
+    }
+    final Set<Unit> secondWave =
+        getAmphibiousAttackers().stream()
+            .filter(u -> u.getUnitAttachment().isAmphibiousSecondWave())
+            .collect(Collectors.toCollection(HashSet::new));
+    if (secondWave.isEmpty()) {
+      return secondWave;
+    }
+    final Map<Unit, Territory> origins = getAttackerOrigins();
+    secondWave.removeIf(u -> landedFromFirstWaveTransport(u, origins.get(u)));
+    secondWave.retainAll(attackingUnits);
+    return secondWave;
+  }
+
+  @Override
+  public void endSittingOut() {
+    secondWaveJoined = true;
+  }
+
+  private static boolean landedFromFirstWaveTransport(
+      final Unit unit, final @Nullable Territory origin) {
+    final Unit transport = unit.getTransportedBy();
+    if (transport != null) {
+      return transport.getUnitAttachment().isAmphibiousFirstWave();
+    }
+    return origin != null
+        && origin.getUnitCollection().stream()
+            .anyMatch(
+                t ->
+                    t.getUnitAttachment().isAmphibiousFirstWave()
+                        && t.getUnloaded().contains(unit));
   }
 
   /**

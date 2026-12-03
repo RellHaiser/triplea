@@ -40,6 +40,12 @@ public interface IBattleCalculator {
   void setAmphibious(boolean value);
 
   /**
+   * The attacking units that land from the sea in the next calculations (amphibiously assaulting),
+   * besides those already marked so or still on a ship. An empty collection clears it.
+   */
+  default void setAmphibiousUnits(final Collection<Unit> units) {}
+
+  /**
    * Makes the attacker retreat once this many rounds are fought; -1 fights until the battle ends.
    */
   void setRetreatAfterRound(int value);

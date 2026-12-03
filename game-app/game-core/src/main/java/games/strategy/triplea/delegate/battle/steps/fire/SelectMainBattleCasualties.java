@@ -84,6 +84,15 @@ public class SelectMainBattleCasualties
     if (extra == 0 || candidates.isEmpty()) {
       return first;
     }
+    // amphibiously assaulting units go first, if there are enough of them
+    final List<Unit> heldBack = heldBackCasualties(step, candidates);
+    if (!heldBack.isEmpty()) {
+      final List<Unit> amphibious = new ArrayList<>(candidates);
+      amphibious.removeAll(heldBack);
+      if (getMaxHits(amphibious) >= extra) {
+        candidates.retainAll(amphibious);
+      }
+    }
     final CasualtyDetails second =
         getMaxHits(candidates) <= extra
             ? new CasualtyDetails(candidates, List.of(), true)
@@ -145,9 +154,32 @@ public class SelectMainBattleCasualties
       targetUnits.combatUnits.removeAll(alreadyHit);
       targetUnits.restrictedTransports.removeAll(alreadyHit);
     }
-    final int totalHitPointsAvailable = getMaxHits(targetUnits.combatUnits);
     final int hitCount =
         (otherDice == null ? step.getFireRoundState().getDice() : otherDice).getHits();
+    final List<Unit> heldBack =
+        EditDelegate.getEditMode(step.getBattleState().getGameData().getProperties())
+            ? List.of()
+            : heldBackCasualties(step, targetUnits.combatUnits);
+    if (!heldBack.isEmpty()) {
+      targetUnits.combatUnits.removeAll(heldBack);
+      final int firstHitPoints = getMaxHits(targetUnits.combatUnits);
+      if (hitCount > firstHitPoints) {
+        // all the units that go first are hit; the other land units take the rest
+        final int rest = hitCount - firstHitPoints;
+        final CasualtyDetails others;
+        if (getMaxHits(heldBack) <= rest) {
+          others = new CasualtyDetails(heldBack, List.of(), true);
+        } else if (otherDice == null) {
+          others = selectFunction.apply(bridge, step, heldBack, rest);
+        } else {
+          others = selectFunction.apply(bridge, step, heldBack, rest, otherDice);
+        }
+        final List<Unit> killed = new ArrayList<>(targetUnits.combatUnits);
+        killed.addAll(others.getKilled());
+        return new CasualtyDetails(killed, others.getDamaged(), others.getAutoCalculated());
+      }
+    }
+    final int totalHitPointsAvailable = getMaxHits(targetUnits.combatUnits);
     final int hitsLeftForRestrictedTransports = hitCount - totalHitPointsAvailable;
 
     final CasualtyDetails casualtyDetails;
@@ -187,6 +219,28 @@ public class SelectMainBattleCasualties
       casualtyDetails = new CasualtyDetails(targetUnits.combatUnits, List.of(), true);
     }
     return casualtyDetails;
+  }
+
+  /**
+   * With the property "Amphibious Assaulting Units Are Casualties First", the attacking land units
+   * among {@code targets} that must wait until the amphibiously assaulting ones among them are all
+   * hit. Empty unless the defender is firing and some of the targets are amphibiously assaulting.
+   */
+  private static List<Unit> heldBackCasualties(
+      final SelectCasualties step, final Collection<Unit> targets) {
+    if (step.getSide() != BattleState.Side.DEFENSE
+        || !Properties.getAmphibiousUnitsAreCasualtiesFirst(
+            step.getBattleState().getGameData().getProperties())) {
+      return List.of();
+    }
+    final Set<Unit> amphibious = step.getBattleState().getAmphibiousAttackers();
+    if (targets.stream().noneMatch(amphibious::contains)) {
+      return List.of();
+    }
+    return targets.stream()
+        .filter(Matches.unitIsLand())
+        .filter(u -> !amphibious.contains(u))
+        .collect(Collectors.toList());
   }
 
   @Value(staticConstructor = "of")

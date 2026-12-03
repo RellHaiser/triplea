@@ -165,6 +165,15 @@ public final class Properties implements Constants {
     return properties.get(ONLY_HIGHEST_COMBAT_MODIFIERS, false);
   }
 
+  /**
+   * When land units attack from adjacent territories (or by air) together with an amphibious
+   * assault, the amphibiously assaulting land units must be taken as casualties before the other
+   * land units.
+   */
+  public static boolean getAmphibiousUnitsAreCasualtiesFirst(final GameProperties properties) {
+    return properties.get(AMPHIBIOUS_UNITS_ARE_CASUALTIES_FIRST, false);
+  }
+
   /** Attacker retreat planes from Amphib assault. */
   public static boolean getAttackerRetreatPlanes(final GameProperties properties) {
     return properties.get(ATTACKER_RETREAT_PLANES, false);

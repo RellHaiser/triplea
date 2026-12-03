@@ -240,6 +240,16 @@ public class ConcurrentBattleCalculator implements IBattleCalculator {
   }
 
   @Override
+  public void setAmphibiousUnits(final Collection<Unit> units) {
+    waitForGameDataReady();
+    synchronized (mutexCalcIsRunning) {
+      for (final BattleCalculator worker : workers) {
+        worker.setAmphibiousUnits(units);
+      }
+    }
+  }
+
+  @Override
   public void setRetreatAfterRound(final int value) {
     waitForGameDataReady();
     synchronized (mutexCalcIsRunning) {

@@ -198,6 +198,7 @@ public class ProTerritory {
 
   void addMaxAmphibUnits(final List<Unit> amphibUnits) {
     this.maxAmphibUnits.addAll(amphibUnits);
+    proData.getPlannedAmphibiousUnits().addAll(amphibUnits);
   }
 
   void addMaxUnit(final Unit unit) {
@@ -230,6 +231,7 @@ public class ProTerritory {
 
   public void putAmphibAttackMap(final Unit transport, final List<Unit> amphibUnits) {
     this.amphibAttackMap.put(transport, amphibUnits);
+    proData.getPlannedAmphibiousUnits().addAll(amphibUnits);
     this.isTransportingMap.put(
         transport, transport.isTransporting(proData.getUnitTerritory(transport)));
   }
