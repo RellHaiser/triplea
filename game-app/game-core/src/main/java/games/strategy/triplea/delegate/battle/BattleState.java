@@ -6,12 +6,15 @@ import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.TerritoryEffect;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.delegate.IDelegateBridge;
+import games.strategy.triplea.attachments.TerritoryEffectAttachment;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.Value;
@@ -111,6 +114,37 @@ public interface BattleState {
    */
   default Map<Unit, List<TerritoryEffect>> getAttackerBorderEffects() {
     return Map.of();
+  }
+
+  /** The territory each attacking unit attacked from, where known. */
+  default Map<Unit, Territory> getAttackerOrigins() {
+    return Map.of();
+  }
+
+  /** The border defense effects met by each bombarding unit (see getAttackerBorderEffects). */
+  default Map<Unit, List<TerritoryEffect>> getBombardingBorderEffects() {
+    return Map.of();
+  }
+
+  /**
+   * The attacking units that take double casualties: those whose border effects give their type
+   * double casualties. This holds in every round.
+   */
+  default Set<Unit> getDoubleCasualtyUnits() {
+    final Set<Unit> units = new HashSet<>();
+    getAttackerBorderEffects()
+        .forEach(
+            (unit, effects) -> {
+              if (effects.stream()
+                  .anyMatch(
+                      e ->
+                          TerritoryEffectAttachment.get(e)
+                              .getDoubleCasualties()
+                              .contains(unit.getType()))) {
+                units.add(unit);
+              }
+            });
+    return units;
   }
 
   /** {@link #getAttackerBorderEffects()} in the first battle round, none in later rounds. */

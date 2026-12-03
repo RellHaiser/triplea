@@ -147,6 +147,14 @@ public class UnitAttachment extends DefaultAttachment {
   // round).
   // In later rounds the unit fires with the other units.
   @Getter private int firstStrikeRounds = -1;
+  // Border defenses (e.g. Global War 1936 fortifications, rules 13.2.6-13.2.7). Such a unit guards
+  // the borders its territory lists for its type (TerritoryAttachment borderDefense), or the whole
+  // territory if none are listed. borderDefenseEffect: a territory effect given to attacking units
+  // that cross a guarded border (its modifiers count in the first battle round). coastalDefense:
+  // first-round fire at the ships bombarding or unloading across a guarded sea border.
+  private @Nullable TerritoryEffect borderDefenseEffect = null;
+  @Getter private int coastalDefenseStrength = 0;
+  @Getter private int coastalDefenseShots = 0;
   // Target Selection: a hit rolled at this value or lower (1-based) lets the firing player choose
   // the casualty among the targetSelectionVersus unit types (0 = none).
   @Getter private int targetSelection = 0;
@@ -768,6 +776,58 @@ public class UnitAttachment extends DefaultAttachment {
 
   private void resetFirstStrikeRounds() {
     firstStrikeRounds = -1;
+  }
+
+  public Optional<TerritoryEffect> getBorderDefenseEffect() {
+    return Optional.ofNullable(borderDefenseEffect);
+  }
+
+  private void setBorderDefenseEffect(final String value) throws GameParseException {
+    borderDefenseEffect = getData().getTerritoryEffectList().get(value);
+    if (borderDefenseEffect == null) {
+      throw new GameParseException("No TerritoryEffect named: " + value + thisErrorMsg());
+    }
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setBorderDefenseEffect(final @Nullable TerritoryEffect value) {
+    borderDefenseEffect = value;
+    return this;
+  }
+
+  private String getBorderDefenseEffectString() {
+    return borderDefenseEffect == null ? "" : borderDefenseEffect.getName();
+  }
+
+  private void resetBorderDefenseEffect() {
+    borderDefenseEffect = null;
+  }
+
+  /** "3:3" = hits on a roll of 1-3, at most 3 shots per battle. */
+  private void setCoastalDefense(final String value) throws GameParseException {
+    final String[] parts = splitOnColon(value);
+    if (parts.length != 2 || getInt(parts[0]) < 1 || getInt(parts[1]) < 1) {
+      throw new GameParseException(
+          "coastalDefense must be strength:maxShots, both 1 or more" + thisErrorMsg());
+    }
+    coastalDefenseStrength = getInt(parts[0]);
+    coastalDefenseShots = getInt(parts[1]);
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setCoastalDefense(final int strength, final int shots) {
+    coastalDefenseStrength = strength;
+    coastalDefenseShots = shots;
+    return this;
+  }
+
+  private String getCoastalDefenseString() {
+    return coastalDefenseShots == 0 ? "" : coastalDefenseStrength + ":" + coastalDefenseShots;
+  }
+
+  private void resetCoastalDefense() {
+    coastalDefenseStrength = 0;
+    coastalDefenseShots = 0;
   }
 
   /** "3:armor:tiger" = Target Selection on a roll of 1-3 versus armor and tigers. */
@@ -3643,6 +3703,18 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setTargetSelection,
                   this::getTargetSelectionString,
                   this::resetTargetSelection));
+      case "borderDefenseEffect" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setBorderDefenseEffect,
+                  this::getBorderDefenseEffectString,
+                  this::resetBorderDefenseEffect));
+      case "coastalDefense" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setCoastalDefense,
+                  this::getCoastalDefenseString,
+                  this::resetCoastalDefense));
       case "firstStrikeRounds" ->
           Optional.of(
               MutableProperty.of(

@@ -37,6 +37,9 @@ public class BombardmentCombatValue implements CombatValue {
 
   @Nonnull Collection<TerritoryEffect> territoryEffects;
 
+  /** Border defense effects each bombarding unit meets (e.g. fortifications reduce bombardment). */
+  @Nonnull @Builder.Default Map<Unit, List<TerritoryEffect>> attackerBorderEffects = Map.of();
+
   @Getter(onMethod_ = @Override)
   @Nonnull
   @Builder.Default
@@ -59,7 +62,8 @@ public class BombardmentCombatValue implements CombatValue {
         gameDiceSides,
         territoryEffects,
         strengthSupportFromFriends.copy(),
-        strengthSupportFromEnemies.copy());
+        strengthSupportFromEnemies.copy(),
+        attackerBorderEffects);
   }
 
   @Override
@@ -89,6 +93,7 @@ public class BombardmentCombatValue implements CombatValue {
         .friendUnits(List.of())
         .enemyUnits(List.of())
         .territoryEffects(territoryEffects)
+        .attackerBorderEffects(attackerBorderEffects)
         .build();
   }
 
@@ -104,6 +109,7 @@ public class BombardmentCombatValue implements CombatValue {
         .friendUnits(enemyUnits)
         .enemyUnits(friendUnits)
         .territoryEffects(territoryEffects)
+        .attackerBorderEffects(attackerBorderEffects)
         .build();
   }
 
@@ -114,11 +120,36 @@ public class BombardmentCombatValue implements CombatValue {
     @Nonnull Collection<TerritoryEffect> territoryEffects;
     AvailableSupports supportFromFriends;
     AvailableSupports supportFromEnemies;
+    Map<Unit, List<TerritoryEffect>> borderEffects;
+
+    BombardmentStrength(
+        final int gameDiceSides,
+        final Collection<TerritoryEffect> territoryEffects,
+        final AvailableSupports supportFromFriends,
+        final AvailableSupports supportFromEnemies) {
+      this(gameDiceSides, territoryEffects, supportFromFriends, supportFromEnemies, Map.of());
+    }
+
+    BombardmentStrength(
+        final int gameDiceSides,
+        final Collection<TerritoryEffect> territoryEffects,
+        final AvailableSupports supportFromFriends,
+        final AvailableSupports supportFromEnemies,
+        final Map<Unit, List<TerritoryEffect>> borderEffects) {
+      this.gameDiceSides = gameDiceSides;
+      this.territoryEffects = territoryEffects;
+      this.supportFromFriends = supportFromFriends;
+      this.supportFromEnemies = supportFromEnemies;
+      this.borderEffects = borderEffects;
+    }
 
     @Override
     public StrengthValue getStrength(final Unit unit) {
       final UnitAttachment ua = unit.getUnitAttachment();
       final int strength = ua.getBombard();
+      final Collection<TerritoryEffect> territoryEffects =
+          TerritoryEffectHelper.withBorderEffects(
+              this.territoryEffects, List.of(borderEffects.getOrDefault(unit, List.of())));
 
       return StrengthValue.of(gameDiceSides, strength)
           .add(

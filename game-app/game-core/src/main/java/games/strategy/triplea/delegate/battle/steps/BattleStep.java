@@ -15,6 +15,7 @@ import games.strategy.triplea.delegate.battle.steps.change.RemoveUnprotectedUnit
 import games.strategy.triplea.delegate.battle.steps.change.RemoveUnprotectedUnitsGeneral;
 import games.strategy.triplea.delegate.battle.steps.change.suicide.RemoveFirstStrikeSuicide;
 import games.strategy.triplea.delegate.battle.steps.change.suicide.RemoveGeneralSuicide;
+import games.strategy.triplea.delegate.battle.steps.fire.CoastalArtilleryFire;
 import games.strategy.triplea.delegate.battle.steps.fire.NavalBombardment;
 import games.strategy.triplea.delegate.battle.steps.fire.aa.DefensiveAaFire;
 import games.strategy.triplea.delegate.battle.steps.fire.aa.OffensiveAaFire;
@@ -49,6 +50,7 @@ public interface BattleStep extends IExecutable {
     AA_OFFENSIVE,
     AA_DEFENSIVE,
     AA_REMOVE_CASUALTIES,
+    COASTAL_ARTILLERY,
     NAVAL_BOMBARDMENT,
     NAVAL_BOMBARDMENT_REMOVE_CASUALTIES,
     REMOVE_NON_COMBATANTS,
@@ -105,6 +107,7 @@ public interface BattleStep extends IExecutable {
         new DefensiveAaFire(battleState, battleActions),
         new SubmergeSubsVsOnlyAirStep(battleState, battleActions),
         new RemoveUnprotectedUnits(battleState, battleActions),
+        new CoastalArtilleryFire(battleState, battleActions),
         new NavalBombardment(battleState, battleActions),
         new ClearBombardmentCasualties(battleState, battleActions),
         new LandParatroopers(battleState, battleActions),

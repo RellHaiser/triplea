@@ -30,6 +30,7 @@ import games.strategy.engine.player.Player;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.attachments.TerritoryEffectAttachment;
+import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.ExecutionStack;
 import games.strategy.triplea.delegate.IExecutable;
 import games.strategy.triplea.delegate.Matches;
@@ -190,40 +191,100 @@ public class MustFightBattle extends DependentBattle
   }
 
   /**
-   * Each attacking unit's border effects, from the territory it attacked from. A head-less battle
-   * (the battle calculator) records no origins, so there each unit is taken to attack from the
-   * neighbouring territory that holds it, if any. Airborne units dropped this turn cross no border.
+   * The territory each attacking unit attacked from. A head-less battle (the battle calculator)
+   * records no origins, so there each unit is taken to attack from the neighbouring territory that
+   * holds it, if any.
+   */
+  @Override
+  public Map<Unit, Territory> getAttackerOrigins() {
+    final Map<Unit, Territory> origins = new HashMap<>();
+    final Set<Unit> attackers = new HashSet<>(attackingUnits);
+    for (final Map.Entry<Territory, Collection<Unit>> entry : attackingFromMap.entrySet()) {
+      for (final Unit unit : entry.getValue()) {
+        if (attackers.contains(unit)) {
+          origins.put(unit, entry.getKey());
+        }
+      }
+    }
+    if (headless && attackingFromMap.isEmpty()) {
+      origins.putAll(neighbourHolding(attackers));
+    }
+    return origins;
+  }
+
+  /**
+   * The defending units, plus the defender's border defenses still standing in the battle site.
+   * Border defenses are infrastructure, which leaves the battle once the first-strike shots are
+   * done, but their effects last.
+   */
+  private Collection<Unit> borderDefenders() {
+    final Set<Unit> units = new LinkedHashSet<>(defendingUnits);
+    battleSite.getUnitCollection().stream()
+        .filter(u -> u.getUnitAttachment().getBorderDefenseEffect().isPresent())
+        .filter(u -> !attackingUnits.contains(u))
+        .filter(Matches.alliedUnit(attacker).negate())
+        .forEach(units::add);
+    return units;
+  }
+
+  /** The neighbouring territory of the battle site that holds each of {@code units}, if any. */
+  private Map<Unit, Territory> neighbourHolding(final Set<Unit> units) {
+    final Map<Unit, Territory> holders = new HashMap<>();
+    if (units.isEmpty()) {
+      return holders;
+    }
+    for (final Territory neighbor : gameData.getMap().getNeighbors(battleSite)) {
+      for (final Unit unit : neighbor.getUnitCollection()) {
+        if (units.contains(unit)) {
+          holders.putIfAbsent(unit, neighbor);
+        }
+      }
+    }
+    return holders;
+  }
+
+  /**
+   * Each attacking unit's border effects: the border terrain it crossed (none for airborne units
+   * dropped this turn) and the border defense effects of the defending units guarding that border.
    */
   @Override
   public Map<Unit, List<TerritoryEffect>> getAttackerBorderEffects() {
     final Map<Unit, List<TerritoryEffect>> effects = new HashMap<>();
-    final Set<Unit> attackers = new HashSet<>(attackingUnits);
-    final Set<Unit> placed = new HashSet<>();
-    for (final Map.Entry<Territory, Collection<Unit>> entry : attackingFromMap.entrySet()) {
-      final List<TerritoryEffect> border =
-          TerritoryEffectHelper.getBorderEffects(entry.getKey(), battleSite);
-      for (final Unit unit : entry.getValue()) {
-        placed.add(unit);
-        if (!border.isEmpty() && attackers.contains(unit) && !unit.getAirborne()) {
-          effects.put(unit, border);
-        }
+    for (final Map.Entry<Unit, Territory> entry : getAttackerOrigins().entrySet()) {
+      final Unit unit = entry.getKey();
+      final List<TerritoryEffect> border = new ArrayList<>();
+      if (!unit.getAirborne()) {
+        border.addAll(TerritoryEffectHelper.getBorderEffects(entry.getValue(), battleSite));
       }
-    }
-    if (headless && placed.isEmpty()) {
-      for (final Territory neighbor : gameData.getMap().getNeighbors(battleSite)) {
-        final List<TerritoryEffect> border =
-            TerritoryEffectHelper.getBorderEffects(neighbor, battleSite);
-        if (border.isEmpty()) {
-          continue;
-        }
-        for (final Unit unit : neighbor.getUnitCollection()) {
-          if (attackers.contains(unit) && !unit.getAirborne()) {
-            effects.putIfAbsent(unit, border);
-          }
-        }
+      border.addAll(
+          BorderDefenses.defenseEffects(borderDefenders(), battleSite, entry.getValue()).stream()
+              .filter(e -> !border.contains(e))
+              .toList());
+      if (!border.isEmpty()) {
+        effects.put(unit, border);
       }
     }
     return effects;
+  }
+
+  /** The border defense effects met by each bombarding ship, from the sea zone it fires from. */
+  @Override
+  public Map<Unit, List<TerritoryEffect>> getBombardingBorderEffects() {
+    final Map<Unit, List<TerritoryEffect>> effects = new HashMap<>();
+    for (final Map.Entry<Unit, Territory> entry :
+        neighbourHolding(new HashSet<>(bombardingUnits)).entrySet()) {
+      final List<TerritoryEffect> border =
+          BorderDefenses.defenseEffects(borderDefenders(), battleSite, entry.getValue());
+      if (!border.isEmpty()) {
+        effects.put(entry.getKey(), border);
+      }
+    }
+    return effects;
+  }
+
+  @Override
+  public void removeBombardingUnits(final Collection<Unit> units) {
+    bombardingUnits.removeAll(units);
   }
 
   private void readObject(final ObjectInputStream in) throws IOException, ClassNotFoundException {

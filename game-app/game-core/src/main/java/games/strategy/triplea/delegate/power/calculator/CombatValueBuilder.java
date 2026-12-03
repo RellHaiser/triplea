@@ -129,7 +129,8 @@ public class CombatValueBuilder {
       final Collection<UnitSupportAttachment> supportAttachments,
       final boolean lhtrHeavyBombers,
       final int gameDiceSides,
-      final Collection<TerritoryEffect> territoryEffects) {
+      final Collection<TerritoryEffect> territoryEffects,
+      final @Nullable Map<Unit, List<TerritoryEffect>> attackerBorderEffects) {
 
     // Get all friendly supports
     final AvailableSupports supportFromFriends =
@@ -152,6 +153,7 @@ public class CombatValueBuilder {
         .friendUnits(friendlyUnits)
         .enemyUnits(enemyUnits)
         .territoryEffects(territoryEffects)
+        .attackerBorderEffects(attackerBorderEffects == null ? Map.of() : attackerBorderEffects)
         .build();
   }
 

@@ -10,6 +10,7 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.EditDelegate;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.casualty.CasualtySelector;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.power.calculator.CombatValueBuilder;
@@ -43,6 +44,59 @@ public class SelectMainBattleCasualties
 
   @Override
   public CasualtyDetails apply(final IDelegateBridge bridge, final SelectCasualties step) {
+    final CasualtyDetails casualties = applyOnce(bridge, step);
+    return step.getSide() == BattleState.Side.DEFENSE
+            && !EditDelegate.getEditMode(step.getBattleState().getGameData().getProperties())
+        ? withDoubleCasualties(bridge, step, casualties, selectFunction)
+        : casualties;
+  }
+
+  /** Adds the double casualties (see below) to casualties already chosen, e.g. by AA fire. */
+  public static CasualtyDetails withDoubleCasualties(
+      final IDelegateBridge bridge, final SelectCasualties step, final CasualtyDetails first) {
+    return withDoubleCasualties(bridge, step, first, new Select());
+  }
+
+  /**
+   * Double casualties (e.g. attacking across the Maginot Line): each hit taken by an attacking unit
+   * that suffers double casualties removes a second such unit as well, chosen by its owner.
+   */
+  private static CasualtyDetails withDoubleCasualties(
+      final IDelegateBridge bridge,
+      final SelectCasualties step,
+      final CasualtyDetails first,
+      final Select selectFunction) {
+    final Set<Unit> doubled = step.getBattleState().getDoubleCasualtyUnits();
+    if (doubled.isEmpty()) {
+      return first;
+    }
+    final int extra =
+        (int)
+            (first.getKilled().stream().filter(doubled::contains).count()
+                + first.getDamaged().stream().filter(doubled::contains).count());
+    final Set<Unit> alreadyHit = new HashSet<>(first.getKilled());
+    alreadyHit.addAll(first.getDamaged());
+    final List<Unit> candidates =
+        step.getFiringGroup().getTargetUnits().stream()
+            .filter(doubled::contains)
+            .filter(u -> !alreadyHit.contains(u))
+            .collect(Collectors.toList());
+    if (extra == 0 || candidates.isEmpty()) {
+      return first;
+    }
+    final CasualtyDetails second =
+        getMaxHits(candidates) <= extra
+            ? new CasualtyDetails(candidates, List.of(), true)
+            : selectFunction.apply(bridge, step, candidates, extra);
+    final List<Unit> killed = new ArrayList<>(first.getKilled());
+    killed.addAll(second.getKilled());
+    final List<Unit> damaged = new ArrayList<>(first.getDamaged());
+    damaged.addAll(second.getDamaged());
+    return new CasualtyDetails(
+        killed, damaged, first.getAutoCalculated() && second.getAutoCalculated());
+  }
+
+  private CasualtyDetails applyOnce(final IDelegateBridge bridge, final SelectCasualties step) {
     final List<TargetSelection.Hit> targetSelectionHits =
         step.getFireRoundState().getTargetSelectionHits();
     if (!targetSelectionHits.isEmpty()

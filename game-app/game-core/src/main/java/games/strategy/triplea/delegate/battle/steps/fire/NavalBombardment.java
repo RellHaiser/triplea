@@ -141,6 +141,7 @@ public class NavalBombardment implements BattleStep {
                       step.getBattleState().getGameData().getProperties()))
               .gameDiceSides(step.getBattleState().getGameData().getDiceSides())
               .territoryEffects(step.getBattleState().getTerritoryEffects())
+              .attackerBorderEffects(step.getBattleState().getBombardingBorderEffects())
               .build());
     }
   }

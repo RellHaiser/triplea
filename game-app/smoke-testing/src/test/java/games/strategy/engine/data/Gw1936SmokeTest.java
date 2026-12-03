@@ -6,10 +6,14 @@ import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.data.gameparser.GameParser;
 import games.strategy.engine.framework.ServerGame;
 import games.strategy.triplea.ResourceLoader;
+import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.BattleTracker;
 import games.strategy.triplea.delegate.battle.MustFightBattle;
+import games.strategy.triplea.delegate.battle.steps.fire.CoastalArtilleryFire;
+import games.strategy.triplea.delegate.battle.steps.fire.FiringGroup;
+import games.strategy.triplea.delegate.battle.steps.fire.aa.FiringGroupSplitterAa;
 import games.strategy.triplea.delegate.power.calculator.CombatValueBuilder;
 import games.strategy.triplea.delegate.power.calculator.PowerStrengthAndRolls;
 import games.strategy.triplea.odds.calculator.AggregateResults;
@@ -472,6 +476,193 @@ class Gw1936SmokeTest {
     assertThat(battle.getAttackerBorderEffects()).containsOnlyKeys(inPicardy);
     assertThat(names(battle.getAttackerBorderEffects().get(inPicardy.get(0))))
         .containsExactly("mountain");
+  }
+
+  /**
+   * Rule 13.2.6: Viipuri Province's fortification guards its border towards Leningrad. Attackers
+   * from Leningrad meet the "fortified" border effect and the fortification's first-strike shots;
+   * attackers from Karelia meet neither.
+   */
+  @Test
+  void fortificationGuardsOnlyItsBorder() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory viipuri = data.getMap().getTerritoryOrNull("Viipuri Province");
+    Assumptions.assumeTrue(viipuri != null, "the full map only");
+    final Territory leningrad = data.getMap().getTerritoryOrNull("Leningrad");
+    final Territory karelia = data.getMap().getTerritoryOrNull("Karelia");
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final List<Unit> fromLeningrad = infantry.create(2, ussr);
+    final List<Unit> fromKarelia = infantry.create(2, ussr);
+    data.performChange(ChangeFactory.addUnits(leningrad, fromLeningrad));
+    data.performChange(ChangeFactory.addUnits(karelia, fromKarelia));
+    final List<Unit> attackers = new ArrayList<>(fromLeningrad);
+    attackers.addAll(fromKarelia);
+    assertThat(BorderDefenses.crossesEnemyFortification(leningrad, viipuri, ussr))
+        .as("at peace with Finland: not an enemy fortification")
+        .isFalse();
+    declareWar(data, ussr, data.getPlayerList().getPlayerId("Finland"));
+    assertThat(BorderDefenses.crossesEnemyFortification(leningrad, viipuri, ussr)).isTrue();
+    assertThat(BorderDefenses.crossesEnemyFortification(karelia, viipuri, ussr)).isFalse();
+
+    final MustFightBattle battle = headlessBattle(data, viipuri, ussr, attackers, List.of());
+    assertThat(names(battle.getAttackerBorderEffects().get(fromLeningrad.get(0))))
+        .contains("fortified");
+    assertThat(names(battle.getAttackerBorderEffects().getOrDefault(fromKarelia.get(0), List.of())))
+        .doesNotContain("fortified");
+    final List<FiringGroup> fortFire =
+        FiringGroupSplitterAa.of(BattleState.Side.DEFENSE).apply(battle).stream()
+            .filter(g -> g.getFiringUnits().stream().anyMatch(u -> isType(u, "fortification")))
+            .toList();
+    assertThat(fortFire).hasSize(1);
+    assertThat(fortFire.get(0).getTargetUnits()).containsExactlyInAnyOrderElementsOf(fromLeningrad);
+  }
+
+  /**
+   * Rule 13.2.6: land units attacking Alsace-Lorraine across the Maginot Line (from Bavaria) take
+   * double casualties, so they lose far more than when the Maginot Line is not there.
+   */
+  @Test
+  void maginotLineDoublesAttackerCasualties() throws Exception {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory alsace = data.getMap().getTerritoryOrNull("Alsace-Lorraine");
+    Assumptions.assumeTrue(alsace != null, "the full map only");
+    final Territory bavaria = data.getMap().getTerritoryOrNull("Bavaria");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final List<Unit> fromBavaria = infantry.create(12, germany);
+    data.performChange(ChangeFactory.addUnits(bavaria, fromBavaria));
+    final List<Unit> withMaginot = new ArrayList<>(alsace.getUnits());
+    final List<Unit> withoutMaginot =
+        withMaginot.stream().filter(u -> !isType(u, "maginot_line")).toList();
+    assertThat(withoutMaginot).hasSize(withMaginot.size() - 1);
+
+    declareWar(data, germany, france);
+    final MustFightBattle battle = headlessBattle(data, alsace, germany, fromBavaria, List.of());
+    assertThat(battle.getDoubleCasualtyUnits()).containsExactlyInAnyOrderElementsOf(fromBavaria);
+    assertThat(names(battle.getAttackerBorderEffects().get(fromBavaria.get(0))))
+        .contains("maginot");
+
+    final ConcurrentBattleCalculator calculator = new ConcurrentBattleCalculator();
+    calculator.setGameData(data).get();
+    calculator.setRetreatAfterRound(2);
+    final double[] attackersLeft = new double[2];
+    for (int i = 0; i < 2; i++) {
+      attackersLeft[i] =
+          calculator
+              .calculate(
+                  germany,
+                  france,
+                  alsace,
+                  fromBavaria,
+                  i == 0 ? withMaginot : withoutMaginot,
+                  List.of(),
+                  TerritoryEffectHelper.getEffects(alsace),
+                  false,
+                  500)
+              .getAverageAttackingUnitsLeft();
+    }
+    calculator.setGameData(null);
+    log.info(
+        "GW1936 Maginot Line: {} attackers left with it, {} without",
+        attackersLeft[0],
+        attackersLeft[1]);
+    assertThat(attackersLeft[0]).isLessThan(attackersLeft[1] - 1.5);
+  }
+
+  /**
+   * Rule 13.2.7: Primorsky Krai's coastal artillery guards its border with sea zone P7. It fires at
+   * ships bombarding from P7 (sinking some before they fire), not at ships bombarding from P2.
+   */
+  @Test
+  void coastalArtilleryFiresAtShipsAcrossItsBorder() throws Exception {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory primorsky = data.getMap().getTerritoryOrNull("Primorsky Krai");
+    Assumptions.assumeTrue(primorsky != null, "the full map only");
+    final Territory p7 = data.getMap().getTerritoryOrNull("P7");
+    final Territory p2 = data.getMap().getTerritoryOrNull("P2");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    final UnitType battlecruiser = data.getUnitTypeList().getUnitTypeOrThrow("battlecruiser");
+    final List<Unit> inP7 = battlecruiser.create(3, japan);
+    final List<Unit> inP2 = battlecruiser.create(3, japan);
+    data.performChange(ChangeFactory.addUnits(p7, inP7));
+    data.performChange(ChangeFactory.addUnits(p2, inP2));
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final List<Unit> landing = infantry.createTemp(1, japan);
+    declareWar(data, japan, ussr);
+
+    final MustFightBattle fromP7 = headlessBattle(data, primorsky, japan, landing, inP7);
+    assertThat(new CoastalArtilleryFire(fromP7, fromP7).getAllStepDetails()).hasSize(1);
+    final MustFightBattle fromP2 = headlessBattle(data, primorsky, japan, landing, inP2);
+    assertThat(new CoastalArtilleryFire(fromP2, fromP2).getAllStepDetails()).isEmpty();
+
+    // more infantry, to see what the bombardment kills
+    final List<Unit> defenders = new ArrayList<>(primorsky.getUnits());
+    defenders.addAll(infantry.createTemp(4, ussr));
+    final List<Unit> withoutArtillery =
+        defenders.stream().filter(u -> !isType(u, "coastal_artillery")).toList();
+    assertThat(withoutArtillery).hasSize(defenders.size() - 1);
+    final org.triplea.java.collections.IntegerMap<UnitType> infantryOnly =
+        new org.triplea.java.collections.IntegerMap<>(java.util.Map.of(infantry, 1));
+    final ConcurrentBattleCalculator calculator = new ConcurrentBattleCalculator();
+    calculator.setGameData(data).get();
+    calculator.setRetreatAfterRound(1);
+    final double[] defendersLeft = new double[2];
+    for (int i = 0; i < 2; i++) {
+      final AggregateResults results =
+          calculator.calculate(
+              japan,
+              ussr,
+              primorsky,
+              landing,
+              i == 0 ? defenders : withoutArtillery,
+              inP7,
+              TerritoryEffectHelper.getEffects(primorsky),
+              false,
+              2000);
+      defendersLeft[i] =
+          results.getAverageTuvOfUnitsLeftOver(infantryOnly, infantryOnly).getSecond();
+    }
+    calculator.setGameData(null);
+    log.info(
+        "GW1936 coastal artillery: {} defending infantry left with it, {} without",
+        defendersLeft[0],
+        defendersLeft[1]);
+    // three shots at 3 sink 0.75 of the three battlecruisers on average, and each bombards at 3:
+    // about 0.19 fewer infantry lost
+    assertThat(defendersLeft[0]).isGreaterThan(defendersLeft[1] + 0.08);
+  }
+
+  private static void declareWar(final GameData data, final GamePlayer a, final GamePlayer b) {
+    data.performChange(
+        ChangeFactory.relationshipChange(
+            a,
+            b,
+            data.getRelationshipTracker().getRelationshipType(a, b),
+            data.getRelationshipTypeList().getRelationshipType("War")));
+  }
+
+  private static MustFightBattle headlessBattle(
+      final GameData data,
+      final Territory site,
+      final GamePlayer attacker,
+      final List<Unit> attackers,
+      final List<Unit> bombarding) {
+    final MustFightBattle battle = new MustFightBattle(site, attacker, data, new BattleTracker());
+    battle.setHeadless(true);
+    battle.setUnits(
+        site.getUnits(),
+        attackers,
+        bombarding,
+        site.getOwner(),
+        TerritoryEffectHelper.getEffects(site));
+    return battle;
+  }
+
+  private static boolean isType(final Unit unit, final String type) {
+    return unit.getType().getName().equals(type);
   }
 
   private static List<String> names(final List<TerritoryEffect> effects) {

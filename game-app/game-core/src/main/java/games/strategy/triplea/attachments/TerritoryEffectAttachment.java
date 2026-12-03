@@ -49,6 +49,9 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
   private int defenseTargetSelection = 0;
   private @Nullable Set<UnitType> defenseTargetSelectionUnits = null;
   private @Nullable Set<UnitType> defenseTargetSelectionVersus = null;
+  // Attacking units of these types that meet this effect on the border they cross take double
+  // casualties (each hit on one removes a second unit of these types too), in every round.
+  private @Nullable Set<UnitType> doubleCasualties = null;
 
   public TerritoryEffectAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -296,6 +299,28 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
     return getSetProperty(defenseTargetSelectionVersus);
   }
 
+  private void setDoubleCasualties(final String value) throws GameParseException {
+    doubleCasualties = parseUnitTypes("doubleCasualties", value, new HashSet<>());
+  }
+
+  @VisibleForTesting
+  public TerritoryEffectAttachment setDoubleCasualties(final Set<UnitType> value) {
+    doubleCasualties = value;
+    return this;
+  }
+
+  public Set<UnitType> getDoubleCasualties() {
+    return getSetProperty(doubleCasualties);
+  }
+
+  private String getDoubleCasualtiesString() {
+    return typeNames(doubleCasualties);
+  }
+
+  private void resetDoubleCasualties() {
+    doubleCasualties = null;
+  }
+
   private static String typeNames(final @Nullable Set<UnitType> types) {
     return types == null
         ? ""
@@ -352,6 +377,12 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
                   this::setDefenseTargetSelectionVersus,
                   this::getDefenseTargetSelectionVersusString,
                   this::resetDefenseTargetSelectionVersus));
+      case "doubleCasualties" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setDoubleCasualties,
+                  this::getDoubleCasualtiesString,
+                  this::resetDoubleCasualties));
       case "maxBattleRounds" ->
           Optional.of(
               MutableProperty.of(

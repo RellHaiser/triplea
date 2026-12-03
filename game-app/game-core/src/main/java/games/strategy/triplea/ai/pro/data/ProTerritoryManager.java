@@ -19,6 +19,7 @@ import games.strategy.triplea.ai.pro.util.ProTransportUtils;
 import games.strategy.triplea.ai.pro.util.ProUtils;
 import games.strategy.triplea.attachments.CanalAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.ScrambleLogic;
@@ -995,7 +996,9 @@ public class ProTerritoryManager {
             || Matches.unitIsOfTypes(
                     TerritoryEffectHelper.getUnitTypesThatLostBlitzOnBorders(
                         route.getAllTerritories()))
-                .test(u))) {
+                .test(u)
+            || (Matches.unitIsLand().test(u)
+                && BorderDefenses.passesEnemyFortification(route.getAllTerritories(), player)))) {
       // If blitzing then make sure none of the territories cause blitz ability to be lost
       return Optional.empty();
     }

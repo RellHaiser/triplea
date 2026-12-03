@@ -14,6 +14,7 @@ import games.strategy.engine.data.Resource;
 import games.strategy.engine.data.ResourceCollection;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.TerritoryEffect;
+import games.strategy.engine.data.UnitType;
 import games.strategy.engine.data.gameparser.GameParseException;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
@@ -69,6 +70,9 @@ public class TerritoryAttachment extends DefaultAttachment {
   // territory from a given neighbour. Their movement rules apply on entering across that border;
   // their combat modifiers apply in the first battle round only, to the units that crossed it.
   private @Nullable Map<Territory, List<TerritoryEffect>> borderTerritoryEffect = null;
+  // Border defenses: the borders that this territory's units of a type guard (see UnitAttachment
+  // borderDefenseEffect and coastalDefense). A type not listed guards the whole territory.
+  private @Nullable Map<UnitType, Set<Territory>> borderDefense = null;
   private @Nullable List<String> whenCapturedByGoesTo = null;
   private @Nullable ResourceCollection resources = null;
 
@@ -671,6 +675,45 @@ public class TerritoryAttachment extends DefaultAttachment {
     borderTerritoryEffect = null;
   }
 
+  public Map<UnitType, Set<Territory>> getBorderDefense() {
+    return getMapProperty(borderDefense);
+  }
+
+  /** The borders this territory's units of {@code type} guard; empty for the whole territory. */
+  public Optional<Set<Territory>> getGuardedBorders(final UnitType type) {
+    return borderDefense == null ? Optional.empty() : Optional.ofNullable(borderDefense.get(type));
+  }
+
+  /** "fortification:Bavaria:Baden": fortifications here guard the borders towards those two. */
+  private void setBorderDefense(final String value) throws GameParseException {
+    final String[] s = splitOnColon(value);
+    if (s.length < 2) {
+      throw new GameParseException(
+          "borderDefense must name a unit type and at least one territory" + thisErrorMsg());
+    }
+    final UnitType type = getUnitTypeOrThrow(s[0]);
+    final Set<Territory> borders = new HashSet<>();
+    for (int i = 1; i < s.length; i++) {
+      final String name = s[i];
+      borders.add(
+          getTerritory(name)
+              .orElseThrow(
+                  () -> new GameParseException("No territory named: " + name + thisErrorMsg())));
+    }
+    if (borderDefense == null) {
+      borderDefense = new HashMap<>();
+    }
+    borderDefense.computeIfAbsent(type, k -> new HashSet<>()).addAll(borders);
+  }
+
+  private void setBorderDefense(final Map<UnitType, Set<Territory>> value) {
+    borderDefense = value;
+  }
+
+  private void resetBorderDefense() {
+    borderDefense = null;
+  }
+
   public Set<Territory> getConvoyAttached() {
     return getSetProperty(convoyAttached);
   }
@@ -999,6 +1042,13 @@ public class TerritoryAttachment extends DefaultAttachment {
                   this::setBlockadeZone,
                   this::getBlockadeZone,
                   this::resetBlockadeZone));
+      case "borderDefense" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setBorderDefense,
+                  this::setBorderDefense,
+                  this::getBorderDefense,
+                  this::resetBorderDefense));
       case "borderTerritoryEffect" ->
           Optional.of(
               MutableProperty.of(

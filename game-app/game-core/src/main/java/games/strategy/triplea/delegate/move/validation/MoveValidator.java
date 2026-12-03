@@ -22,6 +22,7 @@ import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.attachments.TechAbilityAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
+import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MoveDelegate;
@@ -532,6 +533,10 @@ public class MoveValidator {
                 Matches.unitIsOfTypes(
                     TerritoryEffectHelper.getUnitTypesThatLostBlitzOnBorders(
                         route.getAllTerritories()))));
+        // and land units cannot blitz on through a border guarded by an enemy fortification
+        if (BorderDefenses.passesEnemyFortification(route.getAllTerritories(), player)) {
+          nonBlitzingUnits.addAll(CollectionUtils.getMatches(units, Matches.unitIsLand()));
+        }
         if (!wasStartFoughtOver
             && !route.anyMatch(notEndOrFriendlyTerrs)
             && !route.anyMatch(notEndWasFought)) {

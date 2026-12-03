@@ -15,6 +15,7 @@ import games.strategy.triplea.delegate.battle.steps.BattleStep;
 import games.strategy.triplea.delegate.battle.steps.fire.FireRoundStepsFactory;
 import games.strategy.triplea.delegate.battle.steps.fire.RollDiceStep;
 import games.strategy.triplea.delegate.battle.steps.fire.SelectCasualties;
+import games.strategy.triplea.delegate.battle.steps.fire.SelectMainBattleCasualties;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.dice.RollDiceFactory;
 import games.strategy.triplea.delegate.power.calculator.CombatValueBuilder;
@@ -70,6 +71,14 @@ public abstract class AaFireAndCasualtyStep implements BattleStep {
 
     @Override
     public CasualtyDetails apply(final IDelegateBridge bridge, final SelectCasualties step) {
+      final CasualtyDetails casualties = selectAaCasualties(bridge, step);
+      return step.getSide() == BattleState.Side.DEFENSE
+          ? SelectMainBattleCasualties.withDoubleCasualties(bridge, step, casualties)
+          : casualties;
+    }
+
+    private static CasualtyDetails selectAaCasualties(
+        final IDelegateBridge bridge, final SelectCasualties step) {
       return AaCasualtySelector.getAaCasualties(
           step.getFiringGroup().getTargetUnits(),
           step.getFiringGroup().getFiringUnits(),

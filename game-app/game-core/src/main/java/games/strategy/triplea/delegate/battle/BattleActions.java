@@ -27,6 +27,9 @@ public interface BattleActions {
       Territory battleSite,
       BattleState.Side side);
 
+  /** Bombarding units that no longer bombard (sunk before they fire). */
+  default void removeBombardingUnits(Collection<Unit> units) {}
+
   Optional<Territory> queryRetreatTerritory(
       BattleState battleState,
       IDelegateBridge bridge,

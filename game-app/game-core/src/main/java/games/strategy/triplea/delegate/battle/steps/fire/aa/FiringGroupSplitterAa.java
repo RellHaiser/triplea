@@ -4,10 +4,12 @@ import static games.strategy.triplea.delegate.battle.BattleState.Side.DEFENSE;
 import static games.strategy.triplea.delegate.battle.BattleState.UnitBattleFilter.ACTIVE;
 import static games.strategy.triplea.delegate.battle.BattleState.UnitBattleFilter.ALIVE;
 
+import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.attachments.TechAbilityAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.battle.BattleState;
@@ -15,10 +17,12 @@ import games.strategy.triplea.delegate.battle.steps.fire.FiringGroup;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.Value;
 import org.triplea.java.collections.CollectionUtils;
 
@@ -71,6 +75,7 @@ public class FiringGroupSplitterAa
             Matches.unitIsBeingTransported().negate());
 
     final List<FiringGroup> firingGroups = new ArrayList<>();
+    Map<Unit, Territory> origins = null;
     // go through each of the typeAas in the game and find any units in validTargetUnits
     // that are defined in targetsAa of the typeAa.
     for (final String typeAa : typeAas) {
@@ -99,7 +104,41 @@ public class FiringGroupSplitterAa
                       Matches.unitIsAirborne()
                           .and(Matches.unitIsOfTypes(airborneTechTargetsAllowed.get(typeAa)))));
 
-      firingGroups.addAll(FiringGroup.groupBySuicideOnHit(typeAa, firingUnits, targetUnits));
+      if (side != DEFENSE) {
+        firingGroups.addAll(FiringGroup.groupBySuicideOnHit(typeAa, firingUnits, targetUnits));
+        continue;
+      }
+      // border defenses (fortifications) fire only at attackers that crossed a border they guard
+      final Collection<Unit> wholeZone =
+          CollectionUtils.getMatches(
+              firingUnits, u -> u.getUnitAttachment().getBorderDefenseEffect().isEmpty());
+      if (!wholeZone.isEmpty()) {
+        firingGroups.addAll(FiringGroup.groupBySuicideOnHit(typeAa, wholeZone, targetUnits));
+      }
+      final Map<UnitType, List<Unit>> borderDefenses =
+          firingUnits.stream()
+              .filter(u -> u.getUnitAttachment().getBorderDefenseEffect().isPresent())
+              .collect(
+                  Collectors.groupingBy(Unit::getType, LinkedHashMap::new, Collectors.toList()));
+      if (borderDefenses.isEmpty()) {
+        continue;
+      }
+      if (origins == null) {
+        origins = battleState.getAttackerOrigins();
+      }
+      final Map<Unit, Territory> attackerOrigins = origins;
+      for (final List<Unit> defenses : borderDefenses.values()) {
+        final Unit defense = defenses.get(0);
+        final Collection<Unit> crossed =
+            CollectionUtils.getMatches(
+                targetUnits,
+                target ->
+                    BorderDefenses.guards(
+                        defense, battleState.getBattleSite(), attackerOrigins.get(target)));
+        if (!crossed.isEmpty()) {
+          firingGroups.addAll(FiringGroup.groupBySuicideOnHit(typeAa, defenses, crossed));
+        }
+      }
     }
     return firingGroups;
   }
