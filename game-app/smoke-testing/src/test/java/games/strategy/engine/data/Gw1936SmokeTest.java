@@ -37,6 +37,7 @@ import games.strategy.triplea.delegate.PlaceDelegate;
 import games.strategy.triplea.delegate.PlacementLimits;
 import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.PurchaseDelegate;
+import games.strategy.triplea.delegate.ShipRepairs;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.BattleTracker;
@@ -1279,6 +1280,57 @@ class Gw1936SmokeTest {
     final List<Unit> british = infantry.create(1, britain);
     assertThat(PlacementLimits.upgradeSources(upgradeMotorized, calcutta, fec, british, true))
         .hasSize(1);
+  }
+
+  /**
+   * Rules 8.6 and 12.2 on the full map: a dockyard repairs the Capital Ships beside it that stayed
+   * there all turn, two hits a ship at most, within its repair slots. (The board's starting naval
+   * facilities are not in the data yet, so the test builds one.)
+   */
+  @Test
+  void dockyardsRepairCapitalShips() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    Assumptions.assumeTrue(
+        germany != null && data.getUnitTypeList().getUnitType("dockyard_minor").isPresent(),
+        "the full map only");
+    final UnitType minor = data.getUnitTypeList().getUnitTypeOrThrow("dockyard_minor");
+    final UnitType major = data.getUnitTypeList().getUnitTypeOrThrow("dockyard_major");
+    final UnitType battleship = data.getUnitTypeList().getUnitTypeOrThrow("battleship");
+    final UnitType damaged = data.getUnitTypeList().getUnitTypeOrThrow("battleship_damaged");
+    final UnitType heavy = data.getUnitTypeList().getUnitTypeOrThrow("heavy_battleship");
+    final UnitType heavyDamaged2 =
+        data.getUnitTypeList().getUnitTypeOrThrow("heavy_battleship_damaged2");
+    assertThat(minor.getUnitAttachment().getRepairSlots()).isEqualTo(1);
+    assertThat(major.getUnitAttachment().getRepairSlots()).isEqualTo(5);
+    assertThat(major.getUnitAttachment().getRepairsUnits().getInt(heavyDamaged2)).isEqualTo(2);
+
+    // a sea zone beside Western Germany, emptied, and a Minor Dockyard there
+    final Territory westernGermany = territory(data, "Western Germany");
+    final Territory sea =
+        data.getMap().getNeighbors(westernGermany, Matches.territoryIsWater()).iterator().next();
+    sea.getUnitCollection().removeAll(sea.getUnits());
+    westernGermany.getUnitCollection().addAll(minor.create(1, germany));
+    final List<Unit> ships = damaged.create(2, germany);
+    sea.getUnitCollection().addAll(ships);
+    data.performChange(
+        ChangeFactory.unitsHit(IntegerMap.of(Map.of(ships.get(0), 1, ships.get(1), 1)), List.of()));
+
+    ShipRepairs.repair(bridge(data, germany, 0), germany);
+    assertThat(sea.getUnitCollection().getUnitCount(battleship)).as("one slot").isEqualTo(1);
+    assertThat(sea.getUnitCollection().getUnitCount(damaged)).isEqualTo(1);
+    final Unit repaired = sea.getMatches(Matches.unitIsOfType(battleship)).get(0);
+    assertThat(repaired.getHits()).isZero();
+    assertThat(repaired.getOwner()).isEqualTo(germany);
+
+    // a Major Dockyard repairs both hits of a Heavy Battleship in one turn
+    westernGermany.getUnitCollection().addAll(major.create(1, germany));
+    final Unit wreck = heavyDamaged2.create(germany);
+    sea.getUnitCollection().add(wreck);
+    data.performChange(ChangeFactory.unitsHit(IntegerMap.of(Map.of(wreck, 2)), List.of()));
+    ShipRepairs.repair(bridge(data, germany, 0), germany);
+    assertThat(sea.getUnitCollection().getUnitCount(heavy)).isEqualTo(1);
+    assertThat(sea.getUnitCollection().getUnitCount(damaged)).as("the minor's slot").isZero();
   }
 
   /**

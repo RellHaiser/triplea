@@ -215,6 +215,12 @@ public class MoveDelegate extends AbstractMoveDelegate {
       needToDoRockets = false;
     }
 
+    // ships that stayed beside a dockyard or shipyard all turn are repaired, while this turn's
+    // moves are still known (e.g. Global War 1936 rule 12.2)
+    if (GameStepPropertiesHelper.isNonCombatMove(data, true) && ShipRepairs.inUse(data)) {
+      ShipRepairs.repair(bridge, bridge.getGamePlayer());
+    }
+
     // do at the end of the round, if we do it at the start of non combat, then we may do it in the
     // middle of the round,
     // while loading.
@@ -525,7 +531,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
     }
   }
 
-  private static void repairedChangeInto(
+  static void repairedChangeInto(
       final Set<Unit> units, final Territory territory, final IDelegateBridge bridge) {
     final List<Unit> changesIntoUnits =
         CollectionUtils.getMatches(units, Matches.unitWhenHitPointsRepairedChangesInto());

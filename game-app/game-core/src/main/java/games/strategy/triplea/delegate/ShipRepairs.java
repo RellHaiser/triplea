@@ -1,0 +1,207 @@
+package games.strategy.triplea.delegate;
+
+import games.strategy.engine.data.GameData;
+import games.strategy.engine.data.GamePlayer;
+import games.strategy.engine.data.GameState;
+import games.strategy.engine.data.Territory;
+import games.strategy.engine.data.Unit;
+import games.strategy.engine.data.UnitType;
+import games.strategy.engine.data.changefactory.ChangeFactory;
+import games.strategy.engine.delegate.IDelegateBridge;
+import games.strategy.triplea.attachments.PlayerAttachment;
+import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.battle.BattleTracker;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
+import lombok.experimental.UtilityClass;
+import org.triplea.java.collections.IntegerMap;
+
+/**
+ * Repairs limited by repair slots (e.g. Global War 1936 rules 8.6, 12.2): a facility with
+ * repairSlots and repairsUnits repairs, at the end of its owner's non-combat move, the damaged
+ * ships of the types it lists that have stayed all turn in a sea zone beside it, at most
+ * repairsUnits hits a ship and repairSlots hits in all. It must be undamaged, in a land zone held
+ * since the start of the turn, and its owner's (or given units by its owner, e.g. the
+ * Commonwealth's). Ships that moved or fought this turn are not repaired: on the turn a ship is
+ * repaired it may take no other action.
+ */
+@UtilityClass
+public final class ShipRepairs {
+
+  /** A ship's repair this turn: where it is, which facility repairs it and how many hits. */
+  public record Repair(Territory where, Unit yard, Territory yardZone, int hits) {}
+
+  private record Yard(Unit unit, Territory zone) {}
+
+  private record CacheKey(GameState data, GamePlayer player, int round, int step) {}
+
+  private static final Map<CacheKey, Set<Unit>> heldCache = new HashMap<>();
+
+  /** Whether any unit type repairs with repair slots. */
+  public static boolean inUse(final GameState data) {
+    return data.getUnitTypeList().stream()
+        .map(t -> t.getUnitAttachment())
+        .anyMatch(ua -> ua.getRepairSlots() >= 0 && !ua.getRepairsUnits().isEmpty());
+  }
+
+  /** Ships that stayed where they were all turn: they have not moved or fought. */
+  public static Predicate<Unit> unitStayedThisTurn() {
+    return u -> u.getAlreadyMoved().signum() == 0 && !u.getWasInCombat();
+  }
+
+  /**
+   * The repairs {@code player}'s facilities would make now to the ships matching {@code stayed}:
+   * facilities with the fewest slots first, the most damaged ships first.
+   */
+  public static Map<Unit, Repair> plan(
+      final GameData data, final GamePlayer player, final Predicate<Unit> stayed) {
+    final Map<Unit, Repair> plan = new LinkedHashMap<>();
+    final IntegerMap<Unit> repaired = new IntegerMap<>();
+    for (final Yard yard : yards(data, player)) {
+      final UnitAttachment ua = yard.unit().getUnitAttachment();
+      final IntegerMap<UnitType> repairs = ua.getRepairsUnits();
+      int slots = ua.getRepairSlots();
+      for (final Territory sea :
+          data.getMap().getNeighbors(yard.zone(), Matches.territoryIsWater()).stream()
+              .sorted(Comparator.comparing(Territory::getName))
+              .toList()) {
+        final List<Unit> ships =
+            sea
+                .getMatches(
+                    Matches.unitIsOwnedBy(player)
+                        .and(u -> u.getHits() > 0 && repairs.getInt(u.getType()) > 0)
+                        .and(stayed))
+                .stream()
+                .sorted(
+                    Comparator.comparingInt(Unit::getHits)
+                        .reversed()
+                        .thenComparing(u -> u.getId().toString()))
+                .toList();
+        for (final Unit ship : ships) {
+          if (slots <= 0) {
+            break;
+          }
+          final int perShip = repairs.getInt(ship.getType());
+          final int hits =
+              Math.min(slots, Math.min(perShip, ship.getHits()) - repaired.getInt(ship));
+          if (hits <= 0) {
+            continue;
+          }
+          slots -= hits;
+          repaired.add(ship, hits);
+          final Repair before = plan.get(ship);
+          plan.put(
+              ship,
+              new Repair(
+                  sea, yard.unit(), yard.zone(), hits + (before == null ? 0 : before.hits())));
+        }
+      }
+    }
+    return plan;
+  }
+
+  /**
+   * The ships {@code player} should keep where they are this turn so that they are repaired: those
+   * in this turn's plan that have not moved or fought yet.
+   */
+  public static Set<Unit> heldForRepair(final GameData data, final GamePlayer player) {
+    if (!inUse(data)) {
+      return Set.of();
+    }
+    final CacheKey key =
+        new CacheKey(
+            data, player, data.getSequence().getRound(), data.getSequence().getStepIndex());
+    synchronized (heldCache) {
+      final Set<Unit> cached = heldCache.get(key);
+      if (cached != null) {
+        return cached;
+      }
+      heldCache.keySet().removeIf(k -> k.data() == data);
+      if (heldCache.size() > 32) {
+        heldCache.clear(); // copies of the game made by the AI's calculations
+      }
+      final Set<Unit> held = new HashSet<>(plan(data, player, unitStayedThisTurn()).keySet());
+      heldCache.put(key, held);
+      return held;
+    }
+  }
+
+  /** Repairs {@code player}'s ships as {@link #plan} says, writing what it did to the history. */
+  public static void repair(final IDelegateBridge bridge, final GamePlayer player) {
+    final GameData data = bridge.getData();
+    final Map<Unit, Repair> plan = plan(data, player, unitStayedThisTurn());
+    if (plan.isEmpty()) {
+      return;
+    }
+    final IntegerMap<Unit> newHits = new IntegerMap<>();
+    final Set<Territory> where = new HashSet<>();
+    final List<String> lines = new ArrayList<>();
+    final Map<Territory, Set<Unit>> byZone = new LinkedHashMap<>();
+    plan.forEach(
+        (ship, r) -> {
+          newHits.put(ship, ship.getHits() - r.hits());
+          where.add(r.where());
+          byZone.computeIfAbsent(r.where(), t -> new HashSet<>()).add(ship);
+          lines.add(
+              String.format(
+                  "%s in %s: %d %s repaired at the %s in %s",
+                  ship.getType().getName(),
+                  r.where().getName(),
+                  r.hits(),
+                  r.hits() == 1 ? "hit" : "hits",
+                  r.yard().getType().getName(),
+                  r.yardZone().getName()));
+        });
+    bridge
+        .getHistoryWriter()
+        .startEvent(
+            plan.size() + (plan.size() == 1 ? " ship" : " ships") + " repaired",
+            new HashSet<>(plan.keySet()));
+    lines.forEach(line -> bridge.getHistoryWriter().addChildToEvent(line));
+    bridge.addChange(ChangeFactory.unitsHit(newHits, where));
+    byZone.forEach((zone, ships) -> MoveDelegate.repairedChangeInto(ships, zone, bridge));
+  }
+
+  /** The player's usable repair facilities, those with the fewest slots first. */
+  private static List<Yard> yards(final GameData data, final GamePlayer player) {
+    final BattleTracker tracker = data.getBattleDelegate().getBattleTracker();
+    final List<Yard> yards = new ArrayList<>();
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (t.isWater() || !friendly(t.getOwner(), player) || tracker.wasConquered(t)) {
+        continue;
+      }
+      for (final Unit u :
+          t.getMatches(
+              Matches.unitIsNotDisabled()
+                  .and(u -> u.getUnitDamage() == 0)
+                  .and(u -> friendly(u.getOwner(), player))
+                  .and(
+                      u ->
+                          u.getUnitAttachment().getRepairSlots() > 0
+                              && !u.getUnitAttachment().getRepairsUnits().isEmpty()))) {
+        yards.add(new Yard(u, t));
+      }
+    }
+    yards.sort(
+        Comparator.comparingInt((Yard y) -> y.unit().getUnitAttachment().getRepairSlots())
+            .thenComparing(y -> y.zone().getName())
+            .thenComparing(y -> y.unit().getId().toString()));
+    return yards;
+  }
+
+  /** The player's own, or given its units by their owner (e.g. FEC's facilities for Britain). */
+  private static boolean friendly(final GamePlayer owner, final GamePlayer player) {
+    if (owner.equals(player)) {
+      return true;
+    }
+    final PlayerAttachment pa = PlayerAttachment.get(owner);
+    return pa != null && pa.getGiveUnitControl().contains(player);
+  }
+}

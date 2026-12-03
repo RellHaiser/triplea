@@ -14,10 +14,12 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.ShipRepairs;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import lombok.experimental.UtilityClass;
@@ -512,9 +514,12 @@ public final class ProMatches {
   }
 
   public static Predicate<Unit> unitCanBeMovedAndIsOwned(final GamePlayer player) {
+    // damaged ships kept beside a dockyard or shipyard to be repaired (e.g. Global War 1936)
+    final Set<Unit> heldForRepair = ShipRepairs.heldForRepair(player.getData(), player);
     return Matches.unitIsOwnedBy(player)
         .and(Matches.unitHasMovementLeft())
-        .and(Matches.unitIsNotDisabled());
+        .and(Matches.unitIsNotDisabled())
+        .and(u -> !heldForRepair.contains(u));
   }
 
   public static Predicate<Unit> unitCanBeMovedAndIsOwnedAir(
@@ -556,8 +561,10 @@ public final class ProMatches {
 
   public static Predicate<Unit> unitCantBeMovedAndIsAlliedDefender(
       final GamePlayer player, final Territory t) {
+    final Set<Unit> heldForRepair = ShipRepairs.heldForRepair(player.getData(), player);
     final Predicate<Unit> myUnitHasNoMovementMatch =
-        Matches.unitIsOwnedBy(player).and(Matches.unitHasMovementLeft().negate());
+        Matches.unitIsOwnedBy(player)
+            .and(Matches.unitHasMovementLeft().negate().or(heldForRepair::contains));
     final Predicate<Unit> alliedUnitMatch =
         Matches.unitIsOwnedBy(player)
             .negate()

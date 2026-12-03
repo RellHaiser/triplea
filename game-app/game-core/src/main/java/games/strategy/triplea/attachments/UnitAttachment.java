@@ -203,6 +203,9 @@ public class UnitAttachment extends DefaultAttachment {
   private @Nullable UnitType nextBuildStage = null;
   private @Nullable UnitType previousBuildStage = null;
   private int damagePerBuildStage = -1;
+  // Repair slots (e.g. Global War 1936 rules 8.6, 12.2): with repairsUnits, how many hits this
+  // facility repairs in a turn, shared by the ships beside it (-1: TripleA's usual repairs)
+  private int repairSlots = -1;
   private @Nullable UnitType buildStageAdvance = null;
   // Target Selection: a hit rolled at this value or lower (1-based) lets the firing player choose
   // the casualty among the targetSelectionVersus unit types (0 = none).
@@ -1002,6 +1005,19 @@ public class UnitAttachment extends DefaultAttachment {
 
   public int getDamagePerBuildStage() {
     return damagePerBuildStage;
+  }
+
+  public UnitAttachment setRepairSlots(final int value) {
+    repairSlots = value;
+    return this;
+  }
+
+  private void setRepairSlots(final String value) {
+    repairSlots = getInt(value);
+  }
+
+  public int getRepairSlots() {
+    return repairSlots;
   }
 
   @VisibleForTesting
@@ -4111,6 +4127,13 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setDamagePerBuildStage,
                   this::getDamagePerBuildStage,
                   () -> damagePerBuildStage = -1));
+      case "repairSlots" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setRepairSlots,
+                  this::setRepairSlots,
+                  this::getRepairSlots,
+                  () -> repairSlots = -1));
       case "buildStageAdvance" ->
           Optional.of(
               MutableProperty.ofString(

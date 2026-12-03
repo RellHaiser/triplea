@@ -1510,7 +1510,9 @@ public final class Matches {
       if (unitIsDisabled().test(unit) || unitIsBeingTransported().test(unit)) {
         return false;
       }
-      return !unit.getUnitAttachment().getRepairsUnits().isEmpty();
+      // facilities with repair slots repair in ShipRepairs instead
+      return !unit.getUnitAttachment().getRepairsUnits().isEmpty()
+          && unit.getUnitAttachment().getRepairSlots() < 0;
     };
   }
 
