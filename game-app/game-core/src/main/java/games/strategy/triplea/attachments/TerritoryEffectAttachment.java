@@ -52,6 +52,10 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
   // Attacking units of these types that meet this effect on the border they cross take double
   // casualties (each hit on one removes a second unit of these types too), in every round.
   private @Nullable Set<UnitType> doubleCasualties = null;
+  // the territory effect that replaces this one while its territory is surrounded (e.g. Global War
+  // 1936 cities, rule 1.7.7): every land neighbour is held by an enemy of the owner, and no unit
+  // that prevents surrounding (UnitAttachment preventsSurrounding) stands there undamaged
+  private @Nullable TerritoryEffect whenSurrounded = null;
 
   public TerritoryEffectAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -299,6 +303,31 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
     return getSetProperty(defenseTargetSelectionVersus);
   }
 
+  public Optional<TerritoryEffect> getWhenSurrounded() {
+    return Optional.ofNullable(whenSurrounded);
+  }
+
+  private void setWhenSurrounded(final String value) throws GameParseException {
+    whenSurrounded = getData().getTerritoryEffectList().get(value);
+    if (whenSurrounded == null) {
+      throw new GameParseException("whenSurrounded: no territory effect " + value + thisErrorMsg());
+    }
+  }
+
+  @VisibleForTesting
+  public TerritoryEffectAttachment setWhenSurrounded(final @Nullable TerritoryEffect value) {
+    whenSurrounded = value;
+    return this;
+  }
+
+  private String getWhenSurroundedString() {
+    return whenSurrounded == null ? "" : whenSurrounded.getName();
+  }
+
+  private void resetWhenSurrounded() {
+    whenSurrounded = null;
+  }
+
   private void setDoubleCasualties(final String value) throws GameParseException {
     doubleCasualties = parseUnitTypes("doubleCasualties", value, new HashSet<>());
   }
@@ -383,6 +412,12 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
                   this::setDoubleCasualties,
                   this::getDoubleCasualtiesString,
                   this::resetDoubleCasualties));
+      case "whenSurrounded" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setWhenSurrounded,
+                  this::getWhenSurroundedString,
+                  this::resetWhenSurrounded));
       case "maxBattleRounds" ->
           Optional.of(
               MutableProperty.of(

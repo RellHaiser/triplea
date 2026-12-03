@@ -16,6 +16,7 @@ import games.strategy.engine.framework.GameDataUtils;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.attachments.RelationshipTypeAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import java.awt.Color;
 import java.awt.Image;
 import java.util.Collection;
@@ -158,8 +159,11 @@ public class BottomBar extends JPanel implements TerritoryListener, ZoomMapListe
         territoryEffectNames = List.of();
       } else {
         final TerritoryAttachment ta = optionalTerritoryAttachment.get();
+        // a surrounded city shows the effect that replaces its own
         territoryEffectNames =
-            ta.getTerritoryEffect().stream().map(TerritoryEffect::getName).toList();
+            TerritoryEffectHelper.getEffects(territory).stream()
+                .map(TerritoryEffect::getName)
+                .toList();
         final int production = ta.getProduction();
         if (production > 0) {
           resources.add(new Resource(Constants.PUS, territory.getData()), production);

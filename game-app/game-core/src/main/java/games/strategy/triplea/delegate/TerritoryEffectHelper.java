@@ -2,6 +2,7 @@ package games.strategy.triplea.delegate;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
+import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.TerritoryEffect;
 import games.strategy.engine.data.Unit;
@@ -23,10 +24,64 @@ import javax.annotation.Nullable;
 public final class TerritoryEffectHelper {
   private TerritoryEffectHelper() {}
 
+  /**
+   * The territory's effects. An effect with a {@code whenSurrounded} effect is replaced by it while
+   * the territory is surrounded (see {@link #isSurrounded}).
+   */
   public static Collection<TerritoryEffect> getEffects(final Territory location) {
+    final Collection<TerritoryEffect> effects = getUnsurroundedEffects(location);
+    if (effects.stream()
+            .noneMatch(e -> TerritoryEffectAttachment.get(e).getWhenSurrounded().isPresent())
+        || !isSurrounded(location)) {
+      return effects;
+    }
+    final List<TerritoryEffect> replaced = new ArrayList<>();
+    for (final TerritoryEffect effect : effects) {
+      final TerritoryEffect used =
+          TerritoryEffectAttachment.get(effect).getWhenSurrounded().orElse(effect);
+      if (!replaced.contains(used)) {
+        replaced.add(used);
+      }
+    }
+    return replaced;
+  }
+
+  /** The territory's own effects, as when it is not surrounded. */
+  public static Collection<TerritoryEffect> getUnsurroundedEffects(final Territory location) {
     return TerritoryAttachment.get(location)
         .map(TerritoryAttachment::getTerritoryEffect)
         .orElse(new ArrayList<>());
+  }
+
+  /**
+   * Whether a land territory is surrounded (e.g. a Global War 1936 city, rule 1.7.7): it has land
+   * neighbours (impassable ones aside), each held by a player at war with its owner, and no unit of
+   * its owner or their allies that prevents surrounding (UnitAttachment preventsSurrounding) stands
+   * in it undamaged. A neighbour held by a neutral or friendly player keeps it from being
+   * surrounded.
+   */
+  public static boolean isSurrounded(final Territory territory) {
+    if (territory.isWater()) {
+      return false;
+    }
+    final GamePlayer owner = territory.getOwner();
+    final var relationships = territory.getData().getRelationshipTracker();
+    final List<Territory> landNeighbours =
+        territory.getData().getMap().getNeighbors(territory).stream()
+            .filter(Matches.territoryIsLand())
+            .filter(t -> TerritoryAttachment.get(t).map(ta -> !ta.getIsImpassable()).orElse(true))
+            .toList();
+    if (landNeighbours.isEmpty()
+        || !landNeighbours.stream().allMatch(t -> relationships.isAtWar(owner, t.getOwner()))) {
+      return false;
+    }
+    return territory.getUnitCollection().stream()
+        .noneMatch(
+            u ->
+                u.getUnitAttachment().isPreventsSurrounding()
+                    && u.getUnitDamage() == 0
+                    && u.getHits() == 0
+                    && !relationships.isAtWar(owner, u.getOwner()));
   }
 
   /**

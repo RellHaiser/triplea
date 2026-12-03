@@ -861,6 +861,14 @@ public class MustFightBattle extends DependentBattle
       return;
     }
     bridge.getHistoryWriter().startEvent("Battle in " + battleSite, battleSite);
+    // the terrain as it is now (a city may have become surrounded since the battle was set up);
+    // a head-less battle (the battle calculator) keeps the terrain it was given
+    if (!headless) {
+      territoryEffects = TerritoryEffectHelper.getEffects(battleSite);
+      if (!TerritoryEffectHelper.getUnsurroundedEffects(battleSite).containsAll(territoryEffects)) {
+        bridge.getHistoryWriter().addChildToEvent(battleSite.getName() + " is surrounded");
+      }
+    }
     removeAirNoLongerInTerritory();
     markAttackingTransports(bridge);
     writeUnitsToHistory(bridge);

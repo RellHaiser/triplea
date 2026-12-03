@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
@@ -857,6 +858,120 @@ class Gw1936SmokeTest {
         overlandLeft[0],
         overlandLeft[1]);
     assertThat(overlandLeft[0]).isGreaterThan(overlandLeft[1] + 0.5);
+  }
+
+  /**
+   * Rule 1.7.7 on Helsinki, whose one land neighbour is Southern Finland: Helsinki is surrounded
+   * once a Finnish enemy holds Southern Finland, unless an undamaged port stands in it. Surrounded,
+   * it gives -1 defense to all defenders (aircraft too) and no vehicle penalty.
+   */
+  @Test
+  void citiesAreSurroundedByEnemyNeighbours() throws Exception {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory helsinki = data.getMap().getTerritoryOrNull("Helsinki");
+    Assumptions.assumeTrue(helsinki != null, "the full map only");
+    final Territory southernFinland = data.getMap().getTerritoryOrNull("Southern Finland");
+    final GamePlayer finland = data.getPlayerList().getPlayerId("Finland");
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    assertThat(names(List.copyOf(TerritoryEffectHelper.getEffects(helsinki))))
+        .containsExactly("city");
+
+    data.performChange(ChangeFactory.changeOwner(southernFinland, ussr));
+    assertThat(TerritoryEffectHelper.isSurrounded(helsinki))
+        .as("a Soviet neighbour at peace does not surround it")
+        .isFalse();
+    declareWar(data, ussr, finland);
+    assertThat(TerritoryEffectHelper.isSurrounded(helsinki)).isTrue();
+    assertThat(names(List.copyOf(TerritoryEffectHelper.getEffects(helsinki))))
+        .containsExactly("city_surrounded");
+
+    final Unit port = data.getUnitTypeList().getUnitTypeOrThrow("port_minor").create(finland);
+    data.performChange(ChangeFactory.addUnits(helsinki, List.of(port)));
+    assertThat(TerritoryEffectHelper.isSurrounded(helsinki)).as("an undamaged port").isFalse();
+    port.setUnitDamage(1);
+    assertThat(TerritoryEffectHelper.isSurrounded(helsinki)).as("a damaged port").isTrue();
+
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final UnitType armor = data.getUnitTypeList().getUnitTypeOrThrow("medium_armor");
+    final UnitType fighter = data.getUnitTypeList().getUnitTypeOrThrow("fighter");
+    final List<Unit> defenders = new ArrayList<>(infantry.createTemp(1, finland));
+    defenders.addAll(fighter.createTemp(1, finland));
+    final List<Unit> attackers = armor.createTemp(1, ussr);
+    final Collection<TerritoryEffect> surrounded = TerritoryEffectHelper.getEffects(helsinki);
+    final Collection<TerritoryEffect> open = TerritoryEffectHelper.getUnsurroundedEffects(helsinki);
+    for (final Unit defender : defenders) {
+      final int base = defender.getUnitAttachment().getDefense(finland);
+      assertThat(defenseValue(data, defender, defenders, surrounded))
+          .as(defender.getType().getName() + " defending a surrounded city")
+          .isEqualTo(base - 1);
+    }
+    assertThat(defenseValue(data, defenders.get(0), defenders, open))
+        .isEqualTo(defenders.get(0).getUnitAttachment().getDefense(finland) + 1);
+    final int armorAttack = attackers.get(0).getUnitAttachment().getAttack(ussr);
+    assertThat(attackValue(data, attackers, surrounded)).isEqualTo(armorAttack);
+    assertThat(attackValue(data, attackers, open)).isEqualTo(armorAttack - 2);
+
+    final List<Unit> force = new ArrayList<>(infantry.createTemp(4, ussr));
+    force.addAll(armor.createTemp(3, ussr));
+    final List<Unit> garrison = new ArrayList<>(helsinki.getUnits());
+    garrison.remove(port);
+    garrison.addAll(infantry.createTemp(3, finland));
+    final ConcurrentBattleCalculator calculator = new ConcurrentBattleCalculator();
+    calculator.setGameData(data).get();
+    final double[] wins = new double[2];
+    for (int i = 0; i < 2; i++) {
+      wins[i] =
+          calculator
+              .calculate(
+                  ussr,
+                  finland,
+                  helsinki,
+                  force,
+                  garrison,
+                  List.of(),
+                  i == 0 ? surrounded : open,
+                  false,
+                  1000)
+              .getAttackerWinPercent();
+    }
+    calculator.setGameData(null);
+    log.info("GW1936 surrounded city: attacker wins {} surrounded, {} not", wins[0], wins[1]);
+    assertThat(wins[0]).isGreaterThan(wins[1] + 0.1);
+  }
+
+  private static int defenseValue(
+      final GameData data,
+      final Unit unit,
+      final List<Unit> friends,
+      final Collection<TerritoryEffect> effects) {
+    return CombatValueBuilder.mainCombatValue()
+        .enemyUnits(List.of())
+        .friendlyUnits(friends)
+        .side(BattleState.Side.DEFENSE)
+        .gameSequence(data.getSequence())
+        .supportAttachments(data.getUnitTypeList().getSupportRules())
+        .lhtrHeavyBombers(false)
+        .gameDiceSides(data.getDiceSides())
+        .territoryEffects(effects)
+        .build()
+        .getPower()
+        .getValue(unit);
+  }
+
+  private static int attackValue(
+      final GameData data, final List<Unit> units, final Collection<TerritoryEffect> effects) {
+    return CombatValueBuilder.mainCombatValue()
+        .enemyUnits(List.of())
+        .friendlyUnits(units)
+        .side(BattleState.Side.OFFENSE)
+        .gameSequence(data.getSequence())
+        .supportAttachments(data.getUnitTypeList().getSupportRules())
+        .lhtrHeavyBombers(false)
+        .gameDiceSides(data.getDiceSides())
+        .territoryEffects(effects)
+        .build()
+        .getPower()
+        .getValue(units.get(0));
   }
 
   private static void declareWar(final GameData data, final GamePlayer a, final GamePlayer b) {
