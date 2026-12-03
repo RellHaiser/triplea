@@ -56,6 +56,7 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
     LAUNCHED("launched"),
     AIRBORNE("airborne"),
     CHARGED_FLAT_FUEL_COST("chargedFlatFuelCost"),
+    BORDER_FACING("borderFacing"),
     ;
 
     private final String value;
@@ -117,6 +118,9 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
   private boolean airborne = false;
   // was charged flat fuel cost already this turn
   private boolean chargedFlatFuelCost = false;
+  // the border a border defense (fortification, coastal artillery) faces, chosen when placed;
+  // null: see TerritoryAttachment borderDefense
+  @Getter private @Nullable Territory borderFacing = null;
 
   /**
    * Replaces where new units get their ids; null restores random ids. Ids decide the iteration
@@ -318,6 +322,8 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
                         case CHARGED_FLAT_FUEL_COST ->
                             MutableProperty.ofSimple(
                                 this::setChargedFlatFuelCost, this::getChargedFlatFuelCost);
+                        case BORDER_FACING ->
+                            MutableProperty.ofSimple(this::setBorderFacing, this::getBorderFacing);
                       });
     };
   }
@@ -380,6 +386,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
 
   private void setChargedFlatFuelCost(final boolean value) {
     chargedFlatFuelCost = value;
+  }
+
+  private void setBorderFacing(final @Nullable Territory value) {
+    borderFacing = value;
   }
 
   private void setWasInAirBattle(final boolean value) {

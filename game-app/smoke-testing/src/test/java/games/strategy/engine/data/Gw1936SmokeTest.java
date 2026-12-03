@@ -6,6 +6,7 @@ import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.data.gameparser.GameParser;
 import games.strategy.engine.framework.ServerGame;
 import games.strategy.triplea.ResourceLoader;
+import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
@@ -633,6 +634,50 @@ class Gw1936SmokeTest {
     // three shots at 3 sink 0.75 of the three battlecruisers on average, and each bombards at 3:
     // about 0.19 fewer infantry lost
     assertThat(defendersLeft[0]).isGreaterThan(defendersLeft[1] + 0.08);
+  }
+
+  /**
+   * A fortification built later faces a border its owner picks, one per border: in Viipuri Province
+   * the Leningrad border already has one, so a new one may face any other border, and the AI faces
+   * the enemy. Cities and Special Fortification Areas take one per zone, and coastal artillery
+   * needs the sea.
+   */
+  @Test
+  void newBorderDefensesFaceAFreeBorder() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final Territory viipuri = data.getMap().getTerritoryOrNull("Viipuri Province");
+    Assumptions.assumeTrue(viipuri != null, "the full map only");
+    final Territory leningrad = data.getMap().getTerritoryOrNull("Leningrad");
+    final Territory karelia = data.getMap().getTerritoryOrNull("Karelia");
+    final GamePlayer finland = data.getPlayerList().getPlayerId("Finland");
+    final UnitType fortification = data.getUnitTypeList().getUnitTypeOrThrow("fortification");
+    final UnitType coastalArtillery =
+        data.getUnitTypeList().getUnitTypeOrThrow("coastal_artillery");
+
+    final List<Territory> free =
+        BorderDefenses.freeBorders(fortification, viipuri, viipuri.getUnits(), Map.of());
+    assertThat(free).doesNotContain(leningrad).contains(karelia);
+    assertThat(BorderDefenses.capacity(fortification, viipuri, viipuri.getUnits()))
+        .isEqualTo(free.size());
+    declareWar(data, finland, data.getPlayerList().getPlayerId("USSR"));
+    assertThat(BorderFacingChoice.choose(fortification.create(finland), viipuri, free))
+        .as("the AI faces the Soviet border")
+        .isEqualTo(karelia);
+
+    assertThat(BorderDefenses.isWholeZone(leningrad)).isTrue();
+    assertThat(BorderDefenses.capacity(fortification, leningrad, leningrad.getUnits()))
+        .as("Leningrad already has its one fortification")
+        .isZero();
+    assertThat(BorderDefenses.capacity(coastalArtillery, viipuri, viipuri.getUnits()))
+        .as("any number of coastal artillery")
+        .isEqualTo(-1);
+    final Territory inland =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && !BorderDefenses.isWholeZone(t))
+            .filter(t -> data.getMap().getNeighbors(t).stream().noneMatch(Territory::isWater))
+            .findFirst()
+            .orElseThrow();
+    assertThat(BorderDefenses.capacity(coastalArtillery, inland, inland.getUnits())).isZero();
   }
 
   private static void declareWar(final GameData data, final GamePlayer a, final GamePlayer b) {

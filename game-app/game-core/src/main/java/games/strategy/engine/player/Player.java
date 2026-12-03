@@ -197,6 +197,18 @@ public interface Player extends IRemote {
   Territory whereShouldRocketsAttack(Collection<Territory> candidates, Territory from);
 
   /**
+   * Choose the border a newly placed border defense (e.g. a fortification or coastal artillery)
+   * faces.
+   *
+   * @param unit - the border defense being placed
+   * @param zone - where it is placed
+   * @param candidates - the neighbouring territories it may face
+   * @return the territory it faces, one of the candidates
+   */
+  @RemoteActionCode(30)
+  Territory selectBorderFacing(Unit unit, Territory zone, Collection<Territory> candidates);
+
+  /**
    * Get the fighters to move to a newly produced carrier.
    *
    * @param fightersThatCanBeMoved - the fighters that can be moved

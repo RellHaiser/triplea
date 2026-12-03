@@ -580,6 +580,12 @@ public class TripleAPlayer extends AbstractBasePlayer {
   }
 
   @Override
+  public Territory selectBorderFacing(
+      final Unit unit, final Territory zone, final Collection<Territory> candidates) {
+    return ui.selectBorderFacing(unit, zone, candidates);
+  }
+
+  @Override
   public Collection<Unit> getNumberOfFightersToMoveToNewCarrier(
       final Collection<Unit> fightersThatCanBeMoved, final Territory from) {
     return ui.moveFightersToCarrierOffEdt(fightersThatCanBeMoved, from);

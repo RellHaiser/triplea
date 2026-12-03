@@ -155,6 +155,9 @@ public class UnitAttachment extends DefaultAttachment {
   private @Nullable TerritoryEffect borderDefenseEffect = null;
   @Getter private int coastalDefenseStrength = 0;
   @Getter private int coastalDefenseShots = 0;
+  // the most border defenses of this type that may guard one border (-1: no limit); in a territory
+  // defended as a whole (TerritoryAttachment wholeZoneBorderDefense), the most in the territory
+  @Getter private int maxPerBorder = -1;
   // Target Selection: a hit rolled at this value or lower (1-based) lets the firing player choose
   // the casualty among the targetSelectionVersus unit types (0 = none).
   @Getter private int targetSelection = 0;
@@ -801,6 +804,33 @@ public class UnitAttachment extends DefaultAttachment {
 
   private void resetBorderDefenseEffect() {
     borderDefenseEffect = null;
+  }
+
+  /**
+   * Whether units of this type guard borders (a border defense effect or coastal defense), and so
+   * face a border chosen when they are placed.
+   */
+  public boolean isBorderDefense() {
+    return borderDefenseEffect != null || coastalDefenseShots > 0;
+  }
+
+  /** Whether this border defense may face only sea borders (coastal artillery). */
+  public boolean isBorderDefenseSeaOnly() {
+    return borderDefenseEffect == null && coastalDefenseShots > 0;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setMaxPerBorder(final int value) {
+    maxPerBorder = value;
+    return this;
+  }
+
+  private void setMaxPerBorder(final String value) {
+    maxPerBorder = getInt(value);
+  }
+
+  private void resetMaxPerBorder() {
+    maxPerBorder = -1;
   }
 
   /** "3:3" = hits on a roll of 1-3, at most 3 shots per battle. */
@@ -3709,6 +3739,13 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setBorderDefenseEffect,
                   this::getBorderDefenseEffectString,
                   this::resetBorderDefenseEffect));
+      case "maxPerBorder" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setMaxPerBorder,
+                  this::setMaxPerBorder,
+                  this::getMaxPerBorder,
+                  this::resetMaxPerBorder));
       case "coastalDefense" ->
           Optional.of(
               MutableProperty.ofString(

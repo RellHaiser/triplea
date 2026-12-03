@@ -10,12 +10,17 @@ import static games.strategy.triplea.delegate.remote.IAbstractPlaceDelegate.BidM
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.Territory;
+import games.strategy.engine.data.TerritoryEffect;
 import games.strategy.engine.data.Unit;
+import games.strategy.engine.data.UnitType;
+import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.delegate.IDelegateBridge;
+import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.data.PlaceableUnits;
 import java.util.Collection;
 import java.util.HashMap;
@@ -200,5 +205,108 @@ class PlaceDelegateTest extends PlaceDelegateTestCommon {
             .map(UndoablePlacement::getProducerTerritory)
             .collect(Collectors.toSet());
     assertThat(producers).containsExactlyInAnyOrder(westCanada, eastCanada);
+  }
+
+  // Border defenses (Global War 1936 fortifications and coastal artillery): the border each new
+  // one faces, and how many may be placed.
+
+  private UnitType fortification() {
+    final UnitType fort = GameDataTestUtil.infantry(gameData);
+    fort.getUnitAttachment()
+        .setBorderDefenseEffect(new TerritoryEffect("fortified", gameData))
+        .setMaxPerBorder(1);
+    return fort;
+  }
+
+  private UnitType coastalArtillery() {
+    final UnitType artillery = GameDataTestUtil.infantry(gameData);
+    artillery.getUnitAttachment().setCoastalDefense(3, 3);
+    return artillery;
+  }
+
+  /** West Canada (factory, several borders) without units of {@code type}. */
+  private Territory zoneWithout(final UnitType type) {
+    final Territory zone = westCanada;
+    final List<Unit> standing = zone.getMatches(Matches.unitIsOfType(type));
+    if (!standing.isEmpty()) {
+      gameData.performChange(ChangeFactory.removeUnits(zone, standing));
+    }
+    return zone;
+  }
+
+  private void facing(final Unit unit, final Territory border) {
+    gameData.performChange(
+        ChangeFactory.unitPropertyChange(unit, border, Unit.PropertyName.BORDER_FACING));
+  }
+
+  @Test
+  void newFortificationFacesTheChosenBorder() {
+    final UnitType fort = fortification();
+    final Territory zone = zoneWithout(fort);
+    final List<Territory> borders = BorderDefenses.facingCandidates(fort, zone);
+    assertThat(borders).hasSizeGreaterThan(1);
+    final Territory chosen = borders.get(borders.size() - 1);
+    final IDelegateBridge bridge = newDelegateBridge(british);
+    when(bridge.getRemotePlayer().selectBorderFacing(any(), any(), any())).thenReturn(chosen);
+    delegate.setDelegateBridgeAndPlayer(bridge);
+
+    final List<Unit> placed = create(british, fort, 1);
+    assertValid(delegate.placeUnits(placed, zone, NOT_BID));
+
+    assertThat(placed.get(0).getBorderFacing()).isEqualTo(chosen);
+    assertThat(BorderDefenses.guards(placed.get(0), zone, chosen)).isTrue();
+    assertThat(BorderDefenses.guards(placed.get(0), zone, borders.get(0))).isFalse();
+    verify(bridge.getRemotePlayer()).selectBorderFacing(placed.get(0), zone, borders);
+  }
+
+  @Test
+  void onlyOneFortificationPerBorder() {
+    final UnitType fort = fortification();
+    final Territory zone = zoneWithout(fort);
+    final List<Territory> borders = BorderDefenses.facingCandidates(fort, zone);
+    // every border but the last already has one
+    for (final Territory border : borders.subList(0, borders.size() - 1)) {
+      final Unit standing = fort.create(british);
+      gameData.performChange(ChangeFactory.addUnits(zone, List.of(standing)));
+      facing(standing, border);
+    }
+    assertThat(BorderDefenses.capacity(fort, zone, zone.getUnits())).isEqualTo(1);
+    assertValid(delegate.canUnitsBePlaced(zone, create(british, fort, 1), british));
+    assertError(delegate.canUnitsBePlaced(zone, create(british, fort, 2), british));
+
+    final List<Unit> placed = create(british, fort, 1);
+    assertValid(delegate.placeUnits(placed, zone, NOT_BID));
+    assertThat(placed.get(0).getBorderFacing()).isEqualTo(borders.get(borders.size() - 1));
+    assertThat(BorderDefenses.capacity(fort, zone, zone.getUnits())).isZero();
+  }
+
+  @Test
+  void coastalArtilleryFacesOnlyTheSea() {
+    final UnitType artillery = coastalArtillery();
+    final Territory zone = zoneWithout(artillery);
+    assertThat(BorderDefenses.facingCandidates(artillery, zone)).allMatch(Territory::isWater);
+    assertThat(BorderDefenses.capacity(artillery, zone, zone.getUnits())).isEqualTo(-1);
+    final Territory inland =
+        gameData.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater())
+            .filter(t -> gameData.getMap().getNeighbors(t).stream().noneMatch(Territory::isWater))
+            .findFirst()
+            .orElseThrow();
+    assertThat(BorderDefenses.capacity(artillery, inland, inland.getUnits())).isZero();
+  }
+
+  @Test
+  void wholeZoneDefensesFaceNoBorder() {
+    final UnitType fort = fortification();
+    final Territory zone = zoneWithout(fort);
+    TerritoryAttachment.get(zone).orElseThrow().setWholeZoneBorderDefenseForTesting(true);
+    assertThat(BorderDefenses.capacity(fort, zone, zone.getUnits())).isEqualTo(1);
+    assertError(delegate.canUnitsBePlaced(zone, create(british, fort, 2), british));
+
+    final List<Unit> placed = create(british, fort, 1);
+    assertValid(delegate.placeUnits(placed, zone, NOT_BID));
+    assertThat(placed.get(0).getBorderFacing()).isNull();
+    assertThat(BorderDefenses.guards(placed.get(0), zone, westCanadaSeaZone)).isTrue();
+    assertThat(BorderDefenses.capacity(fort, zone, zone.getUnits())).isZero();
   }
 }

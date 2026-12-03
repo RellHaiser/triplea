@@ -48,6 +48,7 @@ import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UserActionAttachment;
 import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
+import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.TechAdvance;
@@ -1103,6 +1104,49 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
    * @param unitMessage An additional message to display to the user.
    * @return The selected territory or {@code null} if no territory was selected.
    */
+  public @Nullable Territory selectBorderFacing(
+      final Unit unit, final Territory zone, final Collection<Territory> candidates) {
+    if (candidates == null || candidates.isEmpty()) {
+      return null;
+    }
+    if (candidates.size() == 1) {
+      return CollectionUtils.getAny(candidates);
+    }
+    messageAndDialogThreadPool.waitForAll();
+    final Supplier<SelectTerritoryComponent> action =
+        () -> {
+          var panel = new SelectTerritoryComponent(zone, candidates, mapPanel);
+          panel.setLabelText(
+              "The zone it faces: it guards that border only (attacks from there, and ships"
+                  + " there)");
+          return panel;
+        };
+    return Interruptibles.awaitResult(() -> SwingAction.invokeAndWaitResult(action))
+        .result
+        .map(
+            panel -> {
+              final String[] options = {"OK"};
+              final String title =
+                  "Which border does the new "
+                      + unit.getType().getName()
+                      + " in "
+                      + zone.getName()
+                      + " face?";
+              EventThreadJOptionPane.showOptionDialog(
+                  this,
+                  panel,
+                  title,
+                  JOptionPane.OK_CANCEL_OPTION,
+                  JOptionPane.PLAIN_MESSAGE,
+                  null,
+                  options,
+                  null,
+                  getUiContext().getCountDownLatchHandler());
+              return panel.getSelection();
+            })
+        .orElse(null);
+  }
+
   public @Nullable Territory selectTerritoryForAirToLand(
       final Collection<Territory> candidates,
       final Territory currentTerritory,
@@ -1798,8 +1842,17 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
   private String getUnitInfo() {
     if (!mapPanel.getMouseHoverUnits().isEmpty()) {
       final Unit unit = mapPanel.getMouseHoverUnits().get(0);
+      final String facing =
+          mapPanel.getMouseHoverUnits().stream()
+              .map(u -> BorderDefenses.describe(u, mapPanel.getCurrentTerritory()))
+              .flatMap(Optional::stream)
+              .distinct()
+              .collect(java.util.stream.Collectors.joining("; "));
       return MapUnitTooltipManager.getTooltipTextForUnit(
-          unit.getType(), unit.getOwner(), mapPanel.getMouseHoverUnits().size(), uiContext);
+              unit.getType(), unit.getOwner(), mapPanel.getMouseHoverUnits().size(), uiContext)
+          + (facing.isEmpty()
+              ? ""
+              : "<br />" + org.triplea.java.StringUtils.capitalize(facing));
     }
     return "";
   }

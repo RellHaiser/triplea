@@ -147,6 +147,12 @@ public abstract class AbstractAi extends AbstractBasePlayer {
   }
 
   @Override
+  public Territory selectBorderFacing(
+      final Unit unit, final Territory zone, final Collection<Territory> candidates) {
+    return BorderFacingChoice.choose(unit, zone, candidates);
+  }
+
+  @Override
   public Territory whereShouldRocketsAttack(
       final Collection<Territory> candidates, final Territory from) {
     final Territory planned = plannedRocketTarget(from);

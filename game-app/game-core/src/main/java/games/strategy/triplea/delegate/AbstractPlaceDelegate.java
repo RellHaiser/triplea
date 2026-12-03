@@ -350,8 +350,75 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     if (movedAirTranscriptTextForHistory != null) {
       bridge.getHistoryWriter().addChildToEvent(movedAirTranscriptTextForHistory);
     }
+    addBorderFacings(placeableUnits, at, change);
     bridge.addChange(change);
     updateProducedMap(producer, placeableUnits);
+  }
+
+  /**
+   * Asks which border each new border defense (fortification, coastal artillery) faces, among the
+   * borders still free for its type, and adds the facings to {@code change}. None in a zone
+   * defended as a whole.
+   */
+  private void addBorderFacings(
+      final Collection<Unit> units, final Territory at, final CompositeChange change) {
+    if (at.isWater() || BorderDefenses.isWholeZone(at)) {
+      return;
+    }
+    final Map<UnitType, Map<Territory, Integer>> chosen = new HashMap<>();
+    for (final Unit unit : units) {
+      if (!unit.getUnitAttachment().isBorderDefense()) {
+        continue;
+      }
+      final Map<Territory, Integer> chosenOfType =
+          chosen.computeIfAbsent(unit.getType(), t -> new HashMap<>());
+      final List<Territory> free =
+          BorderDefenses.freeBorders(unit.getType(), at, at.getUnits(), chosenOfType);
+      if (free.isEmpty()) {
+        continue;
+      }
+      Territory facing =
+          free.size() == 1
+              ? free.get(0)
+              : bridge.getRemotePlayer().selectBorderFacing(unit, at, free);
+      if (facing == null || !free.contains(facing)) {
+        facing = free.get(0);
+      }
+      change.add(ChangeFactory.unitPropertyChange(unit, facing, Unit.PropertyName.BORDER_FACING));
+      chosenOfType.merge(facing, 1, Integer::sum);
+      bridge
+          .getHistoryWriter()
+          .addChildToEvent(
+              unit.getType().getName() + " in " + at.getName() + " faces " + facing.getName());
+    }
+  }
+
+  /**
+   * Keeps no more border defenses of each type than may still be placed in {@code to} (e.g. one
+   * fortification per border; coastal artillery only by the sea).
+   */
+  private static List<Unit> limitBorderDefenses(final List<Unit> units, final Territory to) {
+    if (to.isWater()) {
+      return units;
+    }
+    final Map<UnitType, Integer> left = new HashMap<>();
+    final List<Unit> result = new ArrayList<>();
+    for (final Unit unit : units) {
+      if (!unit.getUnitAttachment().isBorderDefense()) {
+        result.add(unit);
+        continue;
+      }
+      final int capacity =
+          left.computeIfAbsent(
+              unit.getType(), type -> BorderDefenses.capacity(type, to, to.getUnits()));
+      if (capacity < 0) {
+        result.add(unit);
+      } else if (capacity > 0) {
+        result.add(unit);
+        left.put(unit.getType(), capacity - 1);
+      }
+    }
+    return result;
   }
 
   private void updateProducedMap(
@@ -1005,7 +1072,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
       placeableUnits2.removeAll(getUnitsThatCantBePlacedThatRequireUnits(unitsOfType, to));
     }
     // now check stacking limits
-    return applyStackingLimitsPerUnitType(placeableUnits2, to);
+    return limitBorderDefenses(applyStackingLimitsPerUnitType(placeableUnits2, to), to);
   }
 
   protected void addConstructionUnits(

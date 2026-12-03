@@ -73,6 +73,9 @@ public class TerritoryAttachment extends DefaultAttachment {
   // Border defenses: the borders that this territory's units of a type guard (see UnitAttachment
   // borderDefenseEffect and coastalDefense). A type not listed guards the whole territory.
   private @Nullable Map<UnitType, Set<Territory>> borderDefense = null;
+  // Border defenses here guard the whole territory, whatever they face (Global War 1936 rule 1.10:
+  // cities and Special Fortification Areas); no facing is chosen when they are placed.
+  @Getter private boolean wholeZoneBorderDefense = false;
   private @Nullable List<String> whenCapturedByGoesTo = null;
   private @Nullable ResourceCollection resources = null;
 
@@ -675,6 +678,24 @@ public class TerritoryAttachment extends DefaultAttachment {
     borderTerritoryEffect = null;
   }
 
+  private void setWholeZoneBorderDefense(final boolean value) {
+    wholeZoneBorderDefense = value;
+  }
+
+  private void setWholeZoneBorderDefense(final String value) {
+    wholeZoneBorderDefense = getBool(value);
+  }
+
+  @VisibleForTesting
+  public TerritoryAttachment setWholeZoneBorderDefenseForTesting(final boolean value) {
+    wholeZoneBorderDefense = value;
+    return this;
+  }
+
+  private void resetWholeZoneBorderDefense() {
+    wholeZoneBorderDefense = false;
+  }
+
   public Map<UnitType, Set<Territory>> getBorderDefense() {
     return getMapProperty(borderDefense);
   }
@@ -1042,6 +1063,13 @@ public class TerritoryAttachment extends DefaultAttachment {
                   this::setBlockadeZone,
                   this::getBlockadeZone,
                   this::resetBlockadeZone));
+      case "wholeZoneBorderDefense" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setWholeZoneBorderDefense,
+                  this::setWholeZoneBorderDefense,
+                  this::isWholeZoneBorderDefense,
+                  this::resetWholeZoneBorderDefense));
       case "borderDefense" ->
           Optional.of(
               MutableProperty.of(
