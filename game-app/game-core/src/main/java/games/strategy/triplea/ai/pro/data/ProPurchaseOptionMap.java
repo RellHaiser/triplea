@@ -34,6 +34,8 @@ public class ProPurchaseOptionMap {
   private final List<ProPurchaseOption> specialOptions;
   // units placed without a factory (e.g. militia), kept out of the other lists
   @Getter private final List<ProPurchaseOption> withoutFactoryOptions;
+  // upgrades (e.g. Global War 1936 rule 8.4), never placed: kept out of every other list
+  @Getter private final List<ProPurchaseOption> upgradeOptions;
 
   public ProPurchaseOptionMap(final GamePlayer player, final GameData data) {
     this(player, data, false);
@@ -62,6 +64,7 @@ public class ProPurchaseOptionMap {
     factoryOptions = new ArrayList<>();
     specialOptions = new ArrayList<>();
     withoutFactoryOptions = new ArrayList<>();
+    upgradeOptions = new ArrayList<>();
 
     // Add each production rule to appropriate list(s)
     final ProductionFrontier productionFrontier = player.getProductionFrontier();
@@ -77,7 +80,11 @@ public class ProPurchaseOptionMap {
       }
 
       // Add rule to appropriate purchase option list
-      if (unitType.getUnitAttachment().isPlacedWithoutFactory()
+      if (unitType.getUnitAttachment().getUpgradesTo() != null) {
+        final ProPurchaseOption ppo = new ProPurchaseOption(rule, unitType, player, data, beta);
+        upgradeOptions.add(ppo);
+        ProLogger.debug("Upgrade: " + ppo);
+      } else if (unitType.getUnitAttachment().isPlacedWithoutFactory()
           && Matches.unitTypeIsLand().test(unitType)
           && !unitType.getUnitAttachment().isConstruction()) {
         final ProPurchaseOption ppo = new ProPurchaseOption(rule, unitType, player, data, beta);
@@ -159,6 +166,7 @@ public class ProPurchaseOptionMap {
     logOptions(factoryOptions, "Factory Options: ");
     logOptions(specialOptions, "Special Options: ");
     logOptions(withoutFactoryOptions, "Without Factory Options: ");
+    logOptions(upgradeOptions, "Upgrade Options: ");
   }
 
   private boolean canUnitTypeSuicide(final UnitType unitType, final GamePlayer player) {

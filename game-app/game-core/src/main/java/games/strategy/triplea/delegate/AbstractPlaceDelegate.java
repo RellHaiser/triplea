@@ -23,6 +23,7 @@ import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.battle.BattleTracker;
 import games.strategy.triplea.delegate.data.PlaceableUnits;
+import games.strategy.triplea.delegate.data.PlacementDescription;
 import games.strategy.triplea.delegate.move.validation.AirMovementValidator;
 import games.strategy.triplea.delegate.move.validation.UnitStackingLimitFilter;
 import games.strategy.triplea.delegate.remote.IAbstractPlaceDelegate;
@@ -240,8 +241,15 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
         at.isWater()
             ? List.of()
             : CollectionUtils.getMatches(units, PlacementLimits.unitIsPlacedWithoutFactory());
-    if (!withoutFactory.isEmpty()) {
-      performPlaceFrom(at, withoutFactory, at, player);
+    final List<Unit> upgrades =
+        CollectionUtils.getMatches(withoutFactory, PlacementLimits.unitIsUpgrade());
+    final List<Unit> placedWithoutFactory = new ArrayList<>(withoutFactory);
+    placedWithoutFactory.removeAll(upgrades);
+    if (!upgrades.isEmpty()) {
+      performUpgrades(at, upgrades, player);
+    }
+    if (!placedWithoutFactory.isEmpty()) {
+      performPlaceFrom(at, placedWithoutFactory, at, player);
     }
     final List<Unit> factoryUnits = new ArrayList<>(units);
     factoryUnits.removeAll(withoutFactory);
@@ -333,6 +341,103 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
       bridge.getSoundChannelBroadcaster().playSoundForAll(SoundPath.CLIP_PLACED_LAND, player);
     }
     return Optional.empty();
+  }
+
+  /**
+   * The units in {@code to} an upgrade of type {@code token} may turn now: those there at the start
+   * of the step (so not placed this turn) and not made by an upgrade this step.
+   */
+  private List<Unit> upgradeSources(
+      final UnitType token, final Territory to, final GamePlayer player) {
+    final Collection<Unit> candidates = unitsAtStartOfStepInTerritory(to);
+    for (final UndoablePlacement placement : placements) {
+      candidates.removeAll(placement.getCreatedUnits());
+    }
+    return PlacementLimits.upgradeSources(token, to, player, candidates, !wasConquered(to));
+  }
+
+  /**
+   * How many upgrades of type {@code token} {@code player} may still use in {@code to}: one per
+   * unit to upgrade, and no more in all this step than the type's maxBuiltPerTurn (e.g. Global War
+   * 1936: "Only 2 Motorized Infantry can be created from upgraded infantry per turn").
+   */
+  private int upgradeCapacity(final UnitType token, final Territory to, final GamePlayer player) {
+    int capacity = upgradeSources(token, to, player).size();
+    final int perTurn = token.getUnitAttachment().getMaxBuiltPerTurn();
+    if (perTurn >= 0) {
+      final long used =
+          produced.values().stream()
+              .flatMap(Collection::stream)
+              .filter(Matches.unitIsOfType(token))
+              .count();
+      capacity = (int) Math.min(capacity, Math.max(0, perTurn - used));
+    }
+    return capacity;
+  }
+
+  /**
+   * Uses {@code tokens}, upgrades, in {@code at}: each turns one unit there into its upgradesTo
+   * type where it stands, the least damaged first. The new unit keeps the old one's owner and
+   * damage, a new facility is its owner's from the start (not a captured one), and a new factory
+   * produces no more this turn than the old one could (e.g. Global War 1936 rule 12.1).
+   */
+  private void performUpgrades(
+      final Territory at, final Collection<Unit> tokens, final GamePlayer player) {
+    final CompositeChange change = new CompositeChange();
+    final List<Unit> used = new ArrayList<>();
+    final List<Unit> created = new ArrayList<>();
+    final Collection<Unit> upgraded = new HashSet<>();
+    final List<String> lines = new ArrayList<>();
+    for (final Unit token : tokens) {
+      final Optional<Unit> source =
+          upgradeSources(token.getType(), at, player).stream()
+              .filter(u -> !upgraded.contains(u))
+              .min(
+                  Comparator.comparingInt(Unit::getUnitDamage)
+                      .thenComparingInt(Unit::getHits)
+                      .thenComparing(u -> u.getId().toString()));
+      if (source.isEmpty()) {
+        continue;
+      }
+      final Unit old = source.get();
+      final UnitType targetType = token.getUnitAttachment().getUpgradesTo();
+      // the new unit belongs to the old one's owner (who may be the player its units go to)
+      final Unit target = targetType.create(old.getOwner());
+      change.add(ChangeFactory.addUnits(at, List.of(target)));
+      change.add(UnitUtils.translateAttributesToOtherUnits(old, List.of(target), at));
+      if (target.getUnitAttachment().isInfrastructure()) {
+        change.add(OriginalOwnerTracker.addOriginalOwnerChange(List.of(target), old.getOwner()));
+      }
+      if (target.getUnitAttachment().canProduceUnits()) {
+        change.add(
+            ChangeFactory.unitPropertyChange(
+                target,
+                UnitUtils.getHowMuchCanUnitProduce(old, at, true, true),
+                Unit.PropertyName.PRODUCTION_LIMIT));
+      }
+      change.add(ChangeFactory.removeUnits(at, List.of(old)));
+      upgraded.add(old);
+      used.add(token);
+      created.add(target);
+      lines.add(old.getType().getName() + " upgraded to " + targetType.getName());
+    }
+    if (used.isEmpty()) {
+      return;
+    }
+    change.add(ChangeFactory.removeUnits(player, used));
+    final UndoablePlacement placement = UndoablePlacement.upgrade(change, at, used, created);
+    placements.add(placement);
+    updateUndoablePlacementIndexes();
+    bridge
+        .getHistoryWriter()
+        .startEvent(
+            MyFormatter.unitsToTextNoOwner(used) + " used in " + at.getName(),
+            new PlacementDescription(created, at));
+    for (final String line : lines) {
+      bridge.getHistoryWriter().addChildToEvent(line + " in " + at.getName());
+    }
+    bridge.addChange(change);
+    updateProducedMap(at, used);
   }
 
   /**
@@ -985,8 +1090,9 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
         return canLand;
       }
     } else {
-      // make sure we own the territory
-      if (!to.isOwnedBy(player)) {
+      // make sure we own the territory (upgrades turn units where they stand, an ally's
+      // territory too: PlacementLimits.upgradeSources says where)
+      if (!to.isOwnedBy(player) && !units.stream().allMatch(PlacementLimits.unitIsUpgrade())) {
         if (GameStepPropertiesHelper.isBid(getData())) {
           final PlayerAttachment pa = PlayerAttachment.get(to.getOwner());
           if ((pa == null || !pa.getGiveUnitControl().contains(player))
@@ -1149,8 +1255,10 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     final Collection<Unit> result = new ArrayList<>();
     for (final UnitType type : UnitUtils.getUnitTypesFromUnitList(candidates)) {
       final int capacity =
-          PlacementLimits.factorylessCapacity(
-              type, to, player, getAlreadyProduced(to), !wasConquered(to));
+          type.getUnitAttachment().getUpgradesTo() != null
+              ? upgradeCapacity(type, to, player)
+              : PlacementLimits.factorylessCapacity(
+                  type, to, player, getAlreadyProduced(to), !wasConquered(to));
       result.addAll(CollectionUtils.getNMatches(candidates, capacity, Matches.unitIsOfType(type)));
     }
     return result;

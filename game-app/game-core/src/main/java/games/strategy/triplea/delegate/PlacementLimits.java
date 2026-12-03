@@ -8,6 +8,8 @@ import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import java.util.Collection;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 import lombok.experimental.UtilityClass;
 import org.triplea.java.collections.CollectionUtils;
@@ -20,12 +22,55 @@ import org.triplea.java.collections.CollectionUtils;
 @UtilityClass
 public final class PlacementLimits {
 
-  /** Land units placed without a factory, which use no factory capacity. */
+  /**
+   * Land units placed without a factory, which use no factory capacity, and upgrades, which are
+   * never placed themselves.
+   */
   public static Predicate<Unit> unitIsPlacedWithoutFactory() {
     return u -> {
       final UnitAttachment ua = u.getUnitAttachment();
-      return ua.isPlacedWithoutFactory() && !ua.isSea() && !ua.isConstruction();
+      return ua.getUpgradesTo() != null
+          || (ua.isPlacedWithoutFactory() && !ua.isSea() && !ua.isConstruction());
     };
+  }
+
+  /** Upgrades: bought to turn one of the player's units into another type where it stands. */
+  public static Predicate<Unit> unitIsUpgrade() {
+    return u -> u.getUnitAttachment().getUpgradesTo() != null;
+  }
+
+  /**
+   * The units among {@code candidates} (units in {@code to} at the start of the step) that an
+   * upgrade of type {@code token} may turn, for {@code player}: units of an upgradesFrom type, not
+   * on a transport, of its own or of the players it gives its units to (giveUnitControl, e.g. the
+   * British Commonwealth's FEC and ANZAC giving theirs to Great Britain). None at sea, none where
+   * the Home Country rule bars the new type, and none for a facility unless {@code player} has held
+   * {@code to} since the start of the turn.
+   */
+  public static List<Unit> upgradeSources(
+      final UnitType token,
+      final Territory to,
+      final GamePlayer player,
+      final Collection<Unit> candidates,
+      final boolean heldSinceTurnStart) {
+    final UnitAttachment ua = token.getUnitAttachment();
+    final UnitType target = ua.getUpgradesTo();
+    if (target == null || to.isWater() || !homeCountryAllows(target, to, player)) {
+      return List.of();
+    }
+    if (target.getUnitAttachment().isInfrastructure()
+        && (!to.isOwnedBy(player) || !heldSinceTurnStart)) {
+      return List.of();
+    }
+    final Set<UnitType> from = ua.getUpgradesFrom();
+    final PlayerAttachment pa = PlayerAttachment.get(player);
+    final List<GamePlayer> givenTo = pa == null ? List.of() : pa.getGiveUnitControl();
+    return CollectionUtils.getMatches(
+        candidates,
+        u ->
+            (u.isOwnedBy(player) || givenTo.contains(u.getOwner()))
+                && from.contains(u.getType())
+                && !Matches.unitIsBeingTransported().test(u));
   }
 
   /**

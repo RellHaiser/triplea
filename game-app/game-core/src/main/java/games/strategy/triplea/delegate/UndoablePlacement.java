@@ -10,8 +10,11 @@ import games.strategy.triplea.formatter.MyFormatter;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import javax.annotation.Nullable;
+import lombok.AccessLevel;
 import lombok.Getter;
 import org.triplea.java.collections.CollectionUtils;
 
@@ -29,6 +32,10 @@ public class UndoablePlacement extends AbstractUndoableMove {
   // placements that depend on this one — they must be undone before us
   private final Set<UndoablePlacement> dependents = new HashSet<>();
 
+  // units an upgrade put on the board in place of others (null in older saves)
+  @Getter(AccessLevel.NONE)
+  private @Nullable Collection<Unit> createdUnits;
+
   public UndoablePlacement(
       final CompositeChange change,
       final Territory producerTerritory,
@@ -37,6 +44,22 @@ public class UndoablePlacement extends AbstractUndoableMove {
     super(change, units);
     this.placeTerritory = placeTerritory;
     this.producerTerritory = producerTerritory;
+  }
+
+  /** An upgrade: {@code tokens} turned units in {@code at} into {@code createdUnits}. */
+  public static UndoablePlacement upgrade(
+      final CompositeChange change,
+      final Territory at,
+      final Collection<Unit> tokens,
+      final Collection<Unit> createdUnits) {
+    final UndoablePlacement placement = new UndoablePlacement(change, at, at, tokens);
+    placement.createdUnits = List.copyOf(createdUnits);
+    return placement;
+  }
+
+  /** The units an upgrade put on the board, none for other placements. */
+  public Collection<Unit> getCreatedUnits() {
+    return createdUnits == null ? List.of() : createdUnits;
   }
 
   public void setProducerTerritory(final Territory producerTerritory) {

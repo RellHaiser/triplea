@@ -12,11 +12,15 @@ import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.data.gameparser.GameParser;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.engine.framework.ServerGame;
+import games.strategy.engine.history.Event;
 import games.strategy.engine.history.IDelegateHistoryWriter;
+import games.strategy.triplea.Constants;
 import games.strategy.triplea.ResourceLoader;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.BorderFacingChoice;
+import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
+import games.strategy.triplea.ai.pro.util.ProUpgradeUtils;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.RulesAttachment;
@@ -28,6 +32,7 @@ import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
+import games.strategy.triplea.delegate.PlaceDelegate;
 import games.strategy.triplea.delegate.PlacementLimits;
 import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.PurchaseDelegate;
@@ -49,10 +54,12 @@ import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import javax.swing.tree.DefaultMutableTreeNode;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
@@ -180,6 +187,14 @@ class Gw1936SmokeTest {
 
   /** Logs who is at war with whom, and territories and units per player. */
   private static void logSummary(final GameData data) {
+    // upgrades used (rule 8.4): the place step's "... used in <territory>" events
+    final long upgrades =
+        Collections.list(
+                ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+            .stream()
+            .filter(n -> n instanceof Event e && e.getDescription().contains(" used in "))
+            .count();
+    log.info("GW1936 summary: {} upgrade placements", upgrades);
     final List<GamePlayer> players = data.getPlayerList().getPlayers();
     for (int i = 0; i < players.size(); i++) {
       for (int j = i + 1; j < players.size(); j++) {
@@ -1135,6 +1150,119 @@ class Gw1936SmokeTest {
     assertThat(PlacementLimits.homeCountryAllows(tiger, berlin, germany)).isTrue();
     assertThat(PlacementLimits.homeCountryAllows(tiger, outside, germany)).isFalse();
     assertThat(PlacementLimits.unitIsPlacedWithoutFactory().test(tiger.create(germany))).isFalse();
+  }
+
+  /**
+   * Rules 8.4 and 12.3 on the full map: upgrades are bought by the nations that may build what they
+   * make, at most 2 a turn for militia and infantry, and turn a unit or facility into another where
+   * it stands; an upgraded factory produces no more this turn; one that cannot be used stays held.
+   */
+  @Test
+  void upgradesTurnUnitsWhereTheyStand() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    Assumptions.assumeTrue(
+        germany != null && data.getUnitTypeList().getUnitType("upgrade_militia").isPresent(),
+        "the full map only");
+    final UnitType militia = data.getUnitTypeList().getUnitTypeOrThrow("militia");
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final UnitType upgradeMilitia = data.getUnitTypeList().getUnitTypeOrThrow("upgrade_militia");
+    final UnitType upgradeMotorized =
+        data.getUnitTypeList().getUnitTypeOrThrow("upgrade_motorized");
+    final UnitType upgradeMedium =
+        data.getUnitTypeList().getUnitTypeOrThrow("upgrade_factory_medium");
+    final UnitType upgradeMajor =
+        data.getUnitTypeList().getUnitTypeOrThrow("upgrade_factory_major");
+    assertThat(data.getProperties().get(Constants.UNPLACED_UNITS_LIVE, false)).isTrue();
+
+    // bought at the rules' prices, by the nations that may build what they make
+    final Resource pus = data.getResourceList().getResourceOrThrow("PUs");
+    final Map<String, Integer> prices = new HashMap<>();
+    germany
+        .getProductionFrontier()
+        .getRules()
+        .forEach(r -> prices.put(r.getAnyResultKey().getName(), r.getCosts().getInt(pus)));
+    assertThat(prices)
+        .containsEntry("upgrade_militia", 2)
+        .containsEntry("upgrade_motorized", 1)
+        .containsEntry("upgrade_factory_medium", 7)
+        .containsEntry("upgrade_factory_major", 6)
+        .containsEntry("upgrade_port", 4)
+        .containsEntry("upgrade_dockyard", 5)
+        .containsEntry("upgrade_shipyard", 5);
+    assertThat(upgradeMilitia.getUnitAttachment().getMaxBuiltPerTurn()).isEqualTo(2);
+    assertThat(upgradeMotorized.getUnitAttachment().getMaxBuiltPerTurn()).isEqualTo(2);
+    assertThat(
+            data.getPlayerList().getPlayerId("KMT").getProductionFrontier().getRules().stream()
+                .map(r -> r.getAnyResultKey().getName())
+                .filter(n -> n.startsWith("upgrade_")))
+        .as("KMT builds infantry but no motorized infantry")
+        .containsExactly("upgrade_militia");
+
+    // militia in Berlin: two of three upgraded this turn
+    final Territory berlin = territory(data, "Berlin");
+    berlin.getUnitCollection().addAll(militia.create(3, germany));
+    final int militiaBefore = berlin.getUnitCollection().getUnitCount(militia, germany);
+    final int infantryBefore = berlin.getUnitCollection().getUnitCount(infantry, germany);
+    final ProPurchaseOptionMap options = new ProPurchaseOptionMap(germany, data);
+    assertThat(ProUpgradeUtils.unitUpgrades(options.getUpgradeOptions(), germany))
+        .extracting(o -> o.getUnitType().getName())
+        .as("militia to infantry adds the most defence per IPP")
+        .startsWith("upgrade_militia");
+    assertThat(ProUpgradeUtils.wanted(data, germany, upgradeMilitia, t -> true)).isEqualTo(2);
+
+    final PlaceDelegate place = new PlaceDelegate();
+    place.initialize("place", "place");
+    place.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+    place.start();
+    final List<Unit> tokens = upgradeMilitia.create(3, germany);
+    germany.getUnitCollection().addAll(tokens);
+    assertThat(ProUpgradeUtils.wanted(data, germany, upgradeMilitia, t -> true))
+        .as("those held count")
+        .isZero();
+    assertThat(place.getPlaceableUnits(tokens, berlin).getUnits()).hasSize(2);
+    assertThat(place.placeUnits(tokens.subList(0, 2), berlin)).isEmpty();
+    assertThat(berlin.getUnitCollection().getUnitCount(militia, germany))
+        .isEqualTo(militiaBefore - 2);
+    assertThat(berlin.getUnitCollection().getUnitCount(infantry, germany))
+        .isEqualTo(infantryBefore + 2);
+    assertThat(place.getPlaceableUnits(tokens.subList(2, 3), berlin).getUnits())
+        .as("at most 2 a turn")
+        .isEmpty();
+
+    // the Medium Factory in Eastern Germany becomes a Major one, producing 3 this turn
+    final Territory easternGermany = territory(data, "Eastern Germany");
+    final List<Unit> major = upgradeMajor.create(1, germany);
+    germany.getUnitCollection().addAll(major);
+    assertThat(place.placeUnits(major, easternGermany)).isEmpty();
+    final Unit upgraded = easternGermany.getMatches(Matches.unitCanProduceUnits()).get(0);
+    assertThat(upgraded.getType().getName()).isEqualTo("factory_major");
+    assertThat(production(easternGermany, germany)).as("this turn").isEqualTo(3);
+    data.performChange(
+        ChangeFactory.unitPropertyChange(upgraded, -1, Unit.PropertyName.PRODUCTION_LIMIT));
+    assertThat(production(easternGermany, germany)).as("next turn").isEqualTo(5);
+
+    // a Medium Factory is Home Country only, so a Minor Factory outside it is not upgraded
+    final Territory outside =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.isOwnedBy(germany))
+            .filter(t -> !PlayerAttachment.isHomeCountry(germany, t))
+            .findFirst()
+            .orElseThrow();
+    final UnitType minor = data.getUnitTypeList().getUnitTypeOrThrow("factory_minor");
+    outside.getUnitCollection().addAll(minor.create(1, germany));
+    assertThat(
+            PlacementLimits.upgradeSources(
+                upgradeMedium, outside, germany, outside.getUnits(), true))
+        .isEmpty();
+
+    // FEC's and ANZAC's units pass to Great Britain, so their upgrades reach British units
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer fec = data.getPlayerList().getPlayerId("FEC");
+    final Territory calcutta = territory(data, "Calcutta");
+    final List<Unit> british = infantry.create(1, britain);
+    assertThat(PlacementLimits.upgradeSources(upgradeMotorized, calcutta, fec, british, true))
+        .hasSize(1);
   }
 
   /**

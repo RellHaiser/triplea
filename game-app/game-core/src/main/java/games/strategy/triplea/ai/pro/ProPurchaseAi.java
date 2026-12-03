@@ -37,6 +37,7 @@ import games.strategy.triplea.ai.pro.util.ProPurchaseUtils;
 import games.strategy.triplea.ai.pro.util.ProPurchaseValidationUtils;
 import games.strategy.triplea.ai.pro.util.ProTerritoryValueUtils;
 import games.strategy.triplea.ai.pro.util.ProTransportUtils;
+import games.strategy.triplea.ai.pro.util.ProUpgradeUtils;
 import games.strategy.triplea.ai.pro.util.ProUtils;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.Matches;
@@ -318,7 +319,9 @@ class ProPurchaseAi {
    */
   private void reserveProductionForHeldUnits(
       final Map<Territory, ProPurchaseTerritory> purchaseTerritories) {
-    final List<Unit> held = player.getMatches(Matches.unitIsNotConstruction());
+    final List<Unit> held =
+        player.getMatches(
+            Matches.unitIsNotConstruction().and(PlacementLimits.unitIsUpgrade().negate()));
     if (held.isEmpty()) {
       return;
     }
@@ -679,6 +682,9 @@ class ProPurchaseAi {
       purchaseWithoutFactoryWithRemainingPUs(
           withoutFactoryTerritories, purchaseOptions.getWithoutFactoryOptions());
     }
+    // then on upgrades of units and factories already on the map
+    final IntegerMap<ProductionRule> upgrades =
+        purchaseUpgradesWithRemainingPUs(purchaseOptions.getUpgradeOptions());
 
     // Add factory purchase territory to list
     purchaseTerritories.putAll(factoryPurchaseTerritories);
@@ -687,6 +693,7 @@ class ProPurchaseAi {
     // Determine final count of each production rule
     final IntegerMap<ProductionRule> purchaseMap =
         populateProductionRuleMap(purchaseTerritories, purchaseOptions);
+    purchaseMap.add(upgrades);
 
     // Purchase units
     final String error = purchaseDelegate.purchase(purchaseMap);
@@ -696,6 +703,40 @@ class ProPurchaseAi {
 
     territoryManager = null;
     return purchaseTerritories;
+  }
+
+  /**
+   * Buys upgrades (e.g. Global War 1936 rule 8.4) with what is left, as ProUpgradeUtils orders
+   * them: unit upgrades as many as can be used, then at most one factory upgrade, in a territory no
+   * enemy can attack.
+   */
+  private IntegerMap<ProductionRule> purchaseUpgradesWithRemainingPUs(
+      final List<ProPurchaseOption> options) {
+    final IntegerMap<ProductionRule> bought = new IntegerMap<>();
+    if (options.isEmpty() || resourceTracker.isEmpty()) {
+      return bought;
+    }
+    ProLogger.info("Purchase upgrades with remaining: " + resourceTracker);
+    for (final ProPurchaseOption o : ProUpgradeUtils.unitUpgrades(options, player)) {
+      final int wanted = ProUpgradeUtils.wanted(data, player, o.getUnitType(), t -> true);
+      for (int i = 0; i < wanted && resourceTracker.hasEnough(o); i++) {
+        resourceTracker.purchase(o);
+        bought.add(o.getProductionRule(), 1);
+      }
+    }
+    final ProOtherMoveOptions enemyAttackOptions = territoryManager.getEnemyAttackOptions();
+    for (final ProPurchaseOption o : ProUpgradeUtils.factoryUpgrades(options)) {
+      if (resourceTracker.hasEnough(o)
+          && ProUpgradeUtils.wanted(
+                  data, player, o.getUnitType(), t -> enemyAttackOptions.getMax(t) == null)
+              > 0) {
+        resourceTracker.purchase(o);
+        bought.add(o.getProductionRule(), 1);
+        break;
+      }
+    }
+    bought.keySet().forEach(r -> ProLogger.info("Upgrade: " + bought.getInt(r) + " " + r));
+    return bought;
   }
 
   /** Air options that defend at least as well as they attack (fighters), dropping bombers. */
@@ -771,6 +812,9 @@ class ProPurchaseAi {
     // Additionally, we omit units in this list when checking for eligible units to consume, so
     // we need to clear it before we actually do placement.
     proData.getUnitsToBeConsumed().clear();
+
+    // Upgrades first, so that the other placements never take them for units
+    placeUpgrades(placeDelegate);
 
     if (purchaseTerritories != null) {
       // Place all units calculated during purchase phase
@@ -1410,6 +1454,42 @@ class ProPurchaseAi {
   }
 
   /**
+   * Uses the upgrades held where they may be used: in territories next to an enemy first, then
+   * where the most units can be upgraded. Upgrades that cannot be used yet stay held.
+   */
+  private void placeUpgrades(final IAbstractPlaceDelegate placeDelegate) {
+    if (player.getMatches(PlacementLimits.unitIsUpgrade()).isEmpty()) {
+      return;
+    }
+    final Predicate<Territory> enemyLand = ProMatches.territoryIsEnemyLand(player);
+    final List<Territory> places =
+        new ArrayList<>(
+            CollectionUtils.getMatches(data.getMap().getTerritories(), t -> !t.isWater()));
+    final Map<Territory, Integer> upgradable = new HashMap<>();
+    final List<Unit> upgradesHeld = player.getMatches(PlacementLimits.unitIsUpgrade());
+    for (final Territory t : places) {
+      final PlaceableUnits placeable = placeDelegate.getPlaceableUnits(upgradesHeld, t);
+      upgradable.put(t, placeable.isError() ? 0 : placeable.getUnits().size());
+    }
+    places.removeIf(t -> upgradable.get(t) == 0);
+    places.sort(
+        Comparator.comparing((Territory t) -> data.getMap().getNeighbors(t, enemyLand).isEmpty())
+            .thenComparing(t -> -upgradable.get(t))
+            .thenComparing(Territory::getName));
+    for (final Territory t : places) {
+      final List<Unit> held = player.getMatches(PlacementLimits.unitIsUpgrade());
+      if (held.isEmpty()) {
+        return;
+      }
+      final PlaceableUnits placeable = placeDelegate.getPlaceableUnits(held, t);
+      if (!placeable.isError() && !placeable.getUnits().isEmpty()) {
+        ProLogger.debug(t + ", upgrades=" + placeable.getUnits());
+        doPlace(t, placeable.getUnits(), placeDelegate);
+      }
+    }
+  }
+
+  /**
    * Places the units placed without a factory that are still held, in the owned land territories
    * with the most production first.
    */
@@ -1571,7 +1651,8 @@ class ProPurchaseAi {
       final List<ProPlaceTerritory> prioritizedLandTerritories,
       final ProPurchaseOptionMap purchaseOptions) {
 
-    final List<Unit> unplacedUnits = player.getMatches(Matches.unitIsNotSea());
+    final List<Unit> unplacedUnits =
+        player.getMatches(Matches.unitIsNotSea().and(PlacementLimits.unitIsUpgrade().negate()));
     if (resourceTracker.isEmpty() && unplacedUnits.isEmpty()) {
       return;
     }

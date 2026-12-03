@@ -190,6 +190,11 @@ public class UnitAttachment extends DefaultAttachment {
   // maxPlacedPerTurnPerTerritory; for the maxOutsideHomeCountryPlayers, or everyone if none.
   private @Nullable String maxOutsideHomeCountry = null;
   private @Nullable List<GamePlayer> maxOutsideHomeCountryPlayers = null;
+  // Upgrades (e.g. Global War 1936 rule 8.4): a unit of this type is bought to turn one of the
+  // player's units of an upgradesFrom type into an upgradesTo unit where it stands, in the place
+  // step. It is never placed itself and needs no factory.
+  private @Nullable UnitType upgradesTo = null;
+  private @Nullable Set<UnitType> upgradesFrom = null;
   // Target Selection: a hit rolled at this value or lower (1-based) lets the firing player choose
   // the casualty among the targetSelectionVersus unit types (0 = none).
   @Getter private int targetSelection = 0;
@@ -935,6 +940,33 @@ public class UnitAttachment extends DefaultAttachment {
 
   private void setMaxPlacedPerTurnNotOriginal(final String value) {
     maxPlacedPerTurnNotOriginal = getInt(value);
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setUpgradesTo(final String value) throws GameParseException {
+    upgradesTo = getUnitTypeOrThrow(value);
+    return this;
+  }
+
+  public @Nullable UnitType getUpgradesTo() {
+    return upgradesTo;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setUpgradesFrom(final String value) throws GameParseException {
+    upgradesFrom = parseUnitTypes("upgradesFrom", value, null);
+    return this;
+  }
+
+  public Set<UnitType> getUpgradesFrom() {
+    return getSetProperty(upgradesFrom);
+  }
+
+  private String getUpgradesFromString() {
+    return getUpgradesFrom().stream()
+        .map(UnitType::getName)
+        .sorted()
+        .collect(Collectors.joining(":"));
   }
 
   @VisibleForTesting
@@ -2859,6 +2891,9 @@ public class UnitAttachment extends DefaultAttachment {
 
   @Override
   public void validate(final GameState data) throws GameParseException {
+    if ((upgradesTo == null) != getUpgradesFrom().isEmpty()) {
+      throw new GameParseException("upgradesTo and upgradesFrom go together" + thisErrorMsg());
+    }
     if (isAir) {
       if (isSea
           || transportCost != -1
@@ -3974,6 +4009,16 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setMaxPlacedPerTurnNotOriginal,
                   this::getMaxPlacedPerTurnNotOriginal,
                   () -> maxPlacedPerTurnNotOriginal = -1));
+      case "upgradesTo" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setUpgradesTo,
+                  () -> upgradesTo == null ? null : upgradesTo.getName(),
+                  () -> upgradesTo = null));
+      case "upgradesFrom" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setUpgradesFrom, this::getUpgradesFromString, () -> upgradesFrom = null));
       case "homeCountryPlacement" ->
           Optional.of(
               MutableProperty.ofString(

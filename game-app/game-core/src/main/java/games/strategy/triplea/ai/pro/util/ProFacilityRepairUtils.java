@@ -121,8 +121,12 @@ public final class ProFacilityRepairUtils {
     if (player.getProductionFrontier() == null) {
       return 0;
     }
+    // units: upgrades (e.g. Global War 1936 rule 8.4) take no production
     return player.getProductionFrontier().getRules().stream()
-        .filter(r -> r.getAnyResultKey() instanceof UnitType)
+        .filter(
+            r ->
+                r.getAnyResultKey() instanceof UnitType type
+                    && type.getUnitAttachment().getUpgradesTo() == null)
         .mapToInt((ProductionRule r) -> costInPus(data, r.getCosts()))
         .filter(cost -> cost > 0)
         .min()
