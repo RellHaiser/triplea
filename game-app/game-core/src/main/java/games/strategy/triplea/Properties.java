@@ -174,6 +174,22 @@ public final class Properties implements Constants {
     return properties.get(AMPHIBIOUS_UNITS_ARE_CASUALTIES_FIRST, false);
   }
 
+  /**
+   * A territory with several factories produces what they produce together, instead of what its
+   * biggest factory produces.
+   */
+  public static boolean getSumFactoryProduction(final GameProperties properties) {
+    return properties.get(SUM_FACTORY_PRODUCTION, false);
+  }
+
+  /**
+   * A factory repaired this turn produces no more this turn than it could at the start of the turn:
+   * the repair raises its production from the next turn.
+   */
+  public static boolean getProductionFixedAtStartOfTurn(final GameProperties properties) {
+    return properties.get(PRODUCTION_FIXED_AT_START_OF_TURN, false);
+  }
+
   /** Attacker retreat planes from Amphib assault. */
   public static boolean getAttackerRetreatPlanes(final GameProperties properties) {
     return properties.get(ATTACKER_RETREAT_PLANES, false);

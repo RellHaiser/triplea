@@ -57,6 +57,7 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
     AIRBORNE("airborne"),
     CHARGED_FLAT_FUEL_COST("chargedFlatFuelCost"),
     BORDER_FACING("borderFacing"),
+    PRODUCTION_LIMIT("productionLimit"),
     ;
 
     private final String value;
@@ -121,6 +122,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
   // the border a border defense (fortification, coastal artillery) faces, chosen when placed;
   // null: see TerritoryAttachment borderDefense
   @Getter private @Nullable Territory borderFacing = null;
+  // the most this unit may produce this turn (e.g. repaired this turn: what it produced at the
+  // start
+  // of the turn); -1: no limit
+  @Getter private int productionLimit = -1;
 
   /**
    * Replaces where new units get their ids; null restores random ids. Ids decide the iteration
@@ -324,6 +329,9 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
                                 this::setChargedFlatFuelCost, this::getChargedFlatFuelCost);
                         case BORDER_FACING ->
                             MutableProperty.ofSimple(this::setBorderFacing, this::getBorderFacing);
+                        case PRODUCTION_LIMIT ->
+                            MutableProperty.ofSimple(
+                                this::setProductionLimit, this::getProductionLimit);
                       });
     };
   }
@@ -390,6 +398,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
 
   private void setBorderFacing(final @Nullable Territory value) {
     borderFacing = value;
+  }
+
+  private void setProductionLimit(final int value) {
+    productionLimit = value;
   }
 
   private void setWasInAirBattle(final boolean value) {

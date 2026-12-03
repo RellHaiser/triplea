@@ -82,6 +82,8 @@ public interface Constants {
   String DEFENDING_SUBS_SNEAK_ATTACK = "Defending Subs Sneak Attack";
   String ONLY_HIGHEST_COMBAT_MODIFIERS = "Only Highest Combat Bonus And Penalty Apply";
   String AMPHIBIOUS_UNITS_ARE_CASUALTIES_FIRST = "Amphibious Assaulting Units Are Casualties First";
+  String SUM_FACTORY_PRODUCTION = "Sum Factory Production In Territory";
+  String PRODUCTION_FIXED_AT_START_OF_TURN = "Production Capacity Fixed At Start Of Turn";
   String ATTACKER_RETREAT_PLANES = "Attacker Retreat Planes";
   String NAVAL_BOMBARD_CASUALTIES_RETURN_FIRE = "Naval Bombard Casualties Return Fire";
   String SURVIVING_AIR_MOVE_TO_LAND = "Surviving Air Move To Land";

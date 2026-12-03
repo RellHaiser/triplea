@@ -30,6 +30,7 @@ import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.ai.pro.util.ProBattleUtils;
 import games.strategy.triplea.ai.pro.util.ProCaptureChainUtils;
 import games.strategy.triplea.ai.pro.util.ProClockUtils;
+import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.ai.pro.util.ProPurchaseUtils;
@@ -97,6 +98,21 @@ class ProPurchaseAi {
     // Current data at the start of combat move
     this.data = data;
     this.player = player;
+    if (Properties.getProductionFixedAtStartOfTurn(data.getProperties())
+        && Properties.getDamageFromBombingDoneToUnitsInsteadOfTerritories(data.getProperties())) {
+      // repairs raise production only from the next turn: repair where it pays
+      for (final ProFacilityRepairUtils.Repair r :
+          ProFacilityRepairUtils.plan(data, player, pusRemaining)) {
+        final IntegerMap<RepairRule> repairMap = new IntegerMap<>();
+        repairMap.add(r.rule(), r.points());
+        ProLogger.debug("Repairing " + r.unit() + ", damage=" + r.points());
+        final String error = purchaseDelegate.purchaseRepair(Map.of(r.unit(), repairMap));
+        if (error != null) {
+          ProLogger.warn("Repair of " + r.unit() + " failed: " + error);
+        }
+      }
+      return;
+    }
     final Predicate<Unit> ourFactories =
         Matches.unitIsOwnedBy(player)
             .and(Matches.unitCanProduceUnits())

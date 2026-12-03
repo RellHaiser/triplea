@@ -642,6 +642,9 @@ public class UnitAttachment extends DefaultAttachment {
   }
 
   @VisibleForTesting
+  /** whenCapturedChangesInto's to-player for the unit's original owner. */
+  public static final String CAPTURED_BY_ORIGINAL_OWNER = "original";
+
   void setWhenCapturedChangesInto(final String value) throws GameParseException {
     final String[] s = splitOnColon(value);
     if (s.length < 5 || s.length % 2 == 0) {
@@ -660,7 +663,8 @@ public class UnitAttachment extends DefaultAttachment {
                           "Invalid whenCapturedChangesInto with value {0} \n from-player: {1} unknown{2}",
                           value, s[0], thisErrorMsg())));
     }
-    if (!s[1].equalsIgnoreCase("any")) {
+    // "original": captured by (or liberated for) the unit's original owner
+    if (!s[1].equalsIgnoreCase("any") && !s[1].equals(CAPTURED_BY_ORIGINAL_OWNER)) {
       getPlayerByName(s[1])
           .orElseThrow(
               () ->

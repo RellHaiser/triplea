@@ -43,12 +43,32 @@ public class UnitUtils {
       final GamePlayer player,
       final boolean accountForDamage,
       final boolean mathMaxZero) {
+    if (Properties.getSumFactoryProduction(producer.getData().getProperties())) {
+      final Collection<Unit> factories =
+          getProducers(unitsAtStartOfStepInTerritory, producer, player);
+      if (!factories.isEmpty()) {
+        final int sum =
+            factories.stream()
+                .mapToInt(u -> getHowMuchCanUnitProduce(u, producer, accountForDamage, true))
+                .sum();
+        return mathMaxZero ? Math.max(0, sum) : sum;
+      }
+    }
     return getHowMuchCanUnitProduce(
         getBiggestProducer(unitsAtStartOfStepInTerritory, producer, player, accountForDamage)
             .orElse(null),
         producer,
         accountForDamage,
         mathMaxZero);
+  }
+
+  private static Collection<Unit> getProducers(
+      final Collection<Unit> units, final Territory producer, final GamePlayer player) {
+    final Predicate<Unit> factoryMatch =
+        Matches.unitIsOwnedAndIsFactoryOrCanProduceUnits(player)
+            .and(Matches.unitIsBeingTransported().negate())
+            .and(producer.isWater() ? Matches.unitIsLand().negate() : Matches.unitIsSea().negate());
+    return CollectionUtils.getMatches(units, factoryMatch);
   }
 
   /**
@@ -63,11 +83,7 @@ public class UnitUtils {
       final Territory producer,
       final GamePlayer player,
       final boolean accountForDamage) {
-    final Predicate<Unit> factoryMatch =
-        Matches.unitIsOwnedAndIsFactoryOrCanProduceUnits(player)
-            .and(Matches.unitIsBeingTransported().negate())
-            .and(producer.isWater() ? Matches.unitIsLand().negate() : Matches.unitIsSea().negate());
-    final Collection<Unit> factories = CollectionUtils.getMatches(units, factoryMatch);
+    final Collection<Unit> factories = getProducers(units, producer, player);
     if (factories.isEmpty()) {
       return Optional.empty();
     }
@@ -153,6 +169,15 @@ public class UnitUtils {
     if (territoryProduction
         >= techTracker.getMinimumTerritoryValueForProductionBonus(unit.getOwner())) {
       productionCapacity += techTracker.getProductionBonus(unit.getOwner(), unit.getType());
+    }
+    if (accountForDamage) {
+      // a disabled factory (damaged past its maxOperationalDamage) produces nothing
+      if (Matches.unitIsDisabled().test(unit)) {
+        productionCapacity = Math.min(productionCapacity, 0);
+      }
+      if (unit.getProductionLimit() >= 0) {
+        productionCapacity = Math.min(productionCapacity, unit.getProductionLimit());
+      }
     }
     return mathMaxZero ? Math.max(0, productionCapacity) : productionCapacity;
   }

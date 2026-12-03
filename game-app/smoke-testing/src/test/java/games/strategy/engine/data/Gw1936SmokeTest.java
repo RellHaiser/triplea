@@ -14,17 +14,23 @@ import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.engine.framework.ServerGame;
 import games.strategy.engine.history.IDelegateHistoryWriter;
 import games.strategy.triplea.ResourceLoader;
+import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.BorderFacingChoice;
+import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.TriggerAttachment;
+import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.EndTurnDelegate;
+import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.OriginalOwnerTracker;
 import games.strategy.triplea.delegate.PlacementLimits;
 import games.strategy.triplea.delegate.PoliticsDelegate;
+import games.strategy.triplea.delegate.PurchaseDelegate;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.BattleTracker;
@@ -43,6 +49,7 @@ import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +59,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mockito.Mockito;
+import org.triplea.java.collections.IntegerMap;
 
 /**
  * Smoke test for the Global War 1936 game XMLs, which are generated outside this repository.
@@ -344,9 +352,8 @@ class Gw1936SmokeTest {
             400);
     calculator.setGameData(null);
     // the defender's value left: heavy armor 7, infantry 3 (their costs)
-    final org.triplea.java.collections.IntegerMap<UnitType> costs =
-        new org.triplea.java.collections.IntegerMap<>(
-            java.util.Map.of(heavyArmor, 7, infantry, 3, tiger, 7));
+    final IntegerMap<UnitType> costs =
+        new IntegerMap<>(java.util.Map.of(heavyArmor, 7, infantry, 3, tiger, 7));
     return results.getAverageTuvOfUnitsLeftOver(costs, costs).getSecond();
   }
 
@@ -398,8 +405,8 @@ class Gw1936SmokeTest {
             false,
             400);
     calculator.setGameData(null);
-    final org.triplea.java.collections.IntegerMap<UnitType> costs =
-        new org.triplea.java.collections.IntegerMap<>(java.util.Map.of(heavyArmor, 7, infantry, 3));
+    final IntegerMap<UnitType> costs =
+        new IntegerMap<>(java.util.Map.of(heavyArmor, 7, infantry, 3));
     return results.getAverageTuvOfUnitsLeftOver(costs, costs).getFirst();
   }
 
@@ -664,8 +671,7 @@ class Gw1936SmokeTest {
     final List<Unit> withoutArtillery =
         defenders.stream().filter(u -> !isType(u, "coastal_artillery")).toList();
     assertThat(withoutArtillery).hasSize(defenders.size() - 1);
-    final org.triplea.java.collections.IntegerMap<UnitType> infantryOnly =
-        new org.triplea.java.collections.IntegerMap<>(java.util.Map.of(infantry, 1));
+    final IntegerMap<UnitType> infantryOnly = new IntegerMap<>(java.util.Map.of(infantry, 1));
     final ConcurrentBattleCalculator calculator = new ConcurrentBattleCalculator();
     calculator.setGameData(data).get();
     calculator.setRetreatAfterRound(1);
@@ -886,8 +892,7 @@ class Gw1936SmokeTest {
     final List<Unit> attackers = new ArrayList<>(fromSea);
     attackers.addAll(infantry.createTemp(4, germany));
     final List<Unit> defenders = infantry.createTemp(4, france);
-    final org.triplea.java.collections.IntegerMap<UnitType> infantryOnly =
-        new org.triplea.java.collections.IntegerMap<>(Map.of(infantry, 1));
+    final IntegerMap<UnitType> infantryOnly = new IntegerMap<>(Map.of(infantry, 1));
     final ConcurrentBattleCalculator calculator = new ConcurrentBattleCalculator();
     final double[] overlandLeft = new double[2];
     for (int i = 0; i < 2; i++) {
@@ -1130,6 +1135,123 @@ class Gw1936SmokeTest {
     assertThat(PlacementLimits.homeCountryAllows(tiger, berlin, germany)).isTrue();
     assertThat(PlacementLimits.homeCountryAllows(tiger, outside, germany)).isFalse();
     assertThat(PlacementLimits.unitIsPlacedWithoutFactory().test(tiger.create(germany))).isFalse();
+  }
+
+  /**
+   * Rules 8.6 and 13.2.1 on the full map: damaged factories produce less or nothing, every facility
+   * is repaired at 1 IPP per damage point, a repair raises production from the next turn, and
+   * captured Major Factories work as Minor ones until their original owner takes them back.
+   */
+  @Test
+  void factoriesAreDamagedRepairedAndCaptured() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    Assumptions.assumeTrue(
+        germany != null && germany.getRepairFrontier() != null, "the full map only");
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    final Territory berlin = territory(data, "Berlin");
+    final Territory easternGermany = territory(data, "Eastern Germany");
+    final Unit major = berlin.getMatches(Matches.unitCanProduceUnits()).get(0);
+    final Unit medium = easternGermany.getMatches(Matches.unitCanProduceUnits()).get(0);
+    assertThat(major.getType().getName()).isEqualTo("factory_major");
+    assertThat(medium.getType().getName()).isEqualTo("factory_medium");
+
+    // a Major Factory produces 1 less per damage point; a Medium one is useless once damaged
+    assertThat(production(berlin, germany)).isEqualTo(5);
+    assertThat(production(easternGermany, germany)).isEqualTo(3);
+    damage(data, major, berlin, 3);
+    damage(data, medium, easternGermany, 1);
+    assertThat(production(berlin, germany)).isEqualTo(2);
+    assertThat(production(easternGermany, germany)).isZero();
+
+    // every facility that can be damaged has a repair rule: 1 IPP per damage point
+    final Map<UnitType, RepairRule> repairs = new HashMap<>();
+    germany
+        .getRepairFrontier()
+        .getRules()
+        .forEach(r -> repairs.put((UnitType) r.getAnyResultKey(), r));
+    final List<UnitType> damageable =
+        data.getUnitTypeList().stream().filter(t -> t.getUnitAttachment().canBeDamaged()).toList();
+    assertThat(damageable)
+        .extracting(UnitType::getName)
+        .contains("factory_major_captured", "airbase", "port_minor", "shipyard_major");
+    assertThat(repairs.keySet()).containsExactlyInAnyOrderElementsOf(damageable);
+    final Resource pus = data.getResourceList().getResourceOrThrow("PUs");
+    repairs.values().forEach(r -> assertThat(r.getCosts().getInt(pus)).isEqualTo(1));
+    assertThat(data.getUnitTypeList().getUnitTypeOrThrow("port_minor").getUnitAttachment())
+        .extracting(UnitAttachment::getMaxDamage, UnitAttachment::getMaxOperationalDamage)
+        .containsExactly(1, 0);
+
+    // a repair costs 1 IPP per point and counts from the next turn
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    final PurchaseDelegate purchase = new PurchaseDelegate();
+    purchase.initialize("purchase", "purchase");
+    purchase.setDelegateBridgeAndPlayer(bridge);
+    purchase.start();
+    final int before = germany.getResources().getQuantity(pus);
+    assertThat(
+            purchase.purchaseRepair(
+                Map.of(
+                    major,
+                    IntegerMap.of(Map.of(repairs.get(major.getType()), 3)),
+                    medium,
+                    IntegerMap.of(Map.of(repairs.get(medium.getType()), 1)))))
+        .isNull();
+    assertThat(germany.getResources().getQuantity(pus)).isEqualTo(before - 4);
+    assertThat(production(berlin, germany)).as("this turn").isEqualTo(2);
+    assertThat(production(easternGermany, germany)).as("this turn").isZero();
+    purchase.end();
+    purchase.start();
+    assertThat(production(berlin, germany)).as("next turn").isEqualTo(5);
+    assertThat(production(easternGermany, germany)).as("next turn").isEqualTo(3);
+
+    // France captures Berlin: the Major Factory becomes a Minor one in its state of damage
+    declareWar(data, germany, france);
+    // the game's initialisation step records who owned each facility at the start
+    data.performChange(OriginalOwnerTracker.addOriginalOwnerChange(major, germany));
+    damage(data, major, berlin, 4);
+    BattleTracker.captureOrDestroyUnits(berlin, france, france, bridge(data, france, 0), null);
+    final Unit captured = berlin.getMatches(Matches.unitCanProduceUnits()).get(0);
+    assertThat(captured.getType().getName()).isEqualTo("factory_major_captured");
+    assertThat(captured.getOwner()).isEqualTo(france);
+    assertThat(captured.getUnitDamage()).isEqualTo(4);
+    assertThat(captured.getType().getUnitAttachment().getMaxDamage()).isEqualTo(20);
+    assertThat(production(berlin, france)).as("a damaged Minor Factory").isZero();
+    damage(data, captured, berlin, 0);
+    assertThat(production(berlin, france)).isEqualTo(1);
+    // Germany takes it back: a Major Factory again
+    damage(data, captured, berlin, 4);
+    BattleTracker.captureOrDestroyUnits(berlin, germany, germany, bridge, null);
+    final Unit retaken = berlin.getMatches(Matches.unitCanProduceUnits()).get(0);
+    assertThat(retaken.getType().getName()).isEqualTo("factory_major");
+    assertThat(retaken.getOwner()).isEqualTo(germany);
+    assertThat(production(berlin, germany)).isEqualTo(1);
+
+    // the AI repairs factories once bombing leaves it short of production: its three Major
+    // Factories at 5 damage produce nothing, so with 16 IPP (it could buy 8 militia) and at most
+    // half on repairs it repairs one of them in full, which gives back 5
+    final List<Unit> majors = new ArrayList<>();
+    for (final Territory t :
+        List.of(berlin, territory(data, "Western Germany"), territory(data, "Bavaria"))) {
+      final Unit factory = t.getMatches(Matches.unitCanProduceUnits()).get(0);
+      majors.add(factory);
+      damage(data, factory, t, 5);
+    }
+    assertThat(germany.getResources().getQuantity(pus)).isEqualTo(16);
+    final List<ProFacilityRepairUtils.Repair> plan = ProFacilityRepairUtils.plan(data, germany, 16);
+    assertThat(plan).hasSize(1);
+    assertThat(majors).contains(plan.get(0).unit());
+    assertThat(plan.get(0).points()).isEqualTo(5);
+  }
+
+  private static int production(final Territory t, final GamePlayer player) {
+    return UnitUtils.getProductionPotentialOfTerritory(t.getUnits(), t, player, true, true);
+  }
+
+  private static void damage(
+      final GameData data, final Unit unit, final Territory t, final int damage) {
+    data.performChange(
+        ChangeFactory.bombingUnitDamage(IntegerMap.of(Map.of(unit, damage)), List.of(t)));
   }
 
   private static Territory territory(final GameData data, final String name) {

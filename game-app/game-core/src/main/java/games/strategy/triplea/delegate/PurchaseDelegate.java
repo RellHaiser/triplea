@@ -14,6 +14,7 @@ import games.strategy.engine.data.UnitType;
 import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.posted.game.pbem.PbemMessagePoster;
 import games.strategy.triplea.Properties;
+import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.attachments.AbstractTriggerAttachment;
 import games.strategy.triplea.attachments.FireTriggerParams;
 import games.strategy.triplea.attachments.ICondition;
@@ -99,7 +100,23 @@ public class PurchaseDelegate extends BaseTripleADelegate
           TriggerAttachment.triggerPurchase(toFireTestedAndSatisfied, bridge, fireTriggerParams);
         }
       }
+      clearProductionLimits();
       needToInitialize = false;
+    }
+  }
+
+  /** Production limits set by last turn's repairs end when the player's next turn starts. */
+  private void clearProductionLimits() {
+    final CompositeChange change = new CompositeChange();
+    for (final Territory t : getData().getMap().getTerritories()) {
+      for (final Unit u : t.getMatches(Matches.unitIsOwnedBy(player))) {
+        if (u.getProductionLimit() >= 0) {
+          change.add(ChangeFactory.unitPropertyChange(u, -1, Unit.PropertyName.PRODUCTION_LIMIT));
+        }
+      }
+    }
+    if (!change.isEmpty()) {
+      bridge.addChange(change);
     }
   }
 
@@ -296,6 +313,10 @@ public class PurchaseDelegate extends BaseTripleADelegate
         }
       }
     }
+    if (!damageMap.isEmpty()
+        && Properties.getProductionFixedAtStartOfTurn(getData().getProperties())) {
+      changes.add(productionLimitsForRepairs(damageMap.keySet()));
+    }
     if (!damageMap.isEmpty()) {
       changes.add(
           ChangeFactory.bombingUnitDamage(
@@ -325,6 +346,28 @@ public class PurchaseDelegate extends BaseTripleADelegate
       bridge.addChange(changes);
     }
     return null;
+  }
+
+  /**
+   * A factory repaired this turn produces no more this turn than at the start of the turn (e.g.
+   * Global War 1936 rule 13.2.1): the limit is what it produces now, before the repair.
+   */
+  private Change productionLimitsForRepairs(final Collection<Unit> repaired) {
+    final CompositeChange change = new CompositeChange();
+    for (final Territory t : getData().getMap().getTerritories()) {
+      for (final Unit u : t.getUnits()) {
+        if (repaired.contains(u)
+            && u.getProductionLimit() < 0
+            && Matches.unitCanProduceUnits().test(u)) {
+          change.add(
+              ChangeFactory.unitPropertyChange(
+                  u,
+                  UnitUtils.getHowMuchCanUnitProduce(u, t, true, true),
+                  Unit.PropertyName.PRODUCTION_LIMIT));
+        }
+      }
+    }
+    return change;
   }
 
   private static IntegerMap<Unit> getUnitRepairs(

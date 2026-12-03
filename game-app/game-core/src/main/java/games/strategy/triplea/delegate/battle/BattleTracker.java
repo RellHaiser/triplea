@@ -23,6 +23,7 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
@@ -1011,7 +1012,12 @@ public class BattleTracker implements Serializable {
             continue;
           }
           // we could use "id" or "newOwner" here... not sure which to use
-          if (!(s[1].equals("any") || data.getPlayerList().getPlayerId(s[1]).equals(gamePlayer))) {
+          if (s[1].equals(UnitAttachment.CAPTURED_BY_ORIGINAL_OWNER)) {
+            if (!newOwner.equals(u.getOriginalOwner())) {
+              continue;
+            }
+          } else if (!(s[1].equals("any")
+              || data.getPlayerList().getPlayerId(s[1]).equals(gamePlayer))) {
             continue;
           }
           final CompositeChange changes = new CompositeChange();
@@ -1032,6 +1038,10 @@ public class BattleTracker implements Serializable {
             changes.add(ChangeFactory.removeUnits(territory, Set.of(u)));
             changes.add(ChangeFactory.addUnits(territory, toAdd));
             changes.add(ChangeFactory.markNoMovementChange(toAdd));
+            // the new units stand for the captured one: they keep its original owner
+            if (u.getOriginalOwner() != null) {
+              changes.add(OriginalOwnerTracker.addOriginalOwnerChange(toAdd, u.getOriginalOwner()));
+            }
             historyWriter.addChildToEvent(
                 gamePlayer.getName() + " converts " + u.toStringNoOwner() + " into different units",
                 toAdd);
