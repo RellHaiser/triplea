@@ -189,11 +189,34 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
   public PlaceableUnits getPlaceableUnits(final Collection<Unit> units, final Territory to) {
     final Optional<String> error = canProduce(to, units, player);
     if (error.isPresent()) {
-      return new PlaceableUnits(error.get());
+      // no factory can place here: only units placed without one
+      final Collection<Unit> withoutFactory =
+          CollectionUtils.getMatches(units, PlacementLimits.unitIsPlacedWithoutFactory());
+      final Collection<Unit> placeable =
+          withoutFactory.isEmpty() || to.isWater()
+              ? List.of()
+              : getUnitsToBePlaced(to, withoutFactory, player);
+      return placeable == null || placeable.isEmpty()
+          ? new PlaceableUnits(error.get())
+          : new PlaceableUnits(placeable, placeable.size());
     }
     final Collection<Unit> placeableUnits = getUnitsToBePlaced(to, units, player);
-    final int maxUnits = getMaxUnitsToBePlaced(placeableUnits, to, player);
-    return new PlaceableUnits(placeableUnits, maxUnits);
+    final Collection<Unit> withoutFactory =
+        placeableUnits == null || to.isWater()
+            ? List.of()
+            : CollectionUtils.getMatches(
+                placeableUnits, PlacementLimits.unitIsPlacedWithoutFactory());
+    if (withoutFactory.isEmpty()) {
+      final int maxUnits = getMaxUnitsToBePlaced(placeableUnits, to, player);
+      return new PlaceableUnits(placeableUnits, maxUnits);
+    }
+    // units placed without a factory use none of its capacity
+    final Collection<Unit> factoryUnits = new ArrayList<>(placeableUnits);
+    factoryUnits.removeAll(withoutFactory);
+    final int factoryMax =
+        factoryUnits.isEmpty() ? 0 : getMaxUnitsToBePlaced(factoryUnits, to, player);
+    return new PlaceableUnits(
+        placeableUnits, factoryMax == -1 ? -1 : factoryMax + withoutFactory.size());
   }
 
   @Override
@@ -212,15 +235,29 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     if (error.isPresent()) {
       return error;
     }
-    final List<Territory> producers = getAllProducers(at, player, units);
-    producers.sort(getBestProducerComparator(at, units, player));
-    final IntegerMap<Territory> maxPlaceableMap = getMaxUnitsToBePlacedMap(units, at, player);
+    // units placed without a factory are produced by the territory they are placed in
+    final List<Unit> withoutFactory =
+        at.isWater()
+            ? List.of()
+            : CollectionUtils.getMatches(units, PlacementLimits.unitIsPlacedWithoutFactory());
+    if (!withoutFactory.isEmpty()) {
+      performPlaceFrom(at, withoutFactory, at, player);
+    }
+    final List<Unit> factoryUnits = new ArrayList<>(units);
+    factoryUnits.removeAll(withoutFactory);
+    final List<Territory> producers =
+        factoryUnits.isEmpty() ? new ArrayList<>() : getAllProducers(at, player, factoryUnits);
+    producers.sort(getBestProducerComparator(at, factoryUnits, player));
+    final IntegerMap<Territory> maxPlaceableMap =
+        factoryUnits.isEmpty()
+            ? new IntegerMap<>()
+            : getMaxUnitsToBePlacedMap(factoryUnits, at, player);
 
     // sort both producers and units so that the "to/at" territory comes first, and so that all
     // constructions come first
     // this is because the PRODUCER for ALL CONSTRUCTIONS must be the SAME as the TERRITORY they are
     // going into
-    final List<Unit> unitsLeftToPlace = new ArrayList<>(units);
+    final List<Unit> unitsLeftToPlace = new ArrayList<>(factoryUnits);
     unitsLeftToPlace.sort(getUnitConstructionComparator());
 
     while (!unitsLeftToPlace.isEmpty() && !producers.isEmpty()) {
@@ -687,7 +724,16 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
    * maps territory->units already produced this turn by that territory.
    */
   protected Optional<@Nls String> canProduce(
-      final Territory to, final Collection<Unit> units, final GamePlayer player) {
+      final Territory to, final Collection<Unit> allUnits, final GamePlayer player) {
+    // units placed without a factory need none (canUnitsBePlaced checks where they may go)
+    final Collection<Unit> units =
+        to.isWater()
+            ? allUnits
+            : CollectionUtils.getMatches(
+                allUnits, not(PlacementLimits.unitIsPlacedWithoutFactory()));
+    if (units.isEmpty() && !allUnits.isEmpty()) {
+      return Optional.empty();
+    }
     final Collection<Territory> producers = getAllProducers(to, player, units, true);
     // the only reason it could be empty is if its water and no territories adjacent have factories
     if (producers.isEmpty()) {
@@ -866,7 +912,16 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
    * maps territory->units already produced this turn by that territory.
    */
   protected Optional<@Nls String> checkProduction(
-      final Territory to, final Collection<Unit> units, final GamePlayer player) {
+      final Territory to, final Collection<Unit> allUnits, final GamePlayer player) {
+    // units placed without a factory use none of its capacity
+    final Collection<Unit> units =
+        to.isWater()
+            ? allUnits
+            : CollectionUtils.getMatches(
+                allUnits, not(PlacementLimits.unitIsPlacedWithoutFactory()));
+    if (units.isEmpty() && !allUnits.isEmpty()) {
+      return Optional.empty();
+    }
     final List<Territory> producers = getAllProducers(to, player, units);
     if (producers.isEmpty()) {
       return Optional.of(String.format("No factory in or adjacent to %s", to.getName()));
@@ -1010,17 +1065,21 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     final boolean wasFactoryThereAtStart =
         wasOwnedUnitThatCanProduceUnitsOrIsFactoryInTerritoryAtStartOfStep(to, player);
 
+    // units placed without a factory are added after this
+    final Collection<Unit> factoryUnits =
+        CollectionUtils.getMatches(units, not(PlacementLimits.unitIsPlacedWithoutFactory()));
     // we add factories and constructions later
     if (water
         || wasFactoryThereAtStart
         || isPlayerAllowedToPlacementAnyTerritoryOwnedLand(player)) {
       final Predicate<Unit> seaOrLandMatch = water ? Matches.unitIsSea() : Matches.unitIsLand();
       placeableUnits.addAll(
-          CollectionUtils.getMatches(units, seaOrLandMatch.and(Matches.unitIsNotConstruction())));
+          CollectionUtils.getMatches(
+              factoryUnits, seaOrLandMatch.and(Matches.unitIsNotConstruction())));
       if (!water) {
         placeableUnits.addAll(
             CollectionUtils.getMatches(
-                units, Matches.unitIsAir().and(Matches.unitIsNotConstruction())));
+                factoryUnits, Matches.unitIsAir().and(Matches.unitIsNotConstruction())));
       } else {
         final boolean canProduceFightersOnCarriers =
             isBid
@@ -1035,7 +1094,11 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
         }
       }
     }
+    if (!water) {
+      placeableUnits.addAll(getUnitsPlacedWithoutFactory(to, units, player));
+    }
     addConstructionUnits(units, to, placeableUnits);
+    placeableUnits.removeIf(u -> !PlacementLimits.homeCountryAllows(u.getType(), to, player));
     // remove any units that require other units to be consumed on creation, if we don't have enough
     // to consume (veqryn)
     placeableUnits.removeIf(
@@ -1073,6 +1136,24 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     }
     // now check stacking limits
     return limitBorderDefenses(applyStackingLimitsPerUnitType(placeableUnits2, to), to);
+  }
+
+  /**
+   * The units of {@code units} placed without a factory that may be placed in {@code to}, as many
+   * of each type as its limits allow.
+   */
+  private Collection<Unit> getUnitsPlacedWithoutFactory(
+      final Territory to, final Collection<Unit> units, final GamePlayer player) {
+    final Collection<Unit> candidates =
+        CollectionUtils.getMatches(units, PlacementLimits.unitIsPlacedWithoutFactory());
+    final Collection<Unit> result = new ArrayList<>();
+    for (final UnitType type : UnitUtils.getUnitTypesFromUnitList(candidates)) {
+      final int capacity =
+          PlacementLimits.factorylessCapacity(
+              type, to, player, getAlreadyProduced(to), !wasConquered(to));
+      result.addAll(CollectionUtils.getNMatches(candidates, capacity, Matches.unitIsOfType(type)));
+    }
+    return result;
   }
 
   protected void addConstructionUnits(
@@ -1254,7 +1335,10 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     final boolean playerIsOriginalOwner =
         !factoryUnits.isEmpty() && this.player.equals(getOriginalFactoryOwner(producer));
     final RulesAttachment ra = player.getRulesAttachment();
-    final Collection<Unit> alreadyProducedUnits = getAlreadyProduced(producer);
+    // units placed without a factory used none of its capacity
+    final Collection<Unit> alreadyProducedUnits =
+        CollectionUtils.getMatches(
+            getAlreadyProduced(producer), not(PlacementLimits.unitIsPlacedWithoutFactory()));
     final int unitCountAlreadyProduced = alreadyProducedUnits.size();
     if (originalFactory && playerIsOriginalOwner) {
       if (ra != null && ra.getMaxPlacePerTerritory() != -1) {

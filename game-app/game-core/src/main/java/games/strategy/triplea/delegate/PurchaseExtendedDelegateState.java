@@ -11,4 +11,6 @@ class PurchaseExtendedDelegateState implements Serializable {
   // add other variables here:
   boolean needToInitialize;
   IntegerMap<ProductionRule> pendingProductionRules;
+  // units bought this turn by unit type name (null in older saves)
+  IntegerMap<String> boughtThisTurn;
 }

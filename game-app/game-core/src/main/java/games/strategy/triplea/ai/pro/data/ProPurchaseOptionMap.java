@@ -32,6 +32,8 @@ public class ProPurchaseOptionMap {
   @Getter private final List<ProPurchaseOption> aaOptions;
   @Getter private final List<ProPurchaseOption> factoryOptions;
   private final List<ProPurchaseOption> specialOptions;
+  // units placed without a factory (e.g. militia), kept out of the other lists
+  @Getter private final List<ProPurchaseOption> withoutFactoryOptions;
 
   public ProPurchaseOptionMap(final GamePlayer player, final GameData data) {
     this(player, data, false);
@@ -59,6 +61,7 @@ public class ProPurchaseOptionMap {
     aaOptions = new ArrayList<>();
     factoryOptions = new ArrayList<>();
     specialOptions = new ArrayList<>();
+    withoutFactoryOptions = new ArrayList<>();
 
     // Add each production rule to appropriate list(s)
     final ProductionFrontier productionFrontier = player.getProductionFrontier();
@@ -74,7 +77,13 @@ public class ProPurchaseOptionMap {
       }
 
       // Add rule to appropriate purchase option list
-      if (!beta
+      if (unitType.getUnitAttachment().isPlacedWithoutFactory()
+          && Matches.unitTypeIsLand().test(unitType)
+          && !unitType.getUnitAttachment().isConstruction()) {
+        final ProPurchaseOption ppo = new ProPurchaseOption(rule, unitType, player, data, beta);
+        withoutFactoryOptions.add(ppo);
+        ProLogger.debug("Without factory: " + ppo);
+      } else if (!beta
           && (unitType.getUnitAttachment().isSuicideOnHit()
               || canUnitTypeSuicide(unitType, player))) {
         final ProPurchaseOption ppo = new ProPurchaseOption(rule, unitType, player, data, beta);
@@ -149,6 +158,7 @@ public class ProPurchaseOptionMap {
     logOptions(aaOptions, "AA Options: ");
     logOptions(factoryOptions, "Factory Options: ");
     logOptions(specialOptions, "Special Options: ");
+    logOptions(withoutFactoryOptions, "Without Factory Options: ");
   }
 
   private boolean canUnitTypeSuicide(final UnitType unitType, final GamePlayer player) {
@@ -166,6 +176,7 @@ public class ProPurchaseOptionMap {
     allOptions.addAll(aaOptions);
     allOptions.addAll(factoryOptions);
     allOptions.addAll(specialOptions);
+    allOptions.addAll(withoutFactoryOptions);
     return new ArrayList<>(allOptions);
   }
 

@@ -38,6 +38,7 @@ import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import lombok.Getter;
@@ -170,6 +171,25 @@ public class UnitAttachment extends DefaultAttachment {
   // while undamaged, keeps its territory from being surrounded (TerritoryEffectAttachment
   // whenSurrounded), e.g. Global War 1936 airbases, ports, dockyards and shipyards in a city
   @Getter private boolean preventsSurrounding = false;
+  // Purchase and placement caps (e.g. Global War 1936, rules 12.1 and 13.1).
+  // maxBuiltPerTurn: the most of this type a player may purchase in one turn (-1: no limit).
+  @Getter private int maxBuiltPerTurn = -1;
+  // placedWithoutFactory: placed in any owned land territory held since the start of the turn,
+  // without a factory and without using factory capacity (e.g. militia).
+  @Getter private boolean placedWithoutFactory = false;
+  // The most of this type placed in one territory per turn: a number, "IPP" (the territory's
+  // production) or "IPP:<minimum>" (null: no limit). See placementLimit.
+  private @Nullable String maxPlacedPerTurnPerTerritory = null;
+  // The most of this type placed per turn in a territory the player does not originally own (-1:
+  // no limit).
+  @Getter private int maxPlacedPerTurnNotOriginal = -1;
+  // "inside" or "outside": placed only inside, or only outside, the placing player's Home Country
+  // (PlayerAttachment homeCountry).
+  private @Nullable String homeCountryPlacement = null;
+  // The most of this type a player may have in a territory outside its Home Country, written like
+  // maxPlacedPerTurnPerTerritory; for the maxOutsideHomeCountryPlayers, or everyone if none.
+  private @Nullable String maxOutsideHomeCountry = null;
+  private @Nullable List<GamePlayer> maxOutsideHomeCountryPlayers = null;
   // Target Selection: a hit rolled at this value or lower (1-based) lets the firing player choose
   // the casualty among the targetSelectionVersus unit types (0 = none).
   @Getter private int targetSelection = 0;
@@ -847,6 +867,119 @@ public class UnitAttachment extends DefaultAttachment {
   public UnitAttachment setPreventsSurrounding(final Boolean value) {
     preventsSurrounding = value;
     return this;
+  }
+
+  private static final Pattern PLACEMENT_LIMIT = Pattern.compile("(?i)\\d+|IPP(:\\d+)?");
+
+  /**
+   * A placement limit for {@code territory}: a number, "IPP" for the territory's production, or
+   * "IPP:n" for the production but at least n. -1 when {@code limit} is null (no limit).
+   */
+  public static int placementLimit(final @Nullable String limit, final Territory territory) {
+    if (limit == null) {
+      return -1;
+    }
+    final String[] parts = limit.split(":");
+    if (!parts[0].equalsIgnoreCase("IPP")) {
+      return Integer.parseInt(parts[0]);
+    }
+    final int production = TerritoryAttachment.getProduction(territory);
+    return parts.length > 1 ? Math.max(production, Integer.parseInt(parts[1])) : production;
+  }
+
+  private String checkPlacementLimit(final String value, final String option)
+      throws GameParseException {
+    if (!PLACEMENT_LIMIT.matcher(value).matches()) {
+      throw new GameParseException(
+          option + " must be a number, IPP or IPP:<minimum>, not " + value + thisErrorMsg());
+    }
+    return value;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setMaxBuiltPerTurn(final Integer value) {
+    maxBuiltPerTurn = value;
+    return this;
+  }
+
+  private void setMaxBuiltPerTurn(final String value) {
+    maxBuiltPerTurn = getInt(value);
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setPlacedWithoutFactory(final Boolean value) {
+    placedWithoutFactory = value;
+    return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setMaxPlacedPerTurnPerTerritory(final String value)
+      throws GameParseException {
+    maxPlacedPerTurnPerTerritory = checkPlacementLimit(value, "maxPlacedPerTurnPerTerritory");
+    return this;
+  }
+
+  public @Nullable String getMaxPlacedPerTurnPerTerritory() {
+    return maxPlacedPerTurnPerTerritory;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setMaxPlacedPerTurnNotOriginal(final Integer value) {
+    maxPlacedPerTurnNotOriginal = value;
+    return this;
+  }
+
+  private void setMaxPlacedPerTurnNotOriginal(final String value) {
+    maxPlacedPerTurnNotOriginal = getInt(value);
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setHomeCountryPlacement(final String value) throws GameParseException {
+    if (!value.equals("inside") && !value.equals("outside")) {
+      throw new GameParseException(
+          "homeCountryPlacement must be inside or outside, not " + value + thisErrorMsg());
+    }
+    homeCountryPlacement = value;
+    return this;
+  }
+
+  public @Nullable String getHomeCountryPlacement() {
+    return homeCountryPlacement;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setMaxOutsideHomeCountry(final String value) throws GameParseException {
+    maxOutsideHomeCountry = checkPlacementLimit(value, "maxOutsideHomeCountry");
+    return this;
+  }
+
+  public @Nullable String getMaxOutsideHomeCountry() {
+    return maxOutsideHomeCountry;
+  }
+
+  private void setMaxOutsideHomeCountryPlayers(final String value) throws GameParseException {
+    maxOutsideHomeCountryPlayers = parsePlayerList(value, null);
+  }
+
+  private void setMaxOutsideHomeCountryPlayers(final List<GamePlayer> value) {
+    maxOutsideHomeCountryPlayers = value;
+  }
+
+  public List<GamePlayer> getMaxOutsideHomeCountryPlayers() {
+    return getListProperty(maxOutsideHomeCountryPlayers);
+  }
+
+  /**
+   * The most units of this type {@code player} may have in {@code territory}, outside its Home
+   * Country; -1 for no limit.
+   */
+  public int getMaxOutsideHomeCountry(final Territory territory, final GamePlayer player) {
+    if (maxOutsideHomeCountry == null
+        || (maxOutsideHomeCountryPlayers != null
+            && !maxOutsideHomeCountryPlayers.contains(player))) {
+      return -1;
+    }
+    return placementLimit(maxOutsideHomeCountry, territory);
   }
 
   @VisibleForTesting
@@ -3810,6 +3943,52 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setAmphibiousFirstWave,
                   this::isAmphibiousFirstWave,
                   () -> false));
+      case "maxBuiltPerTurn" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setMaxBuiltPerTurn,
+                  this::setMaxBuiltPerTurn,
+                  this::getMaxBuiltPerTurn,
+                  () -> maxBuiltPerTurn = -1));
+      case "placedWithoutFactory" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setPlacedWithoutFactory,
+                  this::isPlacedWithoutFactory,
+                  () -> false));
+      case "maxPlacedPerTurnPerTerritory" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setMaxPlacedPerTurnPerTerritory,
+                  this::getMaxPlacedPerTurnPerTerritory,
+                  () -> maxPlacedPerTurnPerTerritory = null));
+      case "maxPlacedPerTurnNotOriginal" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setMaxPlacedPerTurnNotOriginal,
+                  this::setMaxPlacedPerTurnNotOriginal,
+                  this::getMaxPlacedPerTurnNotOriginal,
+                  () -> maxPlacedPerTurnNotOriginal = -1));
+      case "homeCountryPlacement" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setHomeCountryPlacement,
+                  this::getHomeCountryPlacement,
+                  () -> homeCountryPlacement = null));
+      case "maxOutsideHomeCountry" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setMaxOutsideHomeCountry,
+                  this::getMaxOutsideHomeCountry,
+                  () -> maxOutsideHomeCountry = null));
+      case "maxOutsideHomeCountryPlayers" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setMaxOutsideHomeCountryPlayers,
+                  this::setMaxOutsideHomeCountryPlayers,
+                  this::getMaxOutsideHomeCountryPlayers,
+                  () -> maxOutsideHomeCountryPlayers = null));
       case "coastalDefense" ->
           Optional.of(
               MutableProperty.ofString(

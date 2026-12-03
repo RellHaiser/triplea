@@ -54,6 +54,8 @@ public class PurchaseDelegate extends BaseTripleADelegate
 
   private boolean needToInitialize = true;
   @Getter private @Nullable IntegerMap<ProductionRule> pendingProductionRules;
+  // units bought this turn, by unit type name (UnitAttachment maxBuiltPerTurn)
+  private IntegerMap<String> boughtThisTurn = new IntegerMap<>();
 
   @Override
   public void start() {
@@ -106,6 +108,12 @@ public class PurchaseDelegate extends BaseTripleADelegate
     super.end();
     pendingProductionRules = null;
     needToInitialize = true;
+    boughtThisTurn = new IntegerMap<>();
+  }
+
+  /** How many units of each type (by name) the player has bought this turn. */
+  public IntegerMap<String> getBoughtThisTurn() {
+    return new IntegerMap<>(boughtThisTurn);
   }
 
   @Override
@@ -114,6 +122,7 @@ public class PurchaseDelegate extends BaseTripleADelegate
     state.superState = super.saveState();
     state.needToInitialize = needToInitialize;
     state.pendingProductionRules = pendingProductionRules;
+    state.boughtThisTurn = boughtThisTurn;
     return state;
   }
 
@@ -123,6 +132,7 @@ public class PurchaseDelegate extends BaseTripleADelegate
     super.loadState(s.superState);
     needToInitialize = s.needToInitialize;
     pendingProductionRules = s.pendingProductionRules;
+    boughtThisTurn = s.boughtThisTurn == null ? new IntegerMap<>() : s.boughtThisTurn;
   }
 
   @Override
@@ -173,6 +183,12 @@ public class PurchaseDelegate extends BaseTripleADelegate
       if (!(next instanceof Resource)) {
         final UnitType type = (UnitType) next;
         final int quantity = results.getInt(type);
+        final int maxPerTurn = type.getUnitAttachment().getMaxBuiltPerTurn();
+        if (maxPerTurn >= 0 && boughtThisTurn.getInt(type.getName()) + quantity > maxPerTurn) {
+          return String.format(
+              "May only buy %d of %s per turn (%d bought already)",
+              maxPerTurn, type.getName(), boughtThisTurn.getInt(type.getName()));
+        }
         final int maxBuilt = type.getUnitAttachment().getMaxBuiltPerPlayer();
         if (maxBuilt == 0) {
           return "May not build any of this unit right now: " + type.getName();
@@ -217,6 +233,7 @@ public class PurchaseDelegate extends BaseTripleADelegate
         final int quantity = results.getInt(type);
         final Collection<Unit> units = type.create(quantity, player);
         totalUnits.addAll(units);
+        boughtThisTurn.add(type.getName(), quantity);
         for (int i = 0; i < quantity; i++) {
           totalUnitTypes.add(type);
         }

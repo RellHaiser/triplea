@@ -67,6 +67,9 @@ public class ProPurchaseOption {
   @Getter private final double attackEfficiency;
   @Getter private final double defenseEfficiency;
   @Getter private final int maxBuiltPerPlayer;
+  @Getter private final int maxBuiltPerTurn;
+  // placed without a factory (e.g. militia): bought only for the territories that can take it
+  @Getter private final boolean placedWithoutFactory;
   private final Set<UnitSupportAttachment> unitSupportAttachments;
   @Getter private boolean isAttackSupport;
   @Getter private boolean isDefenseSupport;
@@ -166,6 +169,11 @@ public class ProPurchaseOption {
                 + defense * 6 / data.getDiceSides())
             / efficiencyCost;
     maxBuiltPerPlayer = unitAttachment.getMaxBuiltPerPlayer();
+    maxBuiltPerTurn = unitAttachment.getMaxBuiltPerTurn();
+    placedWithoutFactory =
+        unitAttachment.isPlacedWithoutFactory()
+            && !unitAttachment.isSea()
+            && !unitAttachment.isConstruction();
 
     // Support fields
     unitSupportAttachments = UnitSupportAttachment.get(unitType);

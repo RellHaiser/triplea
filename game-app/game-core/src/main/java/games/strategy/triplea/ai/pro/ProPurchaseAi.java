@@ -39,6 +39,7 @@ import games.strategy.triplea.ai.pro.util.ProTransportUtils;
 import games.strategy.triplea.ai.pro.util.ProUtils;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.PlacementLimits;
 import games.strategy.triplea.delegate.data.PlaceableUnits;
 import games.strategy.triplea.delegate.move.validation.AirMovementValidator;
 import games.strategy.triplea.delegate.remote.IAbstractPlaceDelegate;
@@ -413,7 +414,8 @@ class ProPurchaseAi {
     return ProPurchaseValidationUtils.findPurchaseOptionsForTerritory(
             proData, player, purchaseOptions.getLandOptions(), t, isBid)
         .stream()
-        .filter(o -> o.getCost() > 0 && o.getDefense() > 0)
+        // bought repeatedly, so never a unit with a per-turn limit
+        .filter(o -> o.getCost() > 0 && o.getDefense() > 0 && o.getMaxBuiltPerTurn() < 0)
         .max(
             Comparator.comparingDouble(
                 o -> (2.0 * o.getHitPoints() + o.getDefense()) / o.getCost()));
@@ -490,7 +492,7 @@ class ProPurchaseAi {
                 capital,
                 isBid)
             .stream()
-            .filter(o -> o.getCost() > 0)
+            .filter(o -> o.getCost() > 0 && o.getMaxBuiltPerTurn() < 0)
             .max(Comparator.comparingDouble(o -> o.getDefenseEfficiency() * o.getMovement()));
     int bought = 0;
     while (fighter.isPresent()
@@ -580,6 +582,10 @@ class ProPurchaseAi {
     if (proData.isBeta()) {
       purchaseDefenceAgainstCombinedAttacks(purchaseTerritories, purchaseOptions);
     }
+    // units placed without a factory (e.g. militia) for territories still not held
+    final Map<Territory, ProPurchaseTerritory> withoutFactoryTerritories = new HashMap<>();
+    purchaseDefendersWithoutFactory(
+        purchaseTerritories, withoutFactoryTerritories, purchaseOptions.getWithoutFactoryOptions());
 
     // Find strategic value for each territory
     ProLogger.info("Find strategic value for place territories");
@@ -652,10 +658,15 @@ class ProPurchaseAi {
           prioritizedLandTerritories,
           purchaseOptions,
           true);
+
+      // what is left goes on units placed without a factory, which need no factory capacity
+      purchaseWithoutFactoryWithRemainingPUs(
+          withoutFactoryTerritories, purchaseOptions.getWithoutFactoryOptions());
     }
 
     // Add factory purchase territory to list
     purchaseTerritories.putAll(factoryPurchaseTerritories);
+    mergeWithoutFactory(purchaseTerritories, withoutFactoryTerritories);
 
     // Determine final count of each production rule
     final IntegerMap<ProductionRule> purchaseMap =
@@ -823,6 +834,7 @@ class ProPurchaseAi {
     // combined)
     placeUnits(prioritizedTerritories, placeDelegate, Matches.unitIsNotConstruction());
     placeUnits(prioritizedTerritories, placeDelegate, Matches.unitIsConstruction());
+    placeUnitsWithoutFactory(placeDelegate);
   }
 
   private void placePurchasedUnits(
@@ -1195,6 +1207,212 @@ class ProPurchaseAi {
                 + finalResult.getTuvSwing()
                 + ", minTUVSwing="
                 + placeTerritory.getMinBattleResult().getTuvSwing());
+      }
+    }
+  }
+
+  /**
+   * Buys units placed without a factory (e.g. militia) for owned land territories that can't be
+   * held: they use no factory capacity, so they reach territories the factories can't. They are
+   * kept in {@code withoutFactory} until mergeWithoutFactory adds them to the purchase territories.
+   */
+  private void purchaseDefendersWithoutFactory(
+      final Map<Territory, ProPurchaseTerritory> purchaseTerritories,
+      final Map<Territory, ProPurchaseTerritory> withoutFactory,
+      final List<ProPurchaseOption> options) {
+    if (options.isEmpty() || resourceTracker.isEmpty()) {
+      return;
+    }
+    ProLogger.info(
+        "Purchase defenders placed without a factory with resources: " + resourceTracker);
+    final ProOtherMoveOptions enemyAttackOptions = territoryManager.getEnemyAttackOptions();
+    final List<ProPlaceTerritory> needToDefend = new ArrayList<>();
+    for (final Territory t : data.getMap().getTerritoriesOwnedBy(player)) {
+      if (t.isWater()
+          || enemyAttackOptions.getMax(t) == null
+          || bestWithoutFactory(t, options, withoutFactory, List.of()).isEmpty()) {
+        continue;
+      }
+      final ProPlaceTerritory place =
+          new ProPurchaseTerritory(t, data, player, 0).getCanPlaceTerritories().get(0);
+      final List<Unit> defenders = new ArrayList<>(t.getMatches(Matches.isUnitAllied(player)));
+      defenders.addAll(ProPurchaseUtils.getPlaceUnits(t, purchaseTerritories));
+      place.setDefendingUnits(defenders);
+      final ProBattleResult result = battleAgainstMaxAttack(t, defenders);
+      place.setMinBattleResult(result);
+      if (ProScoring.isHeld(result, t.equals(proData.getMyCapital()), proData.getWinPercentage())) {
+        continue;
+      }
+      place.setDefenseValue(
+          ProScoring.landDefensePriority(
+              TerritoryAttachment.getProduction(t),
+              ProMatches.territoryHasInfraFactoryAndIsOwnedLand(player).test(t),
+              TuvUtils.getTuv(defenders, proData.getUnitValueMap()),
+              t.equals(proData.getMyCapital())));
+      if (place.getDefenseValue() > 0) {
+        needToDefend.add(place);
+      }
+    }
+    needToDefend.sort(Comparator.comparingDouble(ProPlaceTerritory::getDefenseValue).reversed());
+    for (final ProPlaceTerritory place : needToDefend) {
+      final Territory t = place.getTerritory();
+      final List<Unit> unitsToPlace = new ArrayList<>();
+      ProBattleResult result = place.getMinBattleResult();
+      while (true) {
+        final Optional<ProPurchaseOption> best =
+            bestWithoutFactory(t, options, withoutFactory, unitsToPlace);
+        if (best.isEmpty()) {
+          break;
+        }
+        resourceTracker.tempPurchase(best.get());
+        unitsToPlace.addAll(best.get().createTempUnits());
+        final List<Unit> defenders = new ArrayList<>(place.getDefendingUnits());
+        defenders.addAll(unitsToPlace);
+        result = battleAgainstMaxAttack(t, defenders);
+        if (ProScoring.isHeld(
+            result, t.equals(proData.getMyCapital()), proData.getWinPercentage())) {
+          break;
+        }
+      }
+      // as purchaseDefenders: worth it if held, or it costs the enemy more than half our spend
+      if (!unitsToPlace.isEmpty()
+          && (!result.isHasLandUnitRemaining()
+              || (result.getTuvSwing() - resourceTracker.getTempPUs(data) / 2f)
+                  < place.getMinBattleResult().getTuvSwing()
+              || t.equals(proData.getMyCapital()))) {
+        resourceTracker.confirmTempPurchases();
+        addWithoutFactory(t, unitsToPlace, withoutFactory);
+        ProLogger.trace(t + ", placed without a factory=" + unitsToPlace);
+      } else {
+        resourceTracker.clearTempPurchases();
+      }
+    }
+  }
+
+  /**
+   * Spends what is left on units placed without a factory, in the threatened territories: the
+   * capital first, then those with the most production.
+   */
+  private void purchaseWithoutFactoryWithRemainingPUs(
+      final Map<Territory, ProPurchaseTerritory> withoutFactory,
+      final List<ProPurchaseOption> options) {
+    if (options.isEmpty() || resourceTracker.isEmpty()) {
+      return;
+    }
+    ProLogger.info("Purchase units placed without a factory with remaining: " + resourceTracker);
+    final ProOtherMoveOptions enemyAttackOptions = territoryManager.getEnemyAttackOptions();
+    final List<Territory> places =
+        new ArrayList<>(
+            CollectionUtils.getMatches(
+                data.getMap().getTerritoriesOwnedBy(player),
+                t -> !t.isWater() && enemyAttackOptions.getMax(t) != null));
+    places.sort(
+        Comparator.comparing((Territory t) -> !t.equals(proData.getMyCapital()))
+            .thenComparing(t -> -TerritoryAttachment.getProduction(t))
+            .thenComparing(Territory::getName));
+    for (final Territory t : places) {
+      Optional<ProPurchaseOption> best;
+      while ((best = bestWithoutFactory(t, options, withoutFactory, List.of())).isPresent()) {
+        resourceTracker.purchase(best.get());
+        addWithoutFactory(t, best.get().createTempUnits(), withoutFactory);
+        ProLogger.trace(t + ", placed without a factory=" + best.get().getUnitType().getName());
+      }
+    }
+  }
+
+  /**
+   * The best defender placed without a factory that may still go to {@code t} and that we can
+   * afford, given those already chosen ({@code withoutFactory} and {@code chosenHere}).
+   */
+  private Optional<ProPurchaseOption> bestWithoutFactory(
+      final Territory t,
+      final List<ProPurchaseOption> options,
+      final Map<Territory, ProPurchaseTerritory> withoutFactory,
+      final List<Unit> chosenHere) {
+    final boolean heldSinceTurnStart = !data.getBattleDelegate().getBattleTracker().wasConquered(t);
+    final List<Unit> plannedHere = new ArrayList<>(chosenHere);
+    final ProPurchaseTerritory here = withoutFactory.get(t);
+    if (here != null) {
+      plannedHere.addAll(here.getCanPlaceTerritories().get(0).getPlaceUnits());
+    }
+    return options.stream()
+        .filter(o -> o.getCost() > 0 && o.getDefense() > 0 && resourceTracker.hasEnough(o))
+        .filter(
+            o ->
+                !ProPurchaseValidationUtils.hasReachedMaxBuiltPerTurn(
+                    o, chosenHere, withoutFactory))
+        .filter(
+            o ->
+                PlacementLimits.factorylessCapacity(
+                            o.getUnitType(), t, player, List.of(), heldSinceTurnStart)
+                        - CollectionUtils.countMatches(
+                            plannedHere, Matches.unitIsOfType(o.getUnitType()))
+                    >= o.getQuantity())
+        .max(Comparator.comparingDouble(ProPurchaseOption::getDefenseEfficiency));
+  }
+
+  private void addWithoutFactory(
+      final Territory t,
+      final List<Unit> units,
+      final Map<Territory, ProPurchaseTerritory> withoutFactory) {
+    withoutFactory
+        .computeIfAbsent(t, k -> new ProPurchaseTerritory(k, data, player, 0))
+        .getCanPlaceTerritories()
+        .get(0)
+        .getPlaceUnits()
+        .addAll(units);
+  }
+
+  /**
+   * Adds the units placed without a factory to the purchase territories, for buying and placing.
+   */
+  private static void mergeWithoutFactory(
+      final Map<Territory, ProPurchaseTerritory> purchaseTerritories,
+      final Map<Territory, ProPurchaseTerritory> withoutFactory) {
+    for (final Map.Entry<Territory, ProPurchaseTerritory> entry : withoutFactory.entrySet()) {
+      final ProPlaceTerritory planned = entry.getValue().getCanPlaceTerritories().get(0);
+      final ProPurchaseTerritory existing = purchaseTerritories.get(entry.getKey());
+      if (existing == null) {
+        purchaseTerritories.put(entry.getKey(), entry.getValue());
+        continue;
+      }
+      existing.getCanPlaceTerritories().stream()
+          .filter(p -> p.getTerritory().equals(entry.getKey()))
+          .findFirst()
+          .ifPresentOrElse(
+              p -> p.getPlaceUnits().addAll(planned.getPlaceUnits()),
+              () -> existing.getCanPlaceTerritories().add(planned));
+    }
+  }
+
+  private ProBattleResult battleAgainstMaxAttack(final Territory t, final List<Unit> defenders) {
+    final ProOtherMoveOptions enemyAttackOptions = territoryManager.getEnemyAttackOptions();
+    final Set<Unit> attackers = new HashSet<>(enemyAttackOptions.getMax(t).getMaxUnits());
+    attackers.addAll(enemyAttackOptions.getMax(t).getMaxAmphibUnits());
+    return calc.calculateBattleResults(
+        proData, t, attackers, defenders, enemyAttackOptions.getMax(t).getMaxBombardUnits());
+  }
+
+  /**
+   * Places the units placed without a factory that are still held, in the owned land territories
+   * with the most production first.
+   */
+  private void placeUnitsWithoutFactory(final IAbstractPlaceDelegate placeDelegate) {
+    final List<Territory> places =
+        new ArrayList<>(
+            CollectionUtils.getMatches(
+                data.getMap().getTerritoriesOwnedBy(player), Matches.territoryIsLand()));
+    places.sort(
+        Comparator.comparing((Territory t) -> -TerritoryAttachment.getProduction(t))
+            .thenComparing(Territory::getName));
+    for (final Territory t : places) {
+      final List<Unit> held = player.getMatches(PlacementLimits.unitIsPlacedWithoutFactory());
+      if (held.isEmpty()) {
+        return;
+      }
+      final PlaceableUnits placeable = placeDelegate.getPlaceableUnits(held, t);
+      if (!placeable.isError() && !placeable.getUnits().isEmpty()) {
+        doPlace(t, placeable.getUnits(), placeDelegate);
       }
     }
   }

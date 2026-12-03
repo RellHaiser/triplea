@@ -49,6 +49,7 @@ final class ProductionPanelTest {
     final UnitAttachment attachment = mock(UnitAttachment.class);
     type.addAttachment(UNIT_ATTACHMENT_NAME, attachment);
     when(attachment.getMaxBuiltPerPlayer()).thenReturn(maxBuiltPerPlayer);
+    when(attachment.getMaxBuiltPerTurn()).thenReturn(-1);
     return type;
   }
 
@@ -155,6 +156,18 @@ final class ProductionPanelTest {
       panel.rules.add(purchase);
 
       assertThat(calculateMax(panel, purchase)).isEqualTo(1);
+    }
+
+    @Test
+    void shouldLimitPurchasesPerTurn() throws ReflectiveOperationException {
+      final ProductionPanel panel = givenProductionPanel();
+      final UnitType marines = givenLimitedUnitType("marines", -1);
+      when(marines.getUnitAttachment().getMaxBuiltPerTurn()).thenReturn(2);
+      final ProductionPanel.Rule purchase =
+          panel.new Rule(givenProductionRule("buyMarines", marines, 1), player);
+      panel.rules.add(purchase);
+
+      assertThat(calculateMax(panel, purchase)).isEqualTo(2);
     }
 
     @Test

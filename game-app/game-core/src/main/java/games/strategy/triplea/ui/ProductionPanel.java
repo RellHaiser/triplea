@@ -297,6 +297,20 @@ class ProductionPanel extends JPanel {
         }
         current.buildLimitLabel.setText(limitLabels.toString());
       }
+      // per-turn purchase limits (UnitAttachment maxBuiltPerTurn)
+      for (final NamedAttachable result : current.getProductionRule().getResults().keySet()) {
+        if (result instanceof UnitType type && type.getUnitAttachment().getMaxBuiltPerTurn() >= 0) {
+          max =
+              Math.min(
+                  max,
+                  calculateRuleBuildLimit(
+                      current,
+                      type,
+                      selectedUnits,
+                      0,
+                      type.getUnitAttachment().getMaxBuiltPerTurn()));
+        }
+      }
       current.setMax(max);
     }
   }
@@ -430,6 +444,11 @@ class ProductionPanel extends JPanel {
               .append(type.getName())
               .append(": ")
               .append(uiContext.getTooltipProperties().getTooltip(type, player));
+          if (attach.getMaxBuiltPerTurn() >= 0) {
+            tooltip.append("<br />Purchase at most ").append(attach.getMaxBuiltPerTurn());
+            tooltip.append(" per turn");
+            info.setText(info.getText() + " (max " + attach.getMaxBuiltPerTurn() + ")");
+          }
           name.setText(type.getName());
           if (attach.getConsumesUnits().totalValues() == 1) {
             name.setForeground(Color.CYAN);

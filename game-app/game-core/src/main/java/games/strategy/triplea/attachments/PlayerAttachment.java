@@ -7,6 +7,7 @@ import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.MutableProperty;
 import games.strategy.engine.data.Resource;
+import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.UnitType;
 import games.strategy.engine.data.gameparser.GameParseException;
 import java.io.Serial;
@@ -67,6 +68,10 @@ public class PlayerAttachment extends DefaultAttachment {
   // players this player has declared war on through a political action (recorded by the game)
   private @Nullable List<GamePlayer> declaredWarOn = null;
 
+  // the player's Home Country (e.g. Global War 1936): where units with UnitAttachment
+  // homeCountryPlacement may (inside) or may not (outside) be placed
+  private @Nullable Set<Territory> homeCountry = null;
+
   public PlayerAttachment(final String name, final Attachable attachable, final GameData gameData) {
     super(name, attachable, gameData);
   }
@@ -116,6 +121,36 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetDeclaredWarOn() {
     declaredWarOn = null;
+  }
+
+  /** Whether {@code t} is in {@code p}'s Home Country; false without a player attachment. */
+  public static boolean isHomeCountry(final GamePlayer p, final Territory t) {
+    final PlayerAttachment pa = get(p);
+    return pa != null && pa.getHomeCountry().contains(t);
+  }
+
+  private void setHomeCountry(final String value) throws GameParseException {
+    final Set<Territory> territories = new HashSet<>();
+    for (final String name : splitOnColon(value)) {
+      final Territory t = getData().getMap().getTerritoryOrNull(name);
+      if (t == null) {
+        throw new GameParseException("homeCountry: no territory called " + name + thisErrorMsg());
+      }
+      territories.add(t);
+    }
+    homeCountry = territories;
+  }
+
+  private void setHomeCountry(final Set<Territory> value) {
+    homeCountry = value;
+  }
+
+  public Set<Territory> getHomeCountry() {
+    return homeCountry == null ? Set.of() : homeCountry;
+  }
+
+  private void resetHomeCountry() {
+    homeCountry = null;
   }
 
   private void setPlacementLimit(final String value) throws GameParseException {
@@ -520,6 +555,13 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setDeclaredWarOn,
                   this::getDeclaredWarOn,
                   this::resetDeclaredWarOn));
+      case "homeCountry" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setHomeCountry,
+                  this::setHomeCountry,
+                  this::getHomeCountry,
+                  this::resetHomeCountry));
       default -> Optional.empty();
     };
   }

@@ -150,6 +150,7 @@ public final class ProPurchaseValidationUtils {
                     remainingConstructions)
                 || hasReachedMaxUnitBuiltPerPlayer(
                     purchaseOption, player, data, unitsToPlace, purchaseTerritories)
+                || hasReachedMaxBuiltPerTurn(purchaseOption, unitsToPlace, purchaseTerritories)
                 || hasReachedConstructionLimits(
                     purchaseOption, data, unitsToPlace, purchaseTerritories, territory)
                 || !unitsToConsumeAreAllPresent(
@@ -203,6 +204,28 @@ public final class ProPurchaseValidationUtils {
       return allowedBuild - purchaseOption.getQuantity() < 0;
     }
     return false;
+  }
+
+  /**
+   * Whether buying {@code purchaseOption} again would pass its per-turn limit (UnitAttachment
+   * maxBuiltPerTurn), counting the units already chosen this turn.
+   */
+  public static boolean hasReachedMaxBuiltPerTurn(
+      final ProPurchaseOption purchaseOption,
+      final List<Unit> unitsToPlace,
+      final Map<Territory, ProPurchaseTerritory> purchaseTerritories) {
+    final int maxPerTurn = purchaseOption.getMaxBuiltPerTurn();
+    if (maxPerTurn < 0) {
+      return false;
+    }
+    final Predicate<Unit> ofType = Matches.unitIsOfType(purchaseOption.getUnitType());
+    int chosen = CollectionUtils.countMatches(unitsToPlace, ofType);
+    for (final ProPurchaseTerritory t : purchaseTerritories.values()) {
+      for (final ProPlaceTerritory placeTerritory : t.getCanPlaceTerritories()) {
+        chosen += CollectionUtils.countMatches(placeTerritory.getPlaceUnits(), ofType);
+      }
+    }
+    return chosen + purchaseOption.getQuantity() > maxPerTurn;
   }
 
   private static boolean hasReachedConstructionLimits(

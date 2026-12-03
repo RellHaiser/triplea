@@ -17,9 +17,11 @@ import games.strategy.triplea.ResourceLoader;
 import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
+import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
 import games.strategy.triplea.delegate.BorderDefenses;
+import games.strategy.triplea.delegate.PlacementLimits;
 import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
@@ -1033,6 +1035,107 @@ class Gw1936SmokeTest {
    * politics step) moves the USSR to Full Production and gives Great Britain and France the
    * increases their sheets list; declaring war on Poland gives both +2D12.
    */
+  /**
+   * Rule 12.1 on the full map: militia, colonial infantry, Foreign Legion and Gurkhas are placed
+   * without a factory, within their limits; some units only inside or outside Home Country.
+   */
+  @Test
+  void unitsArePlacedWithoutAFactory() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    Assumptions.assumeTrue(
+        germany != null && !germany.getPlayerAttachment().getHomeCountry().isEmpty(),
+        "the full map only");
+    final UnitType militia = data.getUnitTypeList().getUnitTypeOrThrow("militia");
+    final UnitType colonial = data.getUnitTypeList().getUnitTypeOrThrow("colonial_infantry");
+    final UnitType legion = data.getUnitTypeList().getUnitTypeOrThrow("foreign_legion");
+    final UnitType gurkhas = data.getUnitTypeList().getUnitTypeOrThrow("gurkhas");
+    final UnitType tiger = data.getUnitTypeList().getUnitTypeOrThrow("tiger");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer fec = data.getPlayerList().getPlayerId("FEC");
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+
+    assertThat(germany.getPlayerAttachment().getHomeCountry())
+        .extracting(Territory::getName)
+        .containsExactlyInAnyOrder("Berlin", "Western Germany", "Eastern Germany", "Bavaria");
+    final Territory berlin = territory(data, "Berlin");
+    final Territory benares = territory(data, "Benares");
+    final Territory calcutta = territory(data, "Calcutta");
+
+    // militia: up to the zone's IPP (at least 1) per turn; no limit on the total in Home Country
+    final Territory sovietZone =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.isOwnedBy(ussr))
+            .filter(t -> TerritoryAttachment.getProduction(t) >= 2)
+            .findFirst()
+            .orElseThrow();
+    assertThat(PlacementLimits.factorylessCapacity(militia, sovietZone, ussr, List.of(), true))
+        .isEqualTo(TerritoryAttachment.getProduction(sovietZone));
+    assertThat(PlacementLimits.factorylessCapacity(militia, sovietZone, ussr, List.of(), false))
+        .as("not in a zone conquered this turn")
+        .isZero();
+    assertThat(PlacementLimits.factorylessCapacity(militia, berlin, ussr, List.of(), true))
+        .as("not in another nation's zone")
+        .isZero();
+    // outside Home Country a Major Power holds at most IPP (at least 1) militia in a zone
+    final Territory outside =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.isOwnedBy(germany))
+            .filter(t -> !PlayerAttachment.isHomeCountry(germany, t))
+            .findFirst()
+            .orElseThrow();
+    final int most = Math.max(1, TerritoryAttachment.getProduction(outside));
+    outside.getUnitCollection().addAll(militia.create(most, germany));
+    assertThat(PlacementLimits.factorylessCapacity(militia, outside, germany, List.of(), true))
+        .as("%s is full", outside.getName())
+        .isZero();
+    assertThat(PlacementLimits.factorylessCapacity(militia, berlin, germany, List.of(), true))
+        .isEqualTo(Math.max(1, TerritoryAttachment.getProduction(berlin)));
+
+    // colonial infantry: outside Home Country, in Originally possessed zones with an IPP value
+    assertThat(
+            PlacementLimits.factorylessCapacity(
+                colonial, territory(data, "London"), britain, List.of(), true))
+        .isZero();
+    final Territory colony =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.isOwnedBy(britain))
+            .filter(t -> !PlayerAttachment.isHomeCountry(britain, t))
+            .filter(t -> TerritoryAttachment.getProduction(t) > 0)
+            .findFirst()
+            .orElseThrow();
+    assertThat(PlacementLimits.factorylessCapacity(colonial, colony, britain, List.of(), true))
+        .isEqualTo(TerritoryAttachment.getProduction(colony));
+    assertThat(colonial.getUnitAttachment().getMaxBuiltPerTurn()).isEqualTo(2);
+
+    // Foreign Legion: zones with an IPP value
+    data.getMap().getTerritories().stream()
+        .filter(t -> !t.isWater() && t.isOwnedBy(france))
+        .forEach(
+            t ->
+                assertThat(PlacementLimits.factorylessCapacity(legion, t, france, List.of(), true))
+                    .as("Foreign Legion in %s", t.getName())
+                    .isEqualTo(TerritoryAttachment.getProduction(t) > 0 ? Integer.MAX_VALUE : 0));
+
+    // Gurkhas: zones bordering the Himalayas
+    assertThat(PlacementLimits.factorylessCapacity(gurkhas, benares, fec, List.of(), true))
+        .isPositive();
+    assertThat(PlacementLimits.factorylessCapacity(gurkhas, calcutta, fec, List.of(), true))
+        .isZero();
+
+    // Home-Country-only units built at factories
+    assertThat(PlacementLimits.homeCountryAllows(tiger, berlin, germany)).isTrue();
+    assertThat(PlacementLimits.homeCountryAllows(tiger, outside, germany)).isFalse();
+    assertThat(PlacementLimits.unitIsPlacedWithoutFactory().test(tiger.create(germany))).isFalse();
+  }
+
+  private static Territory territory(final GameData data, final String name) {
+    final Territory territory = data.getMap().getTerritoryOrNull(name);
+    assertThat(territory).as(name).isNotNull();
+    return territory;
+  }
+
   @Test
   void incomeStartsBelowFullProductionAndRises() {
     final GameData data = GameParser.parse(xml, false).orElseThrow();
