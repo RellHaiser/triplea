@@ -1152,7 +1152,10 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
   }
 
   protected @Nullable Collection<Unit> getUnitsToBePlaced(
-      final Territory to, final Collection<Unit> allUnits, final GamePlayer player) {
+      final Territory to, final Collection<Unit> heldUnits, final GamePlayer player) {
+    // ships under construction wait in the build queue (e.g. Global War 1936 rule 8.3)
+    final Collection<Unit> allUnits =
+        CollectionUtils.getMatches(heldUnits, BuildStages.unitWaitsInBuildQueue().negate());
     final GameProperties properties = getProperties();
     final boolean water = to.isWater();
     if (water

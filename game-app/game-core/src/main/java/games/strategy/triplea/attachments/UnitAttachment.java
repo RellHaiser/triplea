@@ -195,6 +195,15 @@ public class UnitAttachment extends DefaultAttachment {
   // step. It is never placed itself and needs no factory.
   private @Nullable UnitType upgradesTo = null;
   private @Nullable Set<UnitType> upgradesFrom = null;
+  // Units built over several turns (e.g. Global War 1936 rule 8.3): a type with nextBuildStage is a
+  // unit under construction, which one more payment (a unit with buildStageAdvance naming it)
+  // turns into nextBuildStage. Ships under construction wait in the player's hand; facilities
+  // under construction stand on the map, where each damagePerBuildStage bombing damage pushes them
+  // back to previousBuildStage, or off the board from the first stage.
+  private @Nullable UnitType nextBuildStage = null;
+  private @Nullable UnitType previousBuildStage = null;
+  private int damagePerBuildStage = -1;
+  private @Nullable UnitType buildStageAdvance = null;
   // Target Selection: a hit rolled at this value or lower (1-based) lets the firing player choose
   // the casualty among the targetSelectionVersus unit types (0 = none).
   @Getter private int targetSelection = 0;
@@ -852,12 +861,22 @@ public class UnitAttachment extends DefaultAttachment {
    * face a border chosen when they are placed.
    */
   public boolean isBorderDefense() {
-    return borderDefenseEffect != null || coastalDefenseShots > 0;
+    return borderDefenseEffect != null
+        || coastalDefenseShots > 0
+        // one under construction faces its border from the start (it does nothing until built)
+        || (nextBuildStage != null && finished().isBorderDefense());
   }
 
   /** Whether this border defense may face only sea borders (coastal artillery). */
   public boolean isBorderDefenseSeaOnly() {
+    if (nextBuildStage != null) {
+      return finished().isBorderDefenseSeaOnly();
+    }
     return borderDefenseEffect == null && coastalDefenseShots > 0;
+  }
+
+  private UnitAttachment finished() {
+    return getFinishedType(nextBuildStage).getUnitAttachment();
   }
 
   @VisibleForTesting
@@ -940,6 +959,59 @@ public class UnitAttachment extends DefaultAttachment {
 
   private void setMaxPlacedPerTurnNotOriginal(final String value) {
     maxPlacedPerTurnNotOriginal = getInt(value);
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setNextBuildStage(final String value) throws GameParseException {
+    nextBuildStage = getUnitTypeOrThrow(value);
+    return this;
+  }
+
+  public @Nullable UnitType getNextBuildStage() {
+    return nextBuildStage;
+  }
+
+  /** The type a unit of this type is when finished: itself if it is not under construction. */
+  public UnitType getFinishedType(final UnitType self) {
+    UnitType type = self;
+    for (int i = 0; i < 20 && type.getUnitAttachment().getNextBuildStage() != null; i++) {
+      type = type.getUnitAttachment().getNextBuildStage();
+    }
+    return type;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setPreviousBuildStage(final String value) throws GameParseException {
+    previousBuildStage = getUnitTypeOrThrow(value);
+    return this;
+  }
+
+  public @Nullable UnitType getPreviousBuildStage() {
+    return previousBuildStage;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setDamagePerBuildStage(final int value) {
+    damagePerBuildStage = value;
+    return this;
+  }
+
+  private void setDamagePerBuildStage(final String value) {
+    damagePerBuildStage = getInt(value);
+  }
+
+  public int getDamagePerBuildStage() {
+    return damagePerBuildStage;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setBuildStageAdvance(final String value) throws GameParseException {
+    buildStageAdvance = getUnitTypeOrThrow(value);
+    return this;
+  }
+
+  public @Nullable UnitType getBuildStageAdvance() {
+    return buildStageAdvance;
   }
 
   @VisibleForTesting
@@ -2891,6 +2963,17 @@ public class UnitAttachment extends DefaultAttachment {
 
   @Override
   public void validate(final GameState data) throws GameParseException {
+    if (buildStageAdvance != null
+        && buildStageAdvance.getUnitAttachment().getNextBuildStage() == null) {
+      throw new GameParseException(
+          "buildStageAdvance must name a unit under construction (with nextBuildStage)"
+              + thisErrorMsg());
+    }
+    if ((previousBuildStage != null || damagePerBuildStage > 0) && nextBuildStage == null) {
+      throw new GameParseException(
+          "previousBuildStage and damagePerBuildStage are for units under construction"
+              + thisErrorMsg());
+    }
     if ((upgradesTo == null) != getUpgradesFrom().isEmpty()) {
       throw new GameParseException("upgradesTo and upgradesFrom go together" + thisErrorMsg());
     }
@@ -4009,6 +4092,31 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setMaxPlacedPerTurnNotOriginal,
                   this::getMaxPlacedPerTurnNotOriginal,
                   () -> maxPlacedPerTurnNotOriginal = -1));
+      case "nextBuildStage" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setNextBuildStage,
+                  () -> nextBuildStage == null ? null : nextBuildStage.getName(),
+                  () -> nextBuildStage = null));
+      case "previousBuildStage" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setPreviousBuildStage,
+                  () -> previousBuildStage == null ? null : previousBuildStage.getName(),
+                  () -> previousBuildStage = null));
+      case "damagePerBuildStage" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setDamagePerBuildStage,
+                  this::setDamagePerBuildStage,
+                  this::getDamagePerBuildStage,
+                  () -> damagePerBuildStage = -1));
+      case "buildStageAdvance" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setBuildStageAdvance,
+                  () -> buildStageAdvance == null ? null : buildStageAdvance.getName(),
+                  () -> buildStageAdvance = null));
       case "upgradesTo" ->
           Optional.of(
               MutableProperty.ofString(

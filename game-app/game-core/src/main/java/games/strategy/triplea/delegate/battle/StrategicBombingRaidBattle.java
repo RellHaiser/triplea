@@ -22,6 +22,7 @@ import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TechAbilityAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.Die;
 import games.strategy.triplea.delegate.Die.DieType;
@@ -978,6 +979,8 @@ public class StrategicBombingRaidBattle extends AbstractBattle implements Battle
                       "Bombing raid causes {0} damage to {1}",
                       currentUnitCost, current.getType().getName()));
         }
+        // facilities under construction are pushed back (e.g. Global War 1936 rule 8.3.2)
+        BuildStages.pushBack(bridge, bombingRaidDamage.keySet(), battleSite);
       } else {
         // Record PUs lost
         gameData.getMoveDelegate().pusLost(battleSite, cost);

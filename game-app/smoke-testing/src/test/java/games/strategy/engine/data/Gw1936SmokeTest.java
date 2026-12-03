@@ -29,6 +29,7 @@ import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
 import games.strategy.triplea.delegate.BorderDefenses;
+import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
@@ -143,6 +144,9 @@ class Gw1936SmokeTest {
           game.isGameOver());
       logSummary(game.getData());
       assertThat(game.getData().getSequence().getRound()).isGreaterThan(rounds);
+      assertThat(stagePayments(game.getData()))
+          .as("the AIs pay for their starting build queues")
+          .isPositive();
       checkDeclarations(game.getData());
     } finally {
       // Resets ProAI's static battle calculator so later tests see the right GameData.
@@ -183,6 +187,18 @@ class Gw1936SmokeTest {
       i++;
     }
     return Integer.MAX_VALUE;
+  }
+
+  /** Stage payments made (rule 8.3): the purchase step's "... becomes ..." lines. */
+  private static long stagePayments(final GameData data) {
+    final long paid =
+        Collections.list(
+                ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+            .stream()
+            .filter(n -> n.toString().contains("_queue") && n.toString().contains(" becomes "))
+            .count();
+    log.info("GW1936 summary: {} stage payments", paid);
+    return paid;
   }
 
   /** Logs who is at war with whom, and territories and units per player. */
@@ -1263,6 +1279,116 @@ class Gw1936SmokeTest {
     final List<Unit> british = infantry.create(1, britain);
     assertThat(PlacementLimits.upgradeSources(upgradeMotorized, calcutta, fec, british, true))
         .hasSize(1);
+  }
+
+  /**
+   * Rule 8.3 on the full map: the starting build queues, a battleship paid one stage a turn and
+   * placed once finished, and a Major Factory built on the map, pushed back by bombing.
+   */
+  @Test
+  void buildQueuesFollowTheSetupCharts() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    Assumptions.assumeTrue(
+        germany != null && data.getUnitTypeList().getUnitType("battleship_queue3").isPresent(),
+        "the full map only");
+    final UnitType battleship = data.getUnitTypeList().getUnitTypeOrThrow("battleship");
+    final UnitType battleship3 = data.getUnitTypeList().getUnitTypeOrThrow("battleship_queue3");
+    final UnitType battleship2 = data.getUnitTypeList().getUnitTypeOrThrow("battleship_queue2");
+    final UnitType submarine = data.getUnitTypeList().getUnitTypeOrThrow("submarine");
+    final UnitType factory3 = data.getUnitTypeList().getUnitTypeOrThrow("factory_major_queue3");
+    final UnitType factory2 = data.getUnitTypeList().getUnitTypeOrThrow("factory_major_queue2");
+
+    // Germany's chart: a submarine at #1 (placed this turn) and a battleship at #3
+    assertThat(germany.getUnitCollection().getUnitCount(submarine)).isEqualTo(1);
+    assertThat(germany.getUnitCollection().getUnitCount(battleship3)).isEqualTo(1);
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    assertThat(japan.getUnitCollection().getUnits())
+        .extracting(u -> u.getType().getName())
+        .containsExactlyInAnyOrder("heavy_cruiser_queue2", "fleet_carrier_queue3");
+
+    // a battleship costs 6 a stage: bought at #3, then two payments
+    final Resource pus = data.getResourceList().getResourceOrThrow("PUs");
+    final Map<String, ProductionRule> rules = new HashMap<>();
+    germany
+        .getProductionFrontier()
+        .getRules()
+        .forEach(r -> rules.put(r.getAnyResultKey().getName(), r));
+    assertThat(rules.get("battleship_queue3").getCosts().getInt(pus)).isEqualTo(6);
+    assertThat(rules.get("advance_battleship_queue3").getCosts().getInt(pus)).isEqualTo(6);
+    assertThat(rules).doesNotContainKey("battleship");
+    germany.getResources().addResource(pus, 100);
+
+    final PurchaseDelegate purchase = new PurchaseDelegate();
+    purchase.initialize("purchase", "purchase");
+    purchase.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+    purchase.start();
+    final int before = germany.getResources().getQuantity(pus);
+    assertThat(purchase.purchase(IntegerMap.of(Map.of(rules.get("advance_battleship_queue3"), 1))))
+        .isNull();
+    assertThat(germany.getResources().getQuantity(pus)).isEqualTo(before - 6);
+    assertThat(germany.getUnitCollection().getUnitCount(battleship2)).isEqualTo(1);
+
+    // held at #2 it cannot be placed; the submarine can
+    final PlaceDelegate place = new PlaceDelegate();
+    place.initialize("place", "place");
+    place.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+    place.start();
+    final Territory sea =
+        data.getMap().getTerritories().stream()
+            .filter(
+                t ->
+                    t.isWater()
+                        && !place
+                            .getPlaceableUnits(
+                                germany.getMatches(Matches.unitIsOfType(submarine)), t)
+                            .getUnits()
+                            .isEmpty())
+            .findFirst()
+            .orElseThrow();
+    assertThat(
+            place
+                .getPlaceableUnits(germany.getMatches(Matches.unitIsOfType(battleship2)), sea)
+                .getUnits())
+        .isEmpty();
+    place.end();
+    purchase.end();
+
+    // next turn the last payment finishes it, to be placed
+    purchase.start();
+    assertThat(purchase.purchase(IntegerMap.of(Map.of(rules.get("advance_battleship_queue2"), 1))))
+        .isNull();
+    assertThat(germany.getUnitCollection().getUnitCount(battleship2)).isZero();
+    final List<Unit> finished = germany.getMatches(Matches.unitIsOfType(battleship));
+    assertThat(finished).hasSize(1);
+    place.start();
+    assertThat(place.getPlaceableUnits(finished, sea).getUnits()).hasSize(1);
+    purchase.end();
+
+    // a Major Factory under construction stands on the map (rule 13.2.1: "A zone can contain more
+    // than one factory"), and is paid where it stands
+    final Territory berlin = territory(data, "Berlin");
+    purchase.start();
+    assertThat(purchase.purchase(IntegerMap.of(Map.of(rules.get("factory_major_queue3"), 1))))
+        .isNull();
+    final List<Unit> started = germany.getMatches(Matches.unitIsOfType(factory3));
+    assertThat(place.placeUnits(started, berlin)).isEmpty();
+    assertThat(berlin.getUnitCollection().getUnitCount(factory3)).isEqualTo(1);
+    purchase.end();
+    purchase.start();
+    assertThat(
+            purchase.purchase(IntegerMap.of(Map.of(rules.get("advance_factory_major_queue3"), 1))))
+        .isNull();
+    final Unit building = berlin.getMatches(Matches.unitIsOfType(factory2)).get(0);
+    assertThat(building.getType().getUnitAttachment().getDamagePerBuildStage()).isEqualTo(3);
+    assertThat(building.getType().getUnitAttachment().isAaForBombingThisUnitOnly()).isFalse();
+
+    // rule 8.3.2's example: 5 damage at stage 2 puts it back at stage 3 with 2 damage
+    damage(data, building, berlin, 5);
+    BuildStages.pushBack(bridge(data, germany, 0), List.of(building), berlin);
+    assertThat(berlin.getUnitCollection().getUnitCount(factory2)).isZero();
+    final Unit back = berlin.getMatches(Matches.unitIsOfType(factory3)).get(0);
+    assertThat(back.getUnitDamage()).isEqualTo(2);
   }
 
   /**

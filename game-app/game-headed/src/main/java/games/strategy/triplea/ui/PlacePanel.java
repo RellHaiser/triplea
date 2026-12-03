@@ -14,6 +14,7 @@ import games.strategy.engine.data.properties.GameProperties;
 import games.strategy.engine.player.PlayerBridge;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.PlayerAttachment;
+import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.data.PlaceableUnits;
@@ -307,7 +308,10 @@ class PlacePanel extends AbstractMovePanel implements GameDataChangeListener {
 
   @Override
   protected boolean doneMoveAction() {
-    if (!getCurrentPlayer().getUnitCollection().isEmpty()) {
+    // ships under construction wait in the build queue: they are not left to place
+    if (getCurrentPlayer()
+        .getUnitCollection()
+        .anyMatch(BuildStages.unitWaitsInBuildQueue().negate())) {
       final int option =
           JOptionPane.showConfirmDialog(
               getTopLevelAncestor(),

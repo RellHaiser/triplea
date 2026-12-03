@@ -36,6 +36,10 @@ public class ProPurchaseOptionMap {
   @Getter private final List<ProPurchaseOption> withoutFactoryOptions;
   // upgrades (e.g. Global War 1936 rule 8.4), never placed: kept out of every other list
   @Getter private final List<ProPurchaseOption> upgradeOptions;
+  // units built in stages (e.g. Global War 1936 rule 8.3): purchases of a first stage, and stage
+  // payments (never held), kept out of every other list
+  @Getter private final List<ProPurchaseOption> buildStageStartOptions;
+  @Getter private final List<ProPurchaseOption> stagePaymentOptions;
 
   public ProPurchaseOptionMap(final GamePlayer player, final GameData data) {
     this(player, data, false);
@@ -65,6 +69,8 @@ public class ProPurchaseOptionMap {
     specialOptions = new ArrayList<>();
     withoutFactoryOptions = new ArrayList<>();
     upgradeOptions = new ArrayList<>();
+    buildStageStartOptions = new ArrayList<>();
+    stagePaymentOptions = new ArrayList<>();
 
     // Add each production rule to appropriate list(s)
     final ProductionFrontier productionFrontier = player.getProductionFrontier();
@@ -80,7 +86,15 @@ public class ProPurchaseOptionMap {
       }
 
       // Add rule to appropriate purchase option list
-      if (unitType.getUnitAttachment().getUpgradesTo() != null) {
+      if (unitType.getUnitAttachment().getBuildStageAdvance() != null) {
+        final ProPurchaseOption ppo = new ProPurchaseOption(rule, unitType, player, data, beta);
+        stagePaymentOptions.add(ppo);
+        ProLogger.debug("Stage payment: " + ppo);
+      } else if (unitType.getUnitAttachment().getNextBuildStage() != null) {
+        final ProPurchaseOption ppo = new ProPurchaseOption(rule, unitType, player, data, beta);
+        buildStageStartOptions.add(ppo);
+        ProLogger.debug("Build stage start: " + ppo);
+      } else if (unitType.getUnitAttachment().getUpgradesTo() != null) {
         final ProPurchaseOption ppo = new ProPurchaseOption(rule, unitType, player, data, beta);
         upgradeOptions.add(ppo);
         ProLogger.debug("Upgrade: " + ppo);
@@ -167,6 +181,8 @@ public class ProPurchaseOptionMap {
     logOptions(specialOptions, "Special Options: ");
     logOptions(withoutFactoryOptions, "Without Factory Options: ");
     logOptions(upgradeOptions, "Upgrade Options: ");
+    logOptions(buildStageStartOptions, "Build Stage Start Options: ");
+    logOptions(stagePaymentOptions, "Stage Payment Options: ");
   }
 
   private boolean canUnitTypeSuicide(final UnitType unitType, final GamePlayer player) {

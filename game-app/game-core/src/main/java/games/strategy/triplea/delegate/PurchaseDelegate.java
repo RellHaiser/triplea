@@ -31,6 +31,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
@@ -57,6 +58,8 @@ public class PurchaseDelegate extends BaseTripleADelegate
   @Getter private @Nullable IntegerMap<ProductionRule> pendingProductionRules;
   // units bought this turn, by unit type name (UnitAttachment maxBuiltPerTurn)
   private IntegerMap<String> boughtThisTurn = new IntegerMap<>();
+  // units under construction paid for or started this turn: one payment a turn each
+  private Set<Unit> stagePaidThisTurn = new HashSet<>();
 
   @Override
   public void start() {
@@ -126,6 +129,7 @@ public class PurchaseDelegate extends BaseTripleADelegate
     pendingProductionRules = null;
     needToInitialize = true;
     boughtThisTurn = new IntegerMap<>();
+    stagePaidThisTurn = new HashSet<>();
   }
 
   /** How many units of each type (by name) the player has bought this turn. */
@@ -140,6 +144,7 @@ public class PurchaseDelegate extends BaseTripleADelegate
     state.needToInitialize = needToInitialize;
     state.pendingProductionRules = pendingProductionRules;
     state.boughtThisTurn = boughtThisTurn;
+    state.stagePaidThisTurn = stagePaidThisTurn;
     return state;
   }
 
@@ -150,6 +155,7 @@ public class PurchaseDelegate extends BaseTripleADelegate
     needToInitialize = s.needToInitialize;
     pendingProductionRules = s.pendingProductionRules;
     boughtThisTurn = s.boughtThisTurn == null ? new IntegerMap<>() : s.boughtThisTurn;
+    stagePaidThisTurn = s.stagePaidThisTurn == null ? new HashSet<>() : s.stagePaidThisTurn;
   }
 
   @Override
@@ -194,6 +200,22 @@ public class PurchaseDelegate extends BaseTripleADelegate
     final IntegerMap<NamedAttachable> results = getResults(productionRules);
     if (!canAfford(costs, player)) {
       return NOT_ENOUGH_RESOURCES;
+    }
+    // payments for units under construction: no more than there are units to pay for
+    final IntegerMap<UnitType> stagePayments = new IntegerMap<>();
+    for (final NamedAttachable next : results.keySet()) {
+      if (next instanceof UnitType type
+          && type.getUnitAttachment().getBuildStageAdvance() != null) {
+        stagePayments.add(type.getUnitAttachment().getBuildStageAdvance(), results.getInt(type));
+      }
+    }
+    for (final UnitType stage : stagePayments.keySet()) {
+      final int payable = BuildStages.payable(getData(), player, stage, stagePaidThisTurn).size();
+      if (stagePayments.getInt(stage) > payable) {
+        return String.format(
+            "May only pay a stage for %d of %s (undamaged, not paid for this turn)",
+            payable, stage.getName());
+      }
     }
     // check to see if player has too many of any building with a building limit
     for (final NamedAttachable next : results.keySet()) {
@@ -248,6 +270,14 @@ public class PurchaseDelegate extends BaseTripleADelegate
       } else {
         final UnitType type = (UnitType) next;
         final int quantity = results.getInt(type);
+        if (type.getUnitAttachment().getBuildStageAdvance() != null) {
+          // a payment for a unit under construction, applied below: nothing to place
+          boughtThisTurn.add(type.getName(), quantity);
+          for (int i = 0; i < quantity; i++) {
+            totalUnitTypes.add(type);
+          }
+          continue;
+        }
         final Collection<Unit> units = type.create(quantity, player);
         totalUnits.addAll(units);
         boughtThisTurn.add(type.getName(), quantity);
@@ -264,11 +294,32 @@ public class PurchaseDelegate extends BaseTripleADelegate
       final Change change = ChangeFactory.addUnits(player, totalUnits);
       changes.add(change);
     }
+    // pay the stages, those nearest completion first, so that each unit moves one stage
+    final List<String> stageLines = new ArrayList<>();
+    final List<UnitType> stages = new ArrayList<>(stagePayments.keySet());
+    stages.sort(
+        Comparator.comparingInt(BuildStages::paymentsLeft).thenComparing(UnitType::getName));
+    for (final UnitType stage : stages) {
+      final List<BuildStages.Queued> queued =
+          BuildStages.payable(getData(), player, stage, stagePaidThisTurn);
+      for (final BuildStages.Queued q : queued.subList(0, stagePayments.getInt(stage))) {
+        final UnitType next = stage.getUnitAttachment().getNextBuildStage();
+        stagePaidThisTurn.add(BuildStages.replace(changes, q, next, 0));
+        stageLines.add(
+            stage.getName()
+                + (q.where() == null ? "" : " in " + q.where().getName())
+                + " becomes "
+                + next.getName());
+      }
+    }
+    totalUnits.stream()
+        .filter(BuildStages.unitIsUnderConstruction())
+        .forEach(stagePaidThisTurn::add);
     // add changes for spent resources
     final String remaining = removeFromPlayer(costs, changes);
     // add history event
     final String transcriptText;
-    if (!totalUnits.isEmpty()) {
+    if (!totalAll.isEmpty()) {
       transcriptText =
           player.getName()
               + " buy "
@@ -279,6 +330,7 @@ public class PurchaseDelegate extends BaseTripleADelegate
       transcriptText = player.getName() + " buy nothing; " + remaining;
     }
     bridge.getHistoryWriter().startEvent(transcriptText, totalUnits);
+    stageLines.forEach(line -> bridge.getHistoryWriter().addChildToEvent(line));
     // commit changes
     bridge.addChange(changes);
     return null;

@@ -1,7 +1,9 @@
 package games.strategy.triplea.delegate;
 
 import games.strategy.engine.data.ProductionRule;
+import games.strategy.engine.data.Unit;
 import java.io.Serializable;
+import java.util.Set;
 import org.triplea.java.collections.IntegerMap;
 
 class PurchaseExtendedDelegateState implements Serializable {
@@ -13,4 +15,6 @@ class PurchaseExtendedDelegateState implements Serializable {
   IntegerMap<ProductionRule> pendingProductionRules;
   // units bought this turn by unit type name (null in older saves)
   IntegerMap<String> boughtThisTurn;
+  // units under construction paid for or started this turn (null in older saves)
+  Set<Unit> stagePaidThisTurn;
 }

@@ -28,6 +28,7 @@ import games.strategy.triplea.ai.pro.data.ProTerritory;
 import games.strategy.triplea.ai.pro.data.ProTerritoryManager;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.ai.pro.util.ProBattleUtils;
+import games.strategy.triplea.ai.pro.util.ProBuildStageUtils;
 import games.strategy.triplea.ai.pro.util.ProCaptureChainUtils;
 import games.strategy.triplea.ai.pro.util.ProClockUtils;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
@@ -40,6 +41,7 @@ import games.strategy.triplea.ai.pro.util.ProTransportUtils;
 import games.strategy.triplea.ai.pro.util.ProUpgradeUtils;
 import games.strategy.triplea.ai.pro.util.ProUtils;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PlacementLimits;
 import games.strategy.triplea.delegate.data.PlaceableUnits;
@@ -318,14 +320,17 @@ class ProPurchaseAi {
    * overflow stays held turn after turn.
    */
   private void reserveProductionForHeldUnits(
-      final Map<Territory, ProPurchaseTerritory> purchaseTerritories) {
+      final Map<Territory, ProPurchaseTerritory> purchaseTerritories, final int shipsFinished) {
+    // ships under construction wait in the build queue; those finished this turn are placed
     final List<Unit> held =
         player.getMatches(
-            Matches.unitIsNotConstruction().and(PlacementLimits.unitIsUpgrade().negate()));
-    if (held.isEmpty()) {
+            Matches.unitIsNotConstruction()
+                .and(PlacementLimits.unitIsUpgrade().negate())
+                .and(BuildStages.unitWaitsInBuildQueue().negate()));
+    if (held.isEmpty() && shipsFinished == 0) {
       return;
     }
-    final int sea = CollectionUtils.countMatches(held, Matches.unitIsSea());
+    final int sea = CollectionUtils.countMatches(held, Matches.unitIsSea()) + shipsFinished;
     final List<ProPurchaseTerritory> byProduction = new ArrayList<>(purchaseTerritories.values());
     byProduction.sort(Comparator.comparingInt(ProPurchaseTerritory::getUnitProduction).reversed());
     final List<ProPurchaseTerritory> seaFactories =
@@ -334,7 +339,7 @@ class ProPurchaseAi {
             ppt -> ppt.getCanPlaceTerritories().stream().anyMatch(p -> p.getTerritory().isWater()));
     final Map<ProPurchaseTerritory, Integer> reserve = new HashMap<>();
     reserveSlots(seaFactories, sea, reserve);
-    reserveSlots(byProduction, held.size() - sea, reserve);
+    reserveSlots(byProduction, held.size() + shipsFinished - sea, reserve);
     if (reserve.isEmpty()) {
       return;
     }
@@ -562,11 +567,15 @@ class ProPurchaseAi {
       ProLogger.info("Starting purchase phase with unplaced units=" + player.getUnits());
     }
 
+    // Units under construction are paid before anything else is bought
+    final IntegerMap<ProductionRule> stagePayments =
+        payBuildStages(purchaseOptions.getStagePaymentOptions());
+
     // Find all purchase/place territories
     final Map<Territory, ProPurchaseTerritory> purchaseTerritories =
         ProPurchaseUtils.findPurchaseTerritories(proData, player);
     if (proData.isBeta()) {
-      reserveProductionForHeldUnits(purchaseTerritories);
+      reserveProductionForHeldUnits(purchaseTerritories, shipsFinished(stagePayments));
     }
     final Set<Territory> placeTerritories =
         new HashSet<>(
@@ -685,6 +694,9 @@ class ProPurchaseAi {
     // then on upgrades of units and factories already on the map
     final IntegerMap<ProductionRule> upgrades =
         purchaseUpgradesWithRemainingPUs(purchaseOptions.getUpgradeOptions());
+    // and on starting a capital ship
+    final IntegerMap<ProductionRule> started =
+        startCapitalShipWithRemainingPUs(purchaseOptions, purchaseTerritories);
 
     // Add factory purchase territory to list
     purchaseTerritories.putAll(factoryPurchaseTerritories);
@@ -694,6 +706,8 @@ class ProPurchaseAi {
     final IntegerMap<ProductionRule> purchaseMap =
         populateProductionRuleMap(purchaseTerritories, purchaseOptions);
     purchaseMap.add(upgrades);
+    purchaseMap.add(stagePayments);
+    purchaseMap.add(started);
 
     // Purchase units
     final String error = purchaseDelegate.purchase(purchaseMap);
@@ -737,6 +751,62 @@ class ProPurchaseAi {
     }
     bought.keySet().forEach(r -> ProLogger.info("Upgrade: " + bought.getInt(r) + " " + r));
     return bought;
+  }
+
+  /**
+   * Pays a stage of every unit under construction it can (e.g. Global War 1936 rule 8.3), those
+   * nearest completion first.
+   */
+  private IntegerMap<ProductionRule> payBuildStages(final List<ProPurchaseOption> options) {
+    final IntegerMap<ProductionRule> paid = new IntegerMap<>();
+    for (final ProBuildStageUtils.Payment p : ProBuildStageUtils.payments(data, player, options)) {
+      for (int i = 0; i < p.count() && resourceTracker.hasEnough(p.option()); i++) {
+        resourceTracker.purchase(p.option());
+        paid.add(p.option().getProductionRule(), 1);
+      }
+    }
+    paid.keySet().forEach(r -> ProLogger.info("Stage payment: " + paid.getInt(r) + " " + r));
+    return paid;
+  }
+
+  /** How many ships {@code stagePayments} finish, to be placed this turn. */
+  private static int shipsFinished(final IntegerMap<ProductionRule> stagePayments) {
+    int finished = 0;
+    for (final ProductionRule rule : stagePayments.keySet()) {
+      final UnitType token = (UnitType) rule.getAnyResultKey();
+      final UnitType stage = token.getUnitAttachment().getBuildStageAdvance();
+      if (BuildStages.paymentsLeft(stage) == 1 && !stage.getUnitAttachment().isInfrastructure()) {
+        finished += stagePayments.getInt(rule);
+      }
+    }
+    return finished;
+  }
+
+  /**
+   * Starts at most one capital ship (a ship built in stages, e.g. Global War 1936 rule 8.3) with
+   * what is left, if there is somewhere to place ships.
+   */
+  private IntegerMap<ProductionRule> startCapitalShipWithRemainingPUs(
+      final ProPurchaseOptionMap options,
+      final Map<Territory, ProPurchaseTerritory> purchaseTerritories) {
+    final IntegerMap<ProductionRule> started = new IntegerMap<>();
+    final boolean canPlaceShips =
+        purchaseTerritories.values().stream()
+            .flatMap(ppt -> ppt.getCanPlaceTerritories().stream())
+            .anyMatch(ppt -> ppt.getTerritory().isWater());
+    if (!canPlaceShips || resourceTracker.isEmpty()) {
+      return started;
+    }
+    ProBuildStageUtils.capitalShipToStart(
+            options.getBuildStageStartOptions(), options.getStagePaymentOptions(), player)
+        .filter(resourceTracker::hasEnough)
+        .ifPresent(
+            o -> {
+              resourceTracker.purchase(o);
+              started.add(o.getProductionRule(), 1);
+              ProLogger.info("Start capital ship: " + o.getUnitType().getName());
+            });
+    return started;
   }
 
   /** Air options that defend at least as well as they attack (fighters), dropping bombers. */
@@ -823,7 +893,7 @@ class ProPurchaseAi {
       placePurchasedUnits(placeDelegate, purchaseTerritories, Matches.territoryIsWater());
     }
 
-    if (!player.getUnits().isEmpty()) {
+    if (player.getUnitCollection().anyMatch(BuildStages.unitWaitsInBuildQueue().negate())) {
       placeRemainingUnits(placeDelegate);
     }
 

@@ -129,7 +129,7 @@ public final class BorderDefenses {
     if (isWholeZone(zone)) {
       return List.of();
     }
-    final int max = type.getUnitAttachment().getMaxPerBorder();
+    final int max = finished(type).getUnitAttachment().getMaxPerBorder();
     return facingCandidates(type, zone).stream()
         .filter(border -> max < 0 || guarding(type, zone, border, present, chosen) < max)
         .toList();
@@ -149,12 +149,13 @@ public final class BorderDefenses {
     if (candidates.isEmpty()) {
       return 0;
     }
-    final int max = ua.getMaxPerBorder();
+    final int max = finished(type).getUnitAttachment().getMaxPerBorder();
     if (max < 0) {
       return -1;
     }
     if (isWholeZone(zone)) {
-      final long here = present.stream().filter(u -> u.getType().equals(type)).count();
+      final long here =
+          present.stream().filter(u -> finished(u.getType()).equals(finished(type))).count();
       return Math.max(0, max - (int) here);
     }
     return candidates.stream()
@@ -170,10 +171,15 @@ public final class BorderDefenses {
       final Map<Territory, Integer> chosen) {
     final long here =
         present.stream()
-            .filter(u -> u.getType().equals(type))
+            .filter(u -> finished(u.getType()).equals(finished(type)))
             .filter(u -> guards(u, zone, border))
             .count();
     return (int) here + chosen.getOrDefault(border, 0);
+  }
+
+  /** A border defense under construction counts as the one it will be. */
+  private static UnitType finished(final UnitType type) {
+    return type.getUnitAttachment().getFinishedType(type);
   }
 
   /**
