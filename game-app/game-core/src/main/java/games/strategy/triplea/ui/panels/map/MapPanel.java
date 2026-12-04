@@ -795,8 +795,10 @@ public class MapPanel extends ImageScrollerLargeView {
   }
 
   /**
-   * Lights up the borders that the units under the mouse sit on (fortifications, coastal artillery,
-   * naval facilities: see {@link BorderDefenses#facing}), from the map's border_lines.txt.
+   * Lights up the borders that the units under the mouse guard or sit on (fortifications, coastal
+   * artillery, naval facilities: see {@link BorderDefenses#shownBorders}), from the map's
+   * border_lines.txt; for one guarding every border (in a city or Special Fortification Area), the
+   * zone's whole outline.
    */
   private void drawHoveredBorders(
       final Graphics2D g2d, final GameData gameData, final MapData mapData) {
@@ -806,14 +808,18 @@ public class MapPanel extends ImageScrollerLargeView {
     }
     final Territory territory = hovered.getFirst();
     final Set<Territory> borders = new LinkedHashSet<>();
+    boolean everyBorder = false;
     try (GameData.Unlocker ignored = gameData.acquireReadLock()) {
       for (final Unit unit : hovered.getSecond()) {
-        borders.addAll(BorderDefenses.facing(unit, territory));
+        everyBorder |= BorderDefenses.guardsEveryBorder(unit, territory);
+        borders.addAll(BorderDefenses.shownBorders(unit, territory));
       }
     }
+    // a unit guarding every border: the zone's whole outline, drawn closed
+    final List<Polygon> outlines = everyBorder ? mapData.getPolygons(territory) : List.of();
     final List<Polygon> lines =
         borders.stream().flatMap(b -> mapData.getBorderLines(territory, b).stream()).toList();
-    if (lines.isEmpty()) {
+    if (lines.isEmpty() && outlines.isEmpty()) {
       return;
     }
     final Stroke oldStroke = g2d.getStroke();
@@ -823,19 +829,31 @@ public class MapPanel extends ImageScrollerLargeView {
           new BasicStroke(outline ? 9f : 5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
       g2d.setColor(outline ? new Color(0, 0, 0, 160) : new Color(255, 214, 0));
       for (final Polygon line : lines) {
-        if (line.npoints < 2) {
-          continue;
-        }
-        final AffineTransform saved = g2d.getTransform();
-        g2d.translate(
-            normalizeX(line.xpoints[0] - (double) getXOffset()) - line.xpoints[0],
-            normalizeY(line.ypoints[0] - (double) getYOffset()) - line.ypoints[0]);
-        g2d.drawPolyline(line.xpoints, line.ypoints, line.npoints);
-        g2d.setTransform(saved);
+        drawAtMapPosition(g2d, line, false);
+      }
+      for (final Polygon zoneOutline : outlines) {
+        drawAtMapPosition(g2d, zoneOutline, true);
       }
     }
     g2d.setStroke(oldStroke);
     g2d.setColor(oldColor);
+  }
+
+  /** Draws a line along map points (closed if {@code closed}) where the map shows them. */
+  private void drawAtMapPosition(final Graphics2D g2d, final Polygon line, final boolean closed) {
+    if (line.npoints < 2) {
+      return;
+    }
+    final AffineTransform saved = g2d.getTransform();
+    g2d.translate(
+        normalizeX(line.xpoints[0] - (double) getXOffset()) - line.xpoints[0],
+        normalizeY(line.ypoints[0] - (double) getYOffset()) - line.ypoints[0]);
+    if (closed) {
+      g2d.drawPolygon(line);
+    } else {
+      g2d.drawPolyline(line.xpoints, line.ypoints, line.npoints);
+    }
+    g2d.setTransform(saved);
   }
 
   @Override

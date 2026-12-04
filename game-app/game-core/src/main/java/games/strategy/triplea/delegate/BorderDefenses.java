@@ -206,6 +206,42 @@ public final class BorderDefenses {
   }
 
   /**
+   * Whether {@code unit} is a border defense guarding every border of {@code zone}: in a zone
+   * defended as a whole (a city, a Special Fortification Area), or facing no border it was given or
+   * its zone lists for it.
+   */
+  public static boolean guardsEveryBorder(final Unit unit, final Territory zone) {
+    if (!unit.getSeaFacing().isEmpty() || !unit.getUnitAttachment().isBorderDefense()) {
+      return false;
+    }
+    return isWholeZone(zone)
+        || (unit.getBorderFacing() == null
+            && TerritoryAttachment.get(zone)
+                .flatMap(ta -> ta.getGuardedBorders(unit.getType()))
+                .isEmpty());
+  }
+
+  /**
+   * The borders of {@code zone} that {@code unit} guards or sits on, for showing them: as {@link
+   * #facing}, plus every border its zone lists for a border defense listed on several. Empty for a
+   * unit on no border and for one guarding every border ({@link #guardsEveryBorder}).
+   */
+  public static List<Territory> shownBorders(final Unit unit, final Territory zone) {
+    final List<Territory> facing = facing(unit, zone);
+    if (!facing.isEmpty()
+        || !unit.getUnitAttachment().isBorderDefense()
+        || unit.getBorderFacing() != null
+        || guardsEveryBorder(unit, zone)) {
+      return facing;
+    }
+    return TerritoryAttachment.get(zone)
+        .flatMap(ta -> ta.getGuardedBorders(unit.getType()))
+        .<List<Territory>>map(
+            borders -> borders.stream().sorted(Comparator.comparing(Territory::getName)).toList())
+        .orElse(List.of());
+  }
+
+  /**
    * A short description of what {@code unit}, standing in {@code zone}, guards (e.g. "facing
    * Leningrad", or "on sea zone A4" for a naval facility); empty for a unit that is neither.
    */

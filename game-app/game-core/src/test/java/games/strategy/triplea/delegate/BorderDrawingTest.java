@@ -8,12 +8,14 @@ import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
 import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.triplea.ResourceLoader;
+import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.ui.mapdata.MapData;
 import java.awt.Point;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -52,6 +54,47 @@ class BorderDrawingTest extends AbstractDelegateTestCase {
         ChangeFactory.unitPropertyChange(yard, List.of(northSea), Unit.PropertyName.SEA_FACING));
     assertThat(BorderDefenses.facing(yard, uk)).containsExactly(northSea);
     assertThat(BorderDefenses.facing(unit(battleship, northSea), northSea)).isEmpty();
+  }
+
+  @Test
+  void whichBordersLightUpForAUnit() throws Exception {
+    final UnitType fort = GameDataTestUtil.infantry(gameData);
+    fort.getUnitAttachment().setBorderDefenseEffect(new TerritoryEffect("fortified", gameData));
+    final Territory zone = westCanada;
+    final TerritoryAttachment ta = TerritoryAttachment.get(zone).orElseThrow();
+    final List<Territory> neighbours =
+        gameData.getMap().getNeighbors(zone).stream()
+            .sorted(Comparator.comparing(Territory::getName))
+            .toList();
+    final Unit fortification = unit(fort, zone);
+    assertThat(BorderDefenses.guardsEveryBorder(fortification, zone))
+        .as("facing no border it was given")
+        .isTrue();
+    assertThat(BorderDefenses.shownBorders(fortification, zone)).isEmpty();
+
+    ta.getPropertyOrThrow("borderDefense")
+        .setValue("infantry:" + neighbours.get(0).getName() + ":" + neighbours.get(1).getName());
+    assertThat(BorderDefenses.guardsEveryBorder(fortification, zone)).isFalse();
+    assertThat(BorderDefenses.shownBorders(fortification, zone))
+        .as("listed on two borders: both light up")
+        .containsExactly(neighbours.get(0), neighbours.get(1));
+    assertThat(BorderDefenses.facing(fortification, zone)).as("drawn in the stack").isEmpty();
+
+    final Unit faced = unit(fort, zone);
+    gameData.performChange(
+        ChangeFactory.unitPropertyChange(
+            faced, neighbours.get(2), Unit.PropertyName.BORDER_FACING));
+    assertThat(BorderDefenses.shownBorders(faced, zone)).containsExactly(neighbours.get(2));
+
+    ta.setWholeZoneBorderDefenseForTesting(true);
+    assertThat(BorderDefenses.guardsEveryBorder(fortification, zone))
+        .as("in a city or Special Fortification Area")
+        .isTrue();
+    assertThat(BorderDefenses.guardsEveryBorder(faced, zone)).isTrue();
+    assertThat(BorderDefenses.shownBorders(faced, zone)).isEmpty();
+    assertThat(BorderDefenses.guardsEveryBorder(unit(battleship, zone), zone))
+        .as("not a border defense")
+        .isFalse();
   }
 
   @Test
