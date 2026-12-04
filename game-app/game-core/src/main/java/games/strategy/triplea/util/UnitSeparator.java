@@ -62,6 +62,19 @@ public class UnitSeparator {
   }
 
   /**
+   * Finds unit categories from <code>units</code>, some of the units of the <code>Territory</code>,
+   * removes not displayed ones according to <code>MapData</code> and then sorts them as the
+   * territory's units are sorted
+   */
+  public static List<UnitCategory> getSortedUnitCategories(
+      @Nonnull final Territory territory, final Collection<Unit> units, final MapData mapData) {
+    final List<UnitCategory> categories = new ArrayList<>(UnitSeparator.categorize(units));
+    categories.removeIf(uc -> !mapData.shouldDrawUnit(uc.getType().getName()));
+    categories.sort(getComparatorUnitCategories(territory));
+    return categories;
+  }
+
+  /**
    * Finds unit categories from <code>units</code> of the <code>Territory</code>, removes not
    * displayed ones according to <code>MapData</code> and then sorts them using also the <code>
    * GamePlayer</code>

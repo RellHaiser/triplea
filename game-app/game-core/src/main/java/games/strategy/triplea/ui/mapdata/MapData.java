@@ -3,7 +3,9 @@ package games.strategy.triplea.ui.mapdata;
 import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.Territory;
+import games.strategy.engine.data.Unit;
 import games.strategy.triplea.ResourceLoader;
+import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.image.UnitImageFactory;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -17,12 +19,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
@@ -117,6 +121,10 @@ public class MapData {
 
   @NonNls private static final String CENTERS_FILE = "centers.txt";
   @NonNls private static final String PLACEMENT_FILE = "place.txt";
+  // where units on a border are drawn: "Zone|Neighbour (x,y)", "Zone|Sea1|Sea2 (x,y)"
+  @NonNls private static final String BORDER_PLACE_FILE = "border_place.txt";
+  // the borders themselves, lit up when the mouse is over a unit on them: "Zone|Neighbour < >"
+  @NonNls private static final String BORDER_LINES_FILE = "border_lines.txt";
   @NonNls private static final String TERRITORY_EFFECT_FILE = "territory_effects.txt";
   @NonNls private static final String MAP_PROPERTIES = "map.properties";
   @NonNls private static final String CAPITAL_MARKERS = "capitols.txt";
@@ -141,6 +149,8 @@ public class MapData {
   private final Map<String, Point> puPlace = new HashMap<>();
   private final Map<String, Point> namePlace = new HashMap<>();
   private final Map<String, Point> kamikazePlace = new HashMap<>();
+  private final Map<String, Point> borderPlace = new HashMap<>();
+  private final Map<String, List<Polygon>> borderLines = new HashMap<>();
   private final Map<String, Point> capitolPlace = new HashMap<>();
   private final Map<String, Set<String>> contains = new HashMap<>();
   private final Properties mapProperties = new Properties();
@@ -176,6 +186,9 @@ public class MapData {
       puPlace.putAll(readOptionalPointsOneToOne(PU_PLACE_FILE));
       namePlace.putAll(readOptionalPointsOneToOne(TERRITORY_NAME_PLACE_FILE));
       kamikazePlace.putAll(readOptionalPointsOneToOne(KAMIKAZE_FILE));
+      borderPlace.putAll(readOptionalPointsOneToOne(BORDER_PLACE_FILE));
+      borderLines.putAll(
+          readOptionalMap(BORDER_LINES_FILE, PointFileReaderWriter::readOneToManyPolygons));
       decorations.putAll(loadDecorations());
       territoryNameImages.putAll(territoryNameImages());
 
@@ -554,6 +567,50 @@ public class MapData {
     if (errors.length() > 0) {
       throw new IllegalStateException(errors.toString());
     }
+  }
+
+  /**
+   * Where units on the borders {@code facing} of {@code territory} are drawn: the middle of their
+   * counters, from border_place.txt. Units on two sea zones without a spot of their own are drawn
+   * at the first one's. Empty when the map does not say.
+   */
+  public Optional<Point> getBorderPlacePoint(
+      final Territory territory, final List<Territory> facing) {
+    if (facing.isEmpty()) {
+      return Optional.empty();
+    }
+    final String key =
+        territory.getName()
+            + "|"
+            + facing.stream().map(Territory::getName).sorted().collect(Collectors.joining("|"));
+    return Optional.ofNullable(borderPlace.get(key))
+        .or(
+            () ->
+                facing.stream()
+                    .map(f -> borderPlace.get(territory.getName() + "|" + f.getName()))
+                    .filter(Objects::nonNull)
+                    .findFirst())
+        .map(Point::new);
+  }
+
+  /**
+   * The borders of {@code territory} where {@code unit} is drawn, sorted by name: those it sits on
+   * (see {@link BorderDefenses#facing}) when the map has a spot for them, otherwise none (it is
+   * drawn with the territory's other units).
+   */
+  public List<Territory> getDrawnBorders(final Unit unit, final Territory territory) {
+    final List<Territory> facing = BorderDefenses.facing(unit, territory);
+    if (getBorderPlacePoint(territory, facing).isEmpty()) {
+      return List.of();
+    }
+    return facing.stream().sorted(Comparator.comparing(Territory::getName)).toList();
+  }
+
+  /**
+   * The border between {@code territory} and {@code neighbour}, as lines, from border_lines.txt.
+   */
+  public List<Polygon> getBorderLines(final Territory territory, final Territory neighbour) {
+    return borderLines.getOrDefault(territory.getName() + "|" + neighbour.getName(), List.of());
   }
 
   public List<Point> getPlacementPoints(final Territory terr) {

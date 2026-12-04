@@ -45,6 +45,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -333,11 +334,23 @@ public class TileManager {
     if (!placementPoints.hasNext()) {
       throw new IllegalStateException("No where to place units: " + territory.getName());
     }
+    // units on a border (fortifications, naval facilities) are drawn there, if the map says where
+    final List<Unit> middle = new ArrayList<>();
+    final Map<List<Territory>, List<Unit>> onBorders = new LinkedHashMap<>();
+    for (final Unit unit : territory.getUnits()) {
+      final List<Territory> borders = mapData.getDrawnBorders(unit, territory);
+      if (borders.isEmpty()) {
+        middle.add(unit);
+      } else {
+        onBorders.computeIfAbsent(borders, b -> new ArrayList<>()).add(unit);
+      }
+    }
 
     final var unitImageFactory = uiContext.getUnitImageFactory();
     Point lastPlace = null;
     UnitCategory previousCategory = null;
-    for (final UnitCategory category : UnitSeparator.getSortedUnitCategories(territory, mapData)) {
+    for (final UnitCategory category :
+        UnitSeparator.getSortedUnitCategories(territory, middle, mapData)) {
       final boolean overflow;
       if (placementPoints.hasNext()) {
         lastPlace = new Point(placementPoints.next());
@@ -352,15 +365,41 @@ public class TileManager {
           lastPlace.x += unitImageFactory.getImage(ImageKey.of(previousCategory)).getWidth(null);
         }
       }
-      final UnitsDrawer drawable =
-          new UnitsDrawer(category, territory, lastPlace, overflow, uiContext);
-      drawing.add(drawable);
-      allUnitDrawables.add(drawable);
-      for (final Tile tile : getTiles(drawable.getPlacementRectangle())) {
-        tile.addDrawable(drawable);
-        drawnOn.add(tile);
-      }
+      addUnitsDrawer(
+          new UnitsDrawer(category, territory, lastPlace, overflow, uiContext, List.of()),
+          drawnOn,
+          drawing);
       previousCategory = category;
+    }
+
+    // side by side, centred on the border's spot
+    final int width = unitImageFactory.getUnitImageWidth();
+    final int height = unitImageFactory.getUnitImageHeight();
+    for (final Map.Entry<List<Territory>, List<Unit>> entry : onBorders.entrySet()) {
+      final Point spot = mapData.getBorderPlacePoint(territory, entry.getKey()).orElseThrow();
+      final List<UnitCategory> categories =
+          UnitSeparator.getSortedUnitCategories(territory, entry.getValue(), mapData);
+      for (int i = 0; i < categories.size(); i++) {
+        final Point place =
+            new Point(
+                (int)
+                    Math.round(spot.x - width / 2.0 + (i - (categories.size() - 1) / 2.0) * width),
+                spot.y - height / 2);
+        addUnitsDrawer(
+            new UnitsDrawer(categories.get(i), territory, place, false, uiContext, entry.getKey()),
+            drawnOn,
+            drawing);
+      }
+    }
+  }
+
+  private void addUnitsDrawer(
+      final UnitsDrawer drawable, final Set<Tile> drawnOn, final Set<IDrawable> drawing) {
+    drawing.add(drawable);
+    allUnitDrawables.add(drawable);
+    for (final Tile tile : getTiles(drawable.getPlacementRectangle())) {
+      tile.addDrawable(drawable);
+      drawnOn.add(tile);
     }
   }
 

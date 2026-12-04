@@ -183,6 +183,29 @@ public final class BorderDefenses {
   }
 
   /**
+   * The borders of {@code zone} that {@code unit} sits on, where the map draws it: a naval
+   * facility's sea zones ({@link Unit#getSeaFacing()}), or the one border a border defense guards.
+   * Empty for a unit drawn in the middle of its zone: any other unit, and a border defense guarding
+   * the whole zone or more than one border.
+   */
+  public static List<Territory> facing(final Unit unit, final Territory zone) {
+    if (!unit.getSeaFacing().isEmpty()) {
+      return unit.getSeaFacing();
+    }
+    if (!unit.getUnitAttachment().isBorderDefense() || isWholeZone(zone)) {
+      return List.of();
+    }
+    if (unit.getBorderFacing() != null) {
+      return List.of(unit.getBorderFacing());
+    }
+    return TerritoryAttachment.get(zone)
+        .flatMap(ta -> ta.getGuardedBorders(unit.getType()))
+        .filter(borders -> borders.size() == 1)
+        .<List<Territory>>map(List::copyOf)
+        .orElse(List.of());
+  }
+
+  /**
    * A short description of what {@code unit}, standing in {@code zone}, guards (e.g. "facing
    * Leningrad", or "on sea zone A4" for a naval facility); empty for a unit that is neither.
    */

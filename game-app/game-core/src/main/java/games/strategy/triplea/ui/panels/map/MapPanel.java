@@ -16,6 +16,7 @@ import games.strategy.engine.data.events.TerritoryListener;
 import games.strategy.engine.data.events.ZoomMapListener;
 import games.strategy.engine.framework.GameDataUtils;
 import games.strategy.triplea.Constants;
+import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.EditDelegate;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.image.UnitImageFactory;
@@ -34,6 +35,7 @@ import games.strategy.ui.ImageScrollerLargeView;
 import games.strategy.ui.ImageScrollerSmallView;
 import games.strategy.ui.Util;
 import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
@@ -44,8 +46,10 @@ import java.awt.KeyboardFocusManager;
 import java.awt.MouseInfo;
 import java.awt.Point;
 import java.awt.PointerInfo;
+import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.Stroke;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
@@ -58,6 +62,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -332,6 +337,7 @@ public class MapPanel extends ImageScrollerLargeView {
     final Tuple<Territory, List<Unit>> tuple = tileManager.getUnitsAtPoint(x, y, gameData);
     if (unitsChanged(tuple)) {
       currentUnits = tuple;
+      repaint(); // to light up or put out the border a unit under the mouse sits on
       if (tuple == null) {
         notifyMouseEnterUnit(List.of(), getTerritory(x, y));
       } else {
@@ -769,6 +775,7 @@ public class MapPanel extends ImageScrollerLargeView {
         g2d.drawImage(image, transform, this);
       }
     }
+    drawHoveredBorders(g2d, gameData, mapData);
     // draw the tiles nearest us first
     // then draw farther away
     updateUndrawnTiles(undrawnTiles, 30);
@@ -785,6 +792,50 @@ public class MapPanel extends ImageScrollerLargeView {
             SwingUtilities.invokeLater(MapPanel.this::repaint);
           });
     }
+  }
+
+  /**
+   * Lights up the borders that the units under the mouse sit on (fortifications, coastal artillery,
+   * naval facilities: see {@link BorderDefenses#facing}), from the map's border_lines.txt.
+   */
+  private void drawHoveredBorders(
+      final Graphics2D g2d, final GameData gameData, final MapData mapData) {
+    final @Nullable Tuple<Territory, List<Unit>> hovered = currentUnits;
+    if (hovered == null || hovered.getFirst() == null) {
+      return;
+    }
+    final Territory territory = hovered.getFirst();
+    final Set<Territory> borders = new LinkedHashSet<>();
+    try (GameData.Unlocker ignored = gameData.acquireReadLock()) {
+      for (final Unit unit : hovered.getSecond()) {
+        borders.addAll(BorderDefenses.facing(unit, territory));
+      }
+    }
+    final List<Polygon> lines =
+        borders.stream().flatMap(b -> mapData.getBorderLines(territory, b).stream()).toList();
+    if (lines.isEmpty()) {
+      return;
+    }
+    final Stroke oldStroke = g2d.getStroke();
+    final Color oldColor = g2d.getColor();
+    for (final boolean outline : new boolean[] {true, false}) {
+      g2d.setStroke(
+          new BasicStroke(outline ? 9f : 5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      g2d.setColor(outline ? new Color(0, 0, 0, 160) : new Color(255, 214, 0));
+      for (final Polygon line : lines) {
+        if (line.npoints < 2) {
+          continue;
+        }
+        final AffineTransform saved = g2d.getTransform();
+        g2d.translate(
+            normalizeX(line.xpoints[0] - (double) getXOffset()) - line.xpoints[0],
+            normalizeY(line.ypoints[0] - (double) getYOffset()) - line.ypoints[0]);
+        g2d.drawPolyline(line.xpoints, line.ypoints, line.npoints);
+        g2d.setTransform(saved);
+      }
+    }
+    g2d.setStroke(oldStroke);
+    g2d.setColor(oldColor);
   }
 
   @Override

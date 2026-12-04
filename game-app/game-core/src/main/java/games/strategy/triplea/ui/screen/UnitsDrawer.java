@@ -41,6 +41,8 @@ public class UnitsDrawer extends AbstractDrawable {
   private final UiContext uiContext;
   private final UnitCategory unitCategory;
   @Getter @Nullable private final Territory territory;
+  // the borders its units sit on (see MapData#getDrawnBorders); null: no matter where they sit
+  @Nullable private final List<Territory> borders;
 
   /** Identifies the location where a nation flag is drawn relative to a unit. */
   public enum UnitFlagDrawMode {
@@ -55,12 +57,24 @@ public class UnitsDrawer extends AbstractDrawable {
       final Point placementPoint,
       final boolean overflow,
       final UiContext uiContext) {
+    this(unitCategory, territory, placementPoint, overflow, uiContext, null);
+  }
+
+  /** Draws the units of the category in the territory that sit on {@code borders} (none: [] ). */
+  public UnitsDrawer(
+      final UnitCategory unitCategory,
+      final @Nullable Territory territory,
+      final Point placementPoint,
+      final boolean overflow,
+      final UiContext uiContext,
+      final @Nullable List<Territory> borders) {
 
     this.unitCategory = unitCategory;
     this.territory = territory;
     this.placementPoint = placementPoint;
     this.overflow = overflow;
     this.uiContext = uiContext;
+    this.borders = borders;
   }
 
   public Rectangle getPlacementRectangle() {
@@ -284,7 +298,11 @@ public class UnitsDrawer extends AbstractDrawable {
             .and(
                 unitCategory.getBombingDamage() > 0
                     ? Matches.unitHasTakenSomeBombingUnitDamage()
-                    : Matches.unitHasNotTakenAnyBombingUnitDamage());
+                    : Matches.unitHasNotTakenAnyBombingUnitDamage())
+            .and(
+                u ->
+                    borders == null
+                        || uiContext.getMapData().getDrawnBorders(u, territory).equals(borders));
     return territory.getMatches(selectedUnits);
   }
 
