@@ -111,6 +111,10 @@ public final class BuildStages {
           ChangeFactory.unitPropertyChange(
               unit, old.getBorderFacing(), Unit.PropertyName.BORDER_FACING));
     }
+    if (!old.getSeaFacing().isEmpty()) {
+      change.add(
+          ChangeFactory.unitPropertyChange(unit, old.getSeaFacing(), Unit.PropertyName.SEA_FACING));
+    }
     if (damage > 0) {
       change.add(
           ChangeFactory.bombingUnitDamage(IntegerMap.of(Map.of(unit, damage)), List.of(where)));

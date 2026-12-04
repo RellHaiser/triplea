@@ -26,11 +26,11 @@ import org.triplea.java.collections.IntegerMap;
 /**
  * Repairs limited by repair slots (e.g. Global War 1936 rules 8.6, 12.2): a facility with
  * repairSlots and repairsUnits repairs, at the end of its owner's non-combat move, the damaged
- * ships of the types it lists that have stayed all turn in a sea zone beside it, at most
- * repairsUnits hits a ship and repairSlots hits in all. It must be undamaged, in a land zone held
- * since the start of the turn, and its owner's (or given units by its owner, e.g. the
- * Commonwealth's). Ships that moved or fought this turn are not repaired: on the turn a ship is
- * repaired it may take no other action.
+ * ships of the types it lists that have stayed all turn in a sea zone it faces ({@link
+ * Unit#getSeaFacing()}, or any beside it when it faces none), at most repairsUnits hits a ship and
+ * repairSlots hits in all. It must be undamaged, in a land zone held since the start of the turn,
+ * and its owner's (or given units by its owner, e.g. the Commonwealth's). Ships that moved or
+ * fought this turn are not repaired: on the turn a ship is repaired it may take no other action.
  */
 @UtilityClass
 public final class ShipRepairs {
@@ -68,10 +68,7 @@ public final class ShipRepairs {
       final UnitAttachment ua = yard.unit().getUnitAttachment();
       final IntegerMap<UnitType> repairs = ua.getRepairsUnits();
       int slots = ua.getRepairSlots();
-      for (final Territory sea :
-          data.getMap().getNeighbors(yard.zone(), Matches.territoryIsWater()).stream()
-              .sorted(Comparator.comparing(Territory::getName))
-              .toList()) {
+      for (final Territory sea : seaZones(data, yard)) {
         final List<Unit> ships =
             sea
                 .getMatches(
@@ -167,6 +164,15 @@ public final class ShipRepairs {
     lines.forEach(line -> bridge.getHistoryWriter().addChildToEvent(line));
     bridge.addChange(ChangeFactory.unitsHit(newHits, where));
     byZone.forEach((zone, ships) -> MoveDelegate.repairedChangeInto(ships, zone, bridge));
+  }
+
+  /** The sea zones a facility serves: those it faces, or every one beside its zone. */
+  private static List<Territory> seaZones(final GameData data, final Yard yard) {
+    final List<Territory> facing = yard.unit().getSeaFacing();
+    return (facing.isEmpty()
+            ? data.getMap().getNeighbors(yard.zone(), Matches.territoryIsWater())
+            : facing)
+        .stream().sorted(Comparator.comparing(Territory::getName)).toList();
   }
 
   /** The player's usable repair facilities, those with the fewest slots first. */

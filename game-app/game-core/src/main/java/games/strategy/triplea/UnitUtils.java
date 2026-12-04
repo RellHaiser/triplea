@@ -224,6 +224,11 @@ public class UnitUtils {
   private static CompositeChange translateDependentUnitsToOtherUnit(
       final Unit unitGivingAttributes, final Unit receivingUnit) {
     final CompositeChange unitChange = new CompositeChange();
+    if (!unitGivingAttributes.getSeaFacing().isEmpty()) {
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(
+              receivingUnit, unitGivingAttributes.getSeaFacing(), Unit.PropertyName.SEA_FACING));
+    }
     final List<Unit> unloaded = unitGivingAttributes.getUnloaded();
     if (!unloaded.isEmpty()) {
       unitChange.add(

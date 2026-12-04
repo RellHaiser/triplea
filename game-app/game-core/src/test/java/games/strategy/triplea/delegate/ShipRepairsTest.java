@@ -4,10 +4,12 @@ import static games.strategy.triplea.Constants.UNIT_ATTACHMENT_NAME;
 import static games.strategy.triplea.delegate.MockDelegateBridge.newDelegateBridge;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
 import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.triplea.Constants;
+import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.attachments.UnitAttachment;
 import java.math.BigDecimal;
@@ -103,6 +105,36 @@ class ShipRepairsTest extends AbstractDelegateTestCase {
     repair();
     assertThat(enemy.getHits()).isEqualTo(1);
     assertThat(ShipRepairs.plan(gameData, british, ShipRepairs.unitStayedThisTurn())).isEmpty();
+  }
+
+  @Test
+  void aYardRepairsOnlyInTheSeaZonesItFaces() {
+    final Unit ship = damagedBattleship(1);
+    final Territory other =
+        gameData.getMap().getTerritories().stream()
+            .filter(t -> t.isWater() && !t.equals(northSea))
+            .findFirst()
+            .orElseThrow();
+    gameData.performChange(
+        ChangeFactory.unitPropertyChange(yard, List.of(other), Unit.PropertyName.SEA_FACING));
+    repair();
+    assertThat(ship.getHits()).as("facing another sea zone").isEqualTo(1);
+    gameData.performChange(
+        ChangeFactory.unitPropertyChange(
+            yard, List.of(other, northSea), Unit.PropertyName.SEA_FACING));
+    repair();
+    assertThat(ship.getHits()).as("facing both").isZero();
+    assertThat(BorderDefenses.describe(yard, uk)).isPresent();
+  }
+
+  @Test
+  void aYardKeepsItsSeaZonesWhenItChangesType() {
+    gameData.performChange(
+        ChangeFactory.unitPropertyChange(yard, List.of(northSea), Unit.PropertyName.SEA_FACING));
+    final Unit replacement = dockyard.create(british);
+    gameData.performChange(
+        UnitUtils.translateAttributesToOtherUnits(yard, List.of(replacement), uk));
+    assertThat(replacement.getSeaFacing()).containsExactly(northSea);
   }
 
   @Test

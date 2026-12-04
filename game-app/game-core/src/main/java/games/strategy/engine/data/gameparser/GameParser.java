@@ -11,6 +11,7 @@ import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameStep;
 import games.strategy.engine.data.IAttachment;
+import games.strategy.engine.data.MutableProperty;
 import games.strategy.engine.data.NamedAttachable;
 import games.strategy.engine.data.ProductionFrontier;
 import games.strategy.engine.data.ProductionFrontierList;
@@ -27,6 +28,7 @@ import games.strategy.engine.data.TechnologyFrontier;
 import games.strategy.engine.data.TechnologyFrontierList;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.TerritoryEffect;
+import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
 import games.strategy.engine.data.properties.BooleanProperty;
 import games.strategy.engine.data.properties.GameProperties;
@@ -981,8 +983,47 @@ public final class GameParser {
         owner = getPlayerIdOptional(current.getOwner()).orElse(null);
       }
       final int quantity = current.getQuantity();
-      territory.getUnitCollection().addAll(type.create(quantity, owner, false, hits, unitDamage));
+      final List<Unit> units = type.create(quantity, owner, false, hits, unitDamage);
+      final List<Territory> seaFacing = parseSeaFacing(current.getSeaFacing(), territory, type);
+      if (!seaFacing.isEmpty()) {
+        for (final Unit unit : units) {
+          try {
+            unit.getPropertyOrThrow(Unit.PropertyName.SEA_FACING.toString()).setValue(seaFacing);
+          } catch (final MutableProperty.InvalidValueException e) {
+            throw new GameParseException(e.getMessage());
+          }
+        }
+      }
+      territory.getUnitCollection().addAll(units);
     }
+  }
+
+  /**
+   * The sea zones in a unit placement's {@code seaFacing} (colon separated): sea zones beside
+   * {@code territory}, which must be land; empty when there is none.
+   */
+  private List<Territory> parseSeaFacing(
+      final @Nullable String value, final Territory territory, final UnitType type)
+      throws GameParseException {
+    if (value == null || value.isBlank()) {
+      return List.of();
+    }
+    if (territory.isWater()) {
+      throw new GameParseException(
+          String.format("Unit placement of %s in %s: seaFacing on a sea zone", type, territory));
+    }
+    final List<Territory> seas = new ArrayList<>();
+    for (final String name : value.split(":")) {
+      final Territory sea = getTerritory(name.trim());
+      if (!sea.isWater() || !data.getMap().getNeighbors(territory).contains(sea)) {
+        throw new GameParseException(
+            String.format(
+                "Unit placement of %s in %s: seaFacing %s is not a sea zone beside it",
+                type, territory, sea));
+      }
+      seas.add(sea);
+    }
+    return seas;
   }
 
   private void parseHeldUnits(final List<Initialize.UnitInitialize.HeldUnits> elements)

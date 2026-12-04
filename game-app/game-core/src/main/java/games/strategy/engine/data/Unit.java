@@ -58,6 +58,7 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
     CHARGED_FLAT_FUEL_COST("chargedFlatFuelCost"),
     BORDER_FACING("borderFacing"),
     PRODUCTION_LIMIT("productionLimit"),
+    SEA_FACING("seaFacing"),
     ;
 
     private final String value;
@@ -126,6 +127,9 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
   // start
   // of the turn); -1: no limit
   @Getter private int productionLimit = -1;
+  // the sea zones a naval facility (port, dockyard, shipyard, seaplane or submarine base) sits on,
+  // one or two of those beside its territory; null or empty: every sea zone beside it
+  private @Nullable List<Territory> seaFacing = null;
 
   /**
    * Replaces where new units get their ids; null restores random ids. Ids decide the iteration
@@ -332,6 +336,8 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
                         case PRODUCTION_LIMIT ->
                             MutableProperty.ofSimple(
                                 this::setProductionLimit, this::getProductionLimit);
+                        case SEA_FACING ->
+                            MutableProperty.ofSimple(this::setSeaFacing, this::getSeaFacing);
                       });
     };
   }
@@ -398,6 +404,19 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
 
   private void setBorderFacing(final @Nullable Territory value) {
     borderFacing = value;
+  }
+
+  /**
+   * The sea zones this naval facility sits on (e.g. Global War 1936's ports, dockyards and
+   * shipyards, each drawn on a land zone's border with one or two sea zones); empty when it serves
+   * every sea zone beside its territory.
+   */
+  public List<Territory> getSeaFacing() {
+    return seaFacing == null ? List.of() : seaFacing;
+  }
+
+  private void setSeaFacing(final @Nullable List<Territory> value) {
+    seaFacing = value == null || value.isEmpty() ? null : List.copyOf(value);
   }
 
   private void setProductionLimit(final int value) {

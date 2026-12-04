@@ -64,6 +64,8 @@ public class Initialize {
       @XmlAttribute @Attribute private String owner;
       @XmlAttribute @Attribute private Integer hitsTaken;
       @XmlAttribute @Attribute private Integer unitDamage;
+      // the sea zones naval facilities sit on, colon separated (see Unit#getSeaFacing)
+      @XmlAttribute @Attribute private String seaFacing;
     }
 
     @Getter

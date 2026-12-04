@@ -184,9 +184,15 @@ public final class BorderDefenses {
 
   /**
    * A short description of what {@code unit}, standing in {@code zone}, guards (e.g. "facing
-   * Leningrad"); empty for a unit that is not a border defense.
+   * Leningrad", or "on sea zone A4" for a naval facility); empty for a unit that is neither.
    */
   public static Optional<String> describe(final Unit unit, final @Nullable Territory zone) {
+    if (!unit.getSeaFacing().isEmpty()) {
+      return Optional.of(
+          (unit.getSeaFacing().size() == 1 ? "on sea zone " : "on sea zones ")
+              + String.join(
+                  " and ", unit.getSeaFacing().stream().map(Territory::getName).sorted().toList()));
+    }
     if (!unit.getUnitAttachment().isBorderDefense()) {
       return Optional.empty();
     }

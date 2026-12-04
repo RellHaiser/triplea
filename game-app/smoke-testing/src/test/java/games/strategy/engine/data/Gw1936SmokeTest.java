@@ -61,6 +61,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import javax.swing.tree.DefaultMutableTreeNode;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Assumptions;
@@ -957,13 +958,18 @@ class Gw1936SmokeTest {
   /**
    * Rule 1.7.7 on Helsinki, whose one land neighbour is Southern Finland: Helsinki is surrounded
    * once a Finnish enemy holds Southern Finland, unless an undamaged port stands in it. Surrounded,
-   * it gives -1 defense to all defenders (aircraft too) and no vehicle penalty.
+   * it gives -1 defense to all defenders (aircraft too) and no vehicle penalty. (Its starting Minor
+   * Shipyard would keep it from being surrounded, so the test removes it first.)
    */
   @Test
   void citiesAreSurroundedByEnemyNeighbours() throws Exception {
     final GameData data = GameParser.parse(xml, false).orElseThrow();
     final Territory helsinki = data.getMap().getTerritoryOrNull("Helsinki");
     Assumptions.assumeTrue(helsinki != null, "the full map only");
+    final List<Unit> shipyards =
+        helsinki.getMatches(u -> u.getType().getName().equals("shipyard_minor"));
+    assertThat(shipyards).hasSize(1);
+    helsinki.getUnitCollection().removeAll(shipyards);
     final Territory southernFinland = data.getMap().getTerritoryOrNull("Southern Finland");
     final GamePlayer finland = data.getPlayerList().getPlayerId("Finland");
     final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
@@ -1305,7 +1311,11 @@ class Gw1936SmokeTest {
     assertThat(major.getUnitAttachment().getRepairSlots()).isEqualTo(5);
     assertThat(major.getUnitAttachment().getRepairsUnits().getInt(heavyDamaged2)).isEqualTo(2);
 
-    // a sea zone beside Western Germany, emptied, and a Minor Dockyard there
+    // no starting yards; a sea zone beside Western Germany, emptied, and a Minor Dockyard there
+    for (final Territory t : data.getMap().getTerritories()) {
+      t.getUnitCollection()
+          .removeAll(t.getMatches(u -> u.getUnitAttachment().getRepairSlots() > 0));
+    }
     final Territory westernGermany = territory(data, "Western Germany");
     final Territory sea =
         data.getMap().getNeighbors(westernGermany, Matches.territoryIsWater()).iterator().next();
@@ -1331,6 +1341,56 @@ class Gw1936SmokeTest {
     ShipRepairs.repair(bridge(data, germany, 0), germany);
     assertThat(sea.getUnitCollection().getUnitCount(heavy)).isEqualTo(1);
     assertThat(sea.getUnitCollection().getUnitCount(damaged)).as("the minor's slot").isZero();
+  }
+
+  /**
+   * The starting naval facilities (naval_facilities.toml) on the full map: each serves the sea
+   * zones it is drawn on. Normandy's Major Shipyard is on A21, not A22, so a French battleship in
+   * A22 waits for repairs.
+   */
+  @Test
+  void startingNavalFacilitiesServeTheirSeaZones() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    Assumptions.assumeTrue(
+        france != null && data.getUnitTypeList().getUnitType("shipyard_major").isPresent(),
+        "the full map only");
+    final Territory scotland = territory(data, "Scotland");
+    final Function<String, List<String>> facings =
+        type ->
+            scotland.getUnits().stream()
+                .filter(u -> u.getType().getName().equals(type))
+                .map(
+                    u ->
+                        String.join(
+                            ":", u.getSeaFacing().stream().map(Territory::getName).toList()))
+                .sorted()
+                .toList();
+    assertThat(facings.apply("shipyard_major")).containsExactly("A17", "A4", "A6");
+    assertThat(facings.apply("port_major")).containsExactly("A4:A6");
+    final Unit gibraltar =
+        territory(data, "Gibraltar").getUnits().stream()
+            .filter(u -> u.getType().getName().equals("dockyard_major"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(BorderDefenses.describe(gibraltar, null)).contains("on sea zones A44 and M2");
+
+    final UnitType battleship = data.getUnitTypeList().getUnitTypeOrThrow("battleship");
+    final UnitType damaged = data.getUnitTypeList().getUnitTypeOrThrow("battleship_damaged");
+    final Territory a21 = territory(data, "A21");
+    final Territory a22 = territory(data, "A22");
+    final List<Unit> ships = new ArrayList<>();
+    for (final Territory sea : List.of(a21, a22)) {
+      sea.getUnitCollection().removeAll(sea.getUnits());
+      final Unit ship = damaged.create(france);
+      sea.getUnitCollection().add(ship);
+      ships.add(ship);
+    }
+    data.performChange(
+        ChangeFactory.unitsHit(IntegerMap.of(Map.of(ships.get(0), 1, ships.get(1), 1)), List.of()));
+    ShipRepairs.repair(bridge(data, france, 0), france);
+    assertThat(a21.getUnitCollection().getUnitCount(battleship)).as("Normandy's shipyard").isOne();
+    assertThat(a22.getUnitCollection().getUnitCount(damaged)).as("no French yard on A22").isOne();
   }
 
   /**
