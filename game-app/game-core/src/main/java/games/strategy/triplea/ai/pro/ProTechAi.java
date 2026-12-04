@@ -13,9 +13,11 @@ import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.ai.AiRandom;
 import games.strategy.triplea.ai.pro.util.ProMatches;
+import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.StagedTechnology;
 import games.strategy.triplea.delegate.TechAdvance;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
 import games.strategy.triplea.delegate.remote.ITechDelegate;
@@ -43,6 +45,13 @@ final class ProTechAi {
   private ProTechAi() {}
 
   static void tech(final ITechDelegate techDelegate, final GameData data, final GamePlayer player) {
+    if (StagedTechnology.inUse(data)) {
+      final List<TechnologyFrontier> chosen = ProStagedTechUtils.choose(data, player, Set.of());
+      if (!chosen.isEmpty()) {
+        techDelegate.rollStagedTech(chosen);
+      }
+      return;
+    }
     if (!Properties.getWW2V3TechModel(data.getProperties())) {
       return;
     }

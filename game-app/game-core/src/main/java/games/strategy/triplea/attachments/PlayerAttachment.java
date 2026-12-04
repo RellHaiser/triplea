@@ -65,6 +65,10 @@ public class PlayerAttachment extends DefaultAttachment {
   // (TriggerAttachment incomeIncrease) close the gap
   @Getter private int incomeShortfall = 0;
 
+  // staged technology: no research while the player's income is below this (e.g. Global War 1936
+  // rule 8.2: the USA researches from 10 IPP income)
+  @Getter private int techMinimumIncome = 0;
+
   // players this player has declared war on through a political action (recorded by the game)
   private @Nullable List<GamePlayer> declaredWarOn = null;
 
@@ -105,6 +109,10 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void setIncomeShortfall(final int value) {
     incomeShortfall = Math.max(0, value);
+  }
+
+  private void setTechMinimumIncome(final int value) {
+    techMinimumIncome = Math.max(0, value);
   }
 
   private void setDeclaredWarOn(final String value) throws GameParseException {
@@ -547,6 +555,13 @@ public class PlayerAttachment extends DefaultAttachment {
                   DefaultAttachment::getInt,
                   this::setIncomeShortfall,
                   this::getIncomeShortfall,
+                  () -> 0));
+      case "techMinimumIncome" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setTechMinimumIncome,
+                  this::getTechMinimumIncome,
                   () -> 0));
       case "declaredWarOn" ->
           Optional.of(

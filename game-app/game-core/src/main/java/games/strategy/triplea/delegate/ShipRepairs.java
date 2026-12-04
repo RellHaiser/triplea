@@ -67,7 +67,7 @@ public final class ShipRepairs {
     for (final Yard yard : yards(data, player)) {
       final UnitAttachment ua = yard.unit().getUnitAttachment();
       final IntegerMap<UnitType> repairs = ua.getRepairsUnits();
-      int slots = ua.getRepairSlots();
+      int slots = slots(data, yard.unit());
       for (final Territory sea : seaZones(data, yard)) {
         final List<Unit> ships =
             sea
@@ -164,6 +164,15 @@ public final class ShipRepairs {
     lines.forEach(line -> bridge.getHistoryWriter().addChildToEvent(line));
     bridge.addChange(ChangeFactory.unitsHit(newHits, where));
     byZone.forEach((zone, ships) -> MoveDelegate.repairedChangeInto(ships, zone, bridge));
+  }
+
+  /**
+   * A facility's repair slots: its type's, and more when its owner has a technology that adds them
+   * (e.g. Global War 1936's Improved Factories).
+   */
+  public static int slots(final GameState data, final Unit facility) {
+    return facility.getUnitAttachment().getRepairSlots()
+        + data.getTechTracker().getRepairSlotsBonus(facility.getOwner(), facility.getType());
   }
 
   /** The sea zones a facility serves: those it faces, or every one beside its zone. */

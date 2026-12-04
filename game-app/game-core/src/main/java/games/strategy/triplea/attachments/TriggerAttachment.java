@@ -232,6 +232,18 @@ public class TriggerAttachment extends AbstractTriggerAttachment {
         new FireTriggerParams(beforeOrAfter, stepName, true, true, true, true));
   }
 
+  /**
+   * How many production rules the player's triggers add once it has {@code advance} (e.g. the units
+   * a technology makes available).
+   */
+  public static int productionRulesUnlockedBy(final GamePlayer player, final TechAdvance advance) {
+    return collectForAllTriggersMatching(Set.of(player), t -> !t.getProductionRule().isEmpty())
+        .stream()
+        .filter(t -> t.getConditions().stream().anyMatch(c -> c.getTechs().contains(advance)))
+        .mapToInt(t -> (int) t.getProductionRule().stream().filter(r -> !r.contains(":-")).count())
+        .sum();
+  }
+
   public static Set<TriggerAttachment> collectForAllTriggersMatching(
       final Set<GamePlayer> players, final Predicate<TriggerAttachment> triggerMatch) {
     Preconditions.checkNotNull(triggerMatch);

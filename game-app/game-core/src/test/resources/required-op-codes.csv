@@ -202,6 +202,7 @@
 13,games.strategy.triplea.delegate.remote.IPurchaseDelegate,setDelegateBridgeAndPlayer,games.strategy.engine.delegate.IDelegateBridge
 0,games.strategy.triplea.delegate.remote.IPurchaseDelegate,delegateCurrentlyRequiresUserInput
 8,games.strategy.triplea.delegate.remote.ITechDelegate,rollTech,int,games.strategy.engine.data.TechnologyFrontier,int,org.triplea.java.collections.IntegerMap
+12,games.strategy.triplea.delegate.remote.ITechDelegate,rollStagedTech,java.util.List
 4,games.strategy.triplea.delegate.remote.ITechDelegate,getName
 1,games.strategy.triplea.delegate.remote.ITechDelegate,end
 6,games.strategy.triplea.delegate.remote.ITechDelegate,initialize,java.lang.String,java.lang.String

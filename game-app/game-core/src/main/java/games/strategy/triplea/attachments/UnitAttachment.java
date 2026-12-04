@@ -174,6 +174,9 @@ public class UnitAttachment extends DefaultAttachment {
   // Purchase and placement caps (e.g. Global War 1936, rules 12.1 and 13.1).
   // maxBuiltPerTurn: the most of this type a player may purchase in one turn (-1: no limit).
   @Getter private int maxBuiltPerTurn = -1;
+  // techRolls: staged technology rolls this unit gives its owner each turn while undamaged, in a
+  // territory its owner holds (e.g. Global War 1936 rule 8.2: one per Major Factory)
+  @Getter private int techRolls = 0;
   // placedWithoutFactory: placed in any owned land territory held since the start of the turn,
   // without a factory and without using factory capacity (e.g. militia).
   @Getter private boolean placedWithoutFactory = false;
@@ -935,6 +938,19 @@ public class UnitAttachment extends DefaultAttachment {
 
   private void setMaxBuiltPerTurn(final String value) {
     maxBuiltPerTurn = getInt(value);
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setTechRolls(final Integer value) {
+    techRolls = value;
+    return this;
+  }
+
+  private void setTechRolls(final String value) throws GameParseException {
+    techRolls = getInt(value);
+    if (techRolls < 0) {
+      throw new GameParseException("techRolls must not be negative" + thisErrorMsg());
+    }
   }
 
   @VisibleForTesting
@@ -4088,6 +4104,10 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setMaxBuiltPerTurn,
                   this::getMaxBuiltPerTurn,
                   () -> maxBuiltPerTurn = -1));
+      case "techRolls" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setTechRolls, this::setTechRolls, this::getTechRolls, () -> techRolls = 0));
       case "placedWithoutFactory" ->
           Optional.of(
               MutableProperty.ofMapper(

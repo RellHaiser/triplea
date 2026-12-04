@@ -8,6 +8,7 @@ import games.strategy.engine.data.MoveDescription;
 import games.strategy.engine.data.ProductionRule;
 import games.strategy.engine.data.RepairRule;
 import games.strategy.engine.data.Resource;
+import games.strategy.engine.data.TechnologyFrontier;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.PlayerAttachment;
@@ -17,6 +18,7 @@ import games.strategy.triplea.attachments.UserActionAttachment;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.StagedTechnology;
 import games.strategy.triplea.delegate.data.BattleListing;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
@@ -36,6 +38,7 @@ import games.strategy.triplea.formatter.MyFormatter;
 import games.strategy.triplea.player.AbstractBasePlayer;
 import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.ui.PlaceData;
+import games.strategy.triplea.ui.StagedTechDialog;
 import games.strategy.triplea.ui.TripleAFrame;
 import java.awt.event.ActionListener;
 import java.util.ArrayList;
@@ -57,10 +60,12 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.triplea.java.Interruptibles;
 import org.triplea.java.collections.CollectionUtils;
 import org.triplea.java.collections.IntegerMap;
 import org.triplea.java.concurrency.AsyncRunner;
 import org.triplea.sound.SoundPath;
+import org.triplea.swing.SwingAction;
 import org.triplea.swing.jpanel.JPanelBuilder;
 import org.triplea.util.Tuple;
 
@@ -294,6 +299,10 @@ public class TripleAPlayer extends AbstractBasePlayer {
       playSound(SoundPath.CLIP_PHASE_TECHNOLOGY);
       soundPlayedAlreadyTechnology = true;
     }
+    if (StagedTechnology.inUse(getGameData())) {
+      stagedTech(techDelegate, gamePlayer);
+      return;
+    }
     final TechRoll techRoll = ui.getTechRolls(gamePlayer);
     if (techRoll != null) {
       final TechResults techResults =
@@ -309,6 +318,52 @@ public class TripleAPlayer extends AbstractBasePlayer {
         ui.notifyTechResultsOffEdt(techResults);
       }
     }
+  }
+
+  /** Staged technology: the player picks the technologies to roll for, then rolls. */
+  private void stagedTech(final ITechDelegate techDelegate, final GamePlayer gamePlayer) {
+    final GameData data = getGameData();
+    final List<StagedTechnology.Option> options;
+    final int rolls;
+    try (GameData.Unlocker ignored = data.acquireReadLock()) {
+      options = StagedTechnology.options(data, gamePlayer);
+      rolls = StagedTechnology.rolls(data, gamePlayer);
+    }
+    if (rolls <= 0 || options.stream().noneMatch(StagedTechnology.Option::available)) {
+      return;
+    }
+    final Optional<List<TechnologyFrontier>> chosen =
+        Interruptibles.awaitResult(
+                () ->
+                    SwingAction.invokeAndWaitResult(
+                        () -> StagedTechDialog.choose(ui, options, rolls)))
+            .result
+            .flatMap(c -> c);
+    if (chosen.isEmpty() || chosen.get().isEmpty()) {
+      return;
+    }
+    final TechResults results = techDelegate.rollStagedTech(chosen.get());
+    if (results.isError()) {
+      ui.notifyErrorOffEdt(results.getErrorString());
+      stagedTech(techDelegate, gamePlayer);
+      return;
+    }
+    final StringBuilder text = new StringBuilder("<html>");
+    for (int i = 0; i < chosen.get().size(); i++) {
+      final String name = chosen.get().get(i).getName();
+      final StagedTechnology.Option o =
+          options.stream().filter(x -> x.getName().equals(name)).findFirst().orElseThrow();
+      final int value = results.getRolls()[i] + 1;
+      text.append(name)
+          .append(": rolled ")
+          .append(value)
+          .append(", needs ")
+          .append(o.roll())
+          .append("+: ")
+          .append(value >= o.roll() ? "gains " + o.next().getName() : "no progress")
+          .append("<br>");
+    }
+    ui.notifyMessageOffEdt(text.append("</html>").toString(), "Technology rolls");
   }
 
   private void move(final boolean nonCombat, final String stepName) {

@@ -108,6 +108,13 @@ public class TechTracker {
     return getCached(player, type, "getProductionBonus", getter);
   }
 
+  /** Extra repair slots for the player's units of a type (TechAbilityAttachment). */
+  public int getRepairSlotsBonus(GamePlayer player, UnitType type) {
+    final Supplier<Integer> getter =
+        () -> getSumOfBonuses(TechAbilityAttachment::getRepairSlotsBonus, type, player);
+    return getCached(player, type, "getRepairSlotsBonus", getter);
+  }
+
   public boolean canBlitz(GamePlayer player, UnitType type) {
     final BooleanSupplier getter =
         () -> getUnitAbilitiesGained(TechAbilityAttachment.ABILITY_CAN_BLITZ, type, player);

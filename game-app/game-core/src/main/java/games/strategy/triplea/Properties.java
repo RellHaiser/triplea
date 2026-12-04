@@ -183,6 +183,15 @@ public final class Properties implements Constants {
   }
 
   /**
+   * Technology is researched in stages (e.g. Global War 1936 rule 8.2): each technology is a
+   * category whose advances are gained in order, one free roll per technology a turn, the rolls
+   * coming from units with techRolls (see games.strategy.triplea.delegate.StagedTechnology).
+   */
+  public static boolean getStagedTechnology(final GameProperties properties) {
+    return properties.get(STAGED_TECHNOLOGY, false);
+  }
+
+  /**
    * A factory repaired this turn produces no more this turn than it could at the start of the turn:
    * the repair raises its production from the next turn.
    */

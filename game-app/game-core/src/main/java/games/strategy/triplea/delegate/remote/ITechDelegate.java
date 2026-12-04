@@ -8,6 +8,7 @@ import games.strategy.engine.message.IRemote;
 import games.strategy.engine.message.RemoteActionCode;
 import games.strategy.triplea.delegate.data.TechResults;
 import java.io.Serializable;
+import java.util.List;
 import org.triplea.java.collections.IntegerMap;
 
 /** Logic for spending tech tokens. */
@@ -27,6 +28,15 @@ public interface ITechDelegate extends IRemote, IDelegate {
       TechnologyFrontier techToRollFor,
       int newTokens,
       IntegerMap<GamePlayer> whoPaysHowMuch);
+
+  /**
+   * Staged technology (e.g. Global War 1936 rule 8.2): rolls once for each technology, gaining its
+   * next stage on a roll at least its stageRoll.
+   *
+   * @return TechResults, or a message saying why the technologies could not be rolled for.
+   */
+  @RemoteActionCode(12)
+  TechResults rollStagedTech(List<TechnologyFrontier> technologies);
 
   @RemoteActionCode(6)
   @Override

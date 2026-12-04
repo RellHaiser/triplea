@@ -20,6 +20,7 @@ import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
+import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
 import games.strategy.triplea.ai.pro.util.ProUpgradeUtils;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
@@ -38,6 +39,9 @@ import games.strategy.triplea.delegate.PlacementLimits;
 import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.PurchaseDelegate;
 import games.strategy.triplea.delegate.ShipRepairs;
+import games.strategy.triplea.delegate.StagedTechnology;
+import games.strategy.triplea.delegate.TechAdvance;
+import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.BattleTracker;
@@ -246,6 +250,15 @@ class Gw1936SmokeTest {
           player.getResources().getQuantity("PUs"),
           purchasable,
           PlayerAttachment.getIncomeShortfall(player));
+      if (StagedTechnology.inUse(data) && !TechAdvance.getPlayerTechCategories(player).isEmpty()) {
+        log.info(
+            "GW1936 summary: {} technology: {}",
+            player.getName(),
+            StagedTechnology.options(data, player).stream()
+                .filter(o -> o.stage() > 0)
+                .map(o -> o.getName() + " " + o.stage() + "/" + o.stages())
+                .toList());
+      }
     }
   }
 
@@ -1620,6 +1633,114 @@ class Gw1936SmokeTest {
         ChangeFactory.bombingUnitDamage(IntegerMap.of(Map.of(unit, damage)), List.of(t)));
   }
 
+  /** Rule 8.2: technology in stages, rolled for with Major Factories, on the full map. */
+  @Test
+  void technologyIsResearchedInStages() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    Assumptions.assumeTrue(
+        germany != null && StagedTechnology.inUse(data), "the full map with technology");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer fec = data.getPlayerList().getPlayerId("FEC");
+    final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    assertThat(TechAdvance.getPlayerTechCategories(germany)).hasSize(16);
+    assertThat(TechAdvance.getPlayerTechCategories(fec)).as("shares Britain's").isEmpty();
+
+    // one roll for every undamaged Major Factory in its own territory
+    final long majors =
+        data.getMap().getTerritories().stream()
+            .filter(t -> t.isOwnedBy(germany))
+            .flatMap(t -> t.getUnits().stream())
+            .filter(u -> u.getType().getName().equals("factory_major") && u.isOwnedBy(germany))
+            .filter(u -> u.getUnitDamage() == 0)
+            .count();
+    assertThat(majors).isPositive();
+    assertThat(StagedTechnology.rolls(data, germany)).isEqualTo(majors);
+    assertThat(StagedTechnology.rolls(data, usa) == 0)
+        .as("USA below 10 IPP income")
+        .isEqualTo(StagedTechnology.income(data, usa) < 10);
+    assertThat(StagedTechnology.rolls(data, ussr) == 0)
+        .as("USSR below 15 IPP income")
+        .isEqualTo(StagedTechnology.income(data, ussr) < 15);
+
+    // Stage III waits for July 1939
+    final StagedTechnology.Option armor = option(data, germany, "Heavy Armor");
+    assertThat(armor.roll()).isEqualTo(8);
+    final IDelegateBridge bridge = bridge(data, germany, 11);
+    for (int i = 0; i < 2; i++) {
+      assertThat(
+              StagedTechnology.roll(bridge, germany, List.of(armor.technology()), List.of())
+                  .getHits())
+          .isOne();
+    }
+    assertThat(option(data, germany, "Heavy Armor").available()).isFalse();
+    TechTracker.addAdvance(germany, bridge, armor.technology().getTechs().get(2));
+    assertThat(buys(germany, "tiger")).isFalse();
+    assertThat(
+            StagedTechnology.roll(bridge, germany, List.of(armor.technology()), List.of())
+                .getAdvances())
+        .containsExactly("Heavy Armor");
+    fireBeforePurchase(data, bridge, germany);
+    assertThat(buys(germany, "tiger")).as("available after developing Heavy Armor").isTrue();
+    assertThat(buys(germany, "heavy_armor")).isTrue();
+    assertThat(buys(germany, "jet_fighter")).isFalse();
+
+    // Improved Factories: a Major Factory produces 8 instead of 5
+    final Unit factory =
+        data.getMap().getTerritories().stream()
+            .filter(t -> t.isOwnedBy(germany))
+            .flatMap(t -> t.getUnits().stream())
+            .filter(u -> u.getType().getName().equals("factory_major"))
+            .findFirst()
+            .orElseThrow();
+    final Territory where =
+        data.getMap().getTerritories().stream()
+            .filter(t -> t.getUnits().contains(factory))
+            .findFirst()
+            .orElseThrow();
+    final int before = UnitUtils.getHowMuchCanUnitProduce(factory, where, true, true);
+    for (final TechAdvance stage :
+        option(data, germany, "Improved Factories").technology().getTechs()) {
+      TechTracker.addAdvance(germany, bridge, stage);
+    }
+    assertThat(UnitUtils.getHowMuchCanUnitProduce(factory, where, true, true))
+        .isEqualTo(before + 3);
+
+    // the Commonwealth shares technology: Britain's jets are FEC's too
+    final IDelegateBridge british = bridge(data, britain, 11);
+    for (final TechAdvance stage : option(data, britain, "Jet Fighters").technology().getTechs()) {
+      assertThat(stage.hasTech(fec.getTechAttachment())).isFalse();
+      TechTracker.addAdvance(britain, british, stage);
+    }
+    final StagedTechnology.Option radar = option(data, britain, "Radar");
+    StagedTechnology.roll(british, britain, List.of(radar.technology()), List.of());
+    assertThat(radar.technology().getTechs().get(0).hasTech(fec.getTechAttachment())).isTrue();
+    fireBeforePurchase(data, british, fec);
+    assertThat(buys(fec, "jet_fighter")).isFalse();
+    // (Jet Fighters were given to Britain alone above, so FEC still lacks them)
+    for (final TechAdvance stage : option(data, britain, "Jet Fighters").technology().getTechs()) {
+      TechTracker.addAdvance(fec, british, stage);
+    }
+    fireBeforePurchase(data, british, fec);
+    assertThat(buys(fec, "jet_fighter")).isTrue();
+
+    assertThat(ProStagedTechUtils.choose(data, germany, List.of())).hasSize((int) majors);
+  }
+
+  private static StagedTechnology.Option option(
+      final GameData data, final GamePlayer player, final String name) {
+    return StagedTechnology.options(data, player).stream()
+        .filter(o -> o.getName().equals(name))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private static boolean buys(final GamePlayer player, final String unit) {
+    return player.getProductionFrontier().getRules().stream()
+        .anyMatch(r -> r.getName().equals("buy_" + unit));
+  }
+
   private static Territory territory(final GameData data, final String name) {
     final Territory territory = data.getMap().getTerritoryOrNull(name);
     assertThat(territory).as(name).isNotNull();
@@ -1770,18 +1891,23 @@ class Gw1936SmokeTest {
         .getInt(data.getResourceList().getResourceOrThrow("PUs"));
   }
 
+  /**
+   * Fires the triggers of the beginning of the player's Production Phase: before its technology
+   * step (income increases), then before its purchase step (units becoming available).
+   */
   private static void fireBeforePurchase(
       final GameData data, final IDelegateBridge bridge, final GamePlayer player) {
-    final String step =
+    final String prefix =
         Character.toLowerCase(player.getName().charAt(0))
-            + player.getName().substring(1).replace("_", "")
-            + "Purchase";
-    TriggerAttachment.collectAndFireTriggers(
-        new HashSet<>(data.getPlayerList().getPlayers()),
-        TriggerAttachment.availableUses.and(TriggerAttachment.whenOrDefaultMatch("before", step)),
-        bridge,
-        "before",
-        step);
+            + player.getName().substring(1).replace("_", "");
+    for (final String step : List.of(prefix + "Tech", prefix + "Purchase")) {
+      TriggerAttachment.collectAndFireTriggers(
+          new HashSet<>(data.getPlayerList().getPlayers()),
+          TriggerAttachment.availableUses.and(TriggerAttachment.whenOrDefaultMatch("before", step)),
+          bridge,
+          "before",
+          step);
+    }
   }
 
   /** A delegate bridge on {@code data} whose dice all roll {@code die} (0-based). */

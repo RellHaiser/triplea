@@ -627,7 +627,8 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
     techs = value;
   }
 
-  private List<TechAdvance> getTechs() {
+  /** The technologies this condition requires. */
+  public List<TechAdvance> getTechs() {
     return getListProperty(techs);
   }
 

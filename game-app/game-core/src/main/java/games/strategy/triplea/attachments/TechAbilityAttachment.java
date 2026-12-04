@@ -15,6 +15,7 @@ import games.strategy.triplea.delegate.GenericTechAdvance;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.TechAdvance;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -71,6 +72,14 @@ public class TechAbilityAttachment extends DefaultAttachment {
   private @Nullable IntegerMap<UnitType> attackRollsBonus = null;
   private @Nullable IntegerMap<UnitType> defenseRollsBonus = null;
   private @Nullable IntegerMap<UnitType> bombingBonus = null;
+  // staged technology (games.strategy.triplea.delegate.StagedTechnology): the least die roll that
+  // gains this advance, and the first round it may be rolled for (-1: not set)
+  @Getter private int stageRoll = -1;
+  @Getter private int stageNotBeforeRound = -1;
+  // extra repair slots (UnitAttachment repairSlots) for the owner's units of a type
+  private @Nullable IntegerMap<UnitType> repairSlotsBonus = null;
+  // when the advance is gained, the player's units of a type become another type ("from:to")
+  private @Nullable Map<UnitType, UnitType> unitsBecome = null;
 
   public TechAbilityAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -683,6 +692,49 @@ public class TechAbilityAttachment extends DefaultAttachment {
     bombingBonus = null;
   }
 
+  private void setStageRoll(final int value) {
+    stageRoll = value;
+  }
+
+  private void setStageNotBeforeRound(final int value) {
+    stageNotBeforeRound = value;
+  }
+
+  private void setRepairSlotsBonus(final String value) throws GameParseException {
+    if (repairSlotsBonus == null) {
+      repairSlotsBonus = new IntegerMap<>();
+    }
+    applyCheckedValue("repairSlotsBonus", value, repairSlotsBonus::put);
+  }
+
+  private void setRepairSlotsBonus(final IntegerMap<UnitType> value) {
+    repairSlotsBonus = value;
+  }
+
+  public IntegerMap<UnitType> getRepairSlotsBonus() {
+    return getIntegerMapProperty(repairSlotsBonus);
+  }
+
+  private void setUnitsBecome(final String value) throws GameParseException {
+    final String[] s = splitOnColon(value);
+    if (s.length != 2) {
+      throw new GameParseException("unitsBecome must be from:to" + thisErrorMsg());
+    }
+    if (unitsBecome == null) {
+      unitsBecome = new HashMap<>();
+    }
+    unitsBecome.put(getUnitTypeOrThrow(s[0]), getUnitTypeOrThrow(s[1]));
+  }
+
+  private void setUnitsBecome(final Map<UnitType, UnitType> value) {
+    unitsBecome = value;
+  }
+
+  /** The unit types the player's units become when it gains this advance: from -> to. */
+  public Map<UnitType, UnitType> getUnitsBecome() {
+    return unitsBecome == null ? Map.of() : Collections.unmodifiableMap(unitsBecome);
+  }
+
   public static boolean getAllowAirborneForces(final Collection<TechAdvance> techAdvances) {
     return techAdvances.stream()
         .map(TechAbilityAttachment::get)
@@ -1047,6 +1099,34 @@ public class TechAbilityAttachment extends DefaultAttachment {
                   this::setBombingBonus,
                   this::getBombingBonus,
                   this::resetBombingBonus));
+      case "stageRoll" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setStageRoll,
+                  this::getStageRoll,
+                  () -> stageRoll = -1));
+      case "stageNotBeforeRound" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setStageNotBeforeRound,
+                  this::getStageNotBeforeRound,
+                  () -> stageNotBeforeRound = -1));
+      case "repairSlotsBonus" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setRepairSlotsBonus,
+                  this::setRepairSlotsBonus,
+                  this::getRepairSlotsBonus,
+                  () -> repairSlotsBonus = null));
+      case "unitsBecome" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setUnitsBecome,
+                  this::setUnitsBecome,
+                  this::getUnitsBecome,
+                  () -> unitsBecome = null));
       default -> Optional.empty();
     };
   }

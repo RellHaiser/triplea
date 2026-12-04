@@ -45,6 +45,8 @@ public class TechnologyDelegate extends BaseTripleADelegate implements ITechDele
   private @Nullable Map<GamePlayer, Collection<TechAdvance>> techs;
   private TechnologyFrontier techCategory;
   private boolean needToInitialize = true;
+  // staged technology: the technologies rolled for this turn
+  private Set<String> stagedRolled = new HashSet<>();
 
   public TechnologyDelegate() {}
 
@@ -61,6 +63,7 @@ public class TechnologyDelegate extends BaseTripleADelegate implements ITechDele
     if (!needToInitialize) {
       return;
     }
+    stagedRolled = new HashSet<>();
     if (Properties.getTriggers(getData().getProperties())) {
       // First set up a match for what we want to have fire as a default in this delegate. List out
       // as a composite match
@@ -105,6 +108,7 @@ public class TechnologyDelegate extends BaseTripleADelegate implements ITechDele
     state.superState = super.saveState();
     state.needToInitialize = needToInitialize;
     state.techs = techs;
+    state.stagedRolled = stagedRolled;
     return state;
   }
 
@@ -114,10 +118,14 @@ public class TechnologyDelegate extends BaseTripleADelegate implements ITechDele
     super.loadState(s.superState);
     needToInitialize = s.needToInitialize;
     techs = s.techs;
+    stagedRolled = s.stagedRolled == null ? new HashSet<>() : s.stagedRolled;
   }
 
   @Override
   public boolean delegateCurrentlyRequiresUserInput() {
+    if (StagedTechnology.inUse(getData())) {
+      return StagedTechnology.canRoll(getData(), player, stagedRolled);
+    }
     if (!Properties.getTechDevelopment(getData().getProperties())) {
       return false;
     }
@@ -166,6 +174,10 @@ public class TechnologyDelegate extends BaseTripleADelegate implements ITechDele
       final TechnologyFrontier techToRollFor,
       final int newTokens,
       final IntegerMap<GamePlayer> whoPaysHowMuch) {
+    if (StagedTechnology.inUse(getData())) {
+      return new TechResults(
+          "Technology is researched in stages: choose the technologies to roll for");
+    }
     int rollCount = techRolls;
     if (Properties.getWW2V3TechModel(getData().getProperties())) {
       rollCount = newTokens;
@@ -291,6 +303,28 @@ public class TechnologyDelegate extends BaseTripleADelegate implements ITechDele
           .playSoundForAll(SoundPath.CLIP_TECHNOLOGY_FAILURE, player);
     }
     return new TechResults(random, remainder, techHits, advancesAsString);
+  }
+
+  @Override
+  public TechResults rollStagedTech(final List<TechnologyFrontier> technologies) {
+    if (!StagedTechnology.inUse(getData())) {
+      return new TechResults("Technology is not researched in stages");
+    }
+    final TechResults results = StagedTechnology.roll(bridge, player, technologies, stagedRolled);
+    if (!results.isError()) {
+      technologies.forEach(t -> stagedRolled.add(t.getName()));
+      if (results.getHits() > 0) {
+        bridge
+            .getSoundChannelBroadcaster()
+            .playSoundForAll(SoundPath.CLIP_TECHNOLOGY_SUCCESSFUL, player);
+      }
+    }
+    return results;
+  }
+
+  /** Staged technology: the technologies the player has rolled for this turn. */
+  public Set<String> getStagedRolled() {
+    return Set.copyOf(stagedRolled);
   }
 
   boolean checkEnoughMoney(final int rolls, final IntegerMap<GamePlayer> whoPaysHowMuch) {
