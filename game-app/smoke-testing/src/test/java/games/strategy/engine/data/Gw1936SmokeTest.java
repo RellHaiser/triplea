@@ -1633,6 +1633,34 @@ class Gw1936SmokeTest {
         ChangeFactory.bombingUnitDamage(IntegerMap.of(Map.of(unit, damage)), List.of(t)));
   }
 
+  /** Rule 1.8: canals join their sea zones for those who hold the canal's land zone. */
+  @Test
+  void canalsAreOpenToTheirHolders() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final Territory a11 = data.getMap().getTerritoryOrNull("A11");
+    Assumptions.assumeTrue(germany != null && a11 != null, "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final Territory a12 = territory(data, "A12");
+    final UnitType destroyer = data.getUnitTypeList().getUnitTypeOrThrow("destroyer");
+    final Unit german = destroyer.create(germany);
+    final Unit british = destroyer.create(britain);
+    a11.getUnitCollection().addAll(List.of(german, british));
+    final var validator =
+        new games.strategy.triplea.delegate.move.validation.MoveValidator(data, true);
+    final Route kiel = new Route(a11, a12);
+    assertThat(validator.validateCanal(kiel, List.of(german), germany)).isNull();
+    assertThat(validator.validateCanal(kiel, List.of(british), britain))
+        .as("Western Germany is German")
+        .isNotNull();
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Western Germany"), britain));
+    assertThat(validator.validateCanal(kiel, List.of(british), britain)).isNull();
+    assertThat(data.getMap().getNeighbors(territory(data, "M7"))).contains(territory(data, "M10"));
+    assertThat(data.getMap().getNeighbors(territory(data, "A14")))
+        .as("the Baltic-White Sea Canal takes one submarine a turn, by a move of its own")
+        .doesNotContain(territory(data, "A9"));
+  }
+
   /** Rule 8.2: technology in stages, rolled for with Major Factories, on the full map. */
   @Test
   void technologyIsResearchedInStages() {
