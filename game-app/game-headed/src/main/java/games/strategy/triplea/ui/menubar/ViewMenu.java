@@ -4,11 +4,13 @@ import games.strategy.engine.data.properties.ColorProperty;
 import games.strategy.engine.data.properties.IEditableProperty;
 import games.strategy.engine.data.properties.NumberProperty;
 import games.strategy.engine.data.properties.PropertiesUi;
+import games.strategy.triplea.delegate.SupplyPaths;
 import games.strategy.triplea.image.MapImage;
 import games.strategy.triplea.image.TileImageFactory;
 import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.ui.FindTerritoryAction;
 import games.strategy.triplea.ui.FlagDrawMode;
+import games.strategy.triplea.ui.SupplyOverlay;
 import games.strategy.triplea.ui.TripleAFrame;
 import games.strategy.triplea.ui.UiContext;
 import games.strategy.triplea.ui.mapdata.MapData;
@@ -63,6 +65,8 @@ final class ViewMenu {
         .addMenuItem(getShowUnitsInStatusBarMenu(frame))
         .addMenuItem(getFlagDisplayModeMenu(frame))
         .addMenuItemIf(mapData.useTerritoryEffectMarkers(), () -> getShowTerritoryEffects(frame))
+        .addMenuItemIf(
+            SupplyPaths.inUse(frame.getGame().getData()), () -> getShowSupplyPaths(frame))
         .addMenuItemIf(
             ClientSetting.showBetaFeatures.getValueOrThrow(), () -> getMapSkinsMenu(frame))
         .addMenuItem(getShowMapDetails(frame))
@@ -364,6 +368,14 @@ final class ViewMenu {
               }
             })
         .build();
+  }
+
+  private static JCheckBoxMenuItem getShowSupplyPaths(final TripleAFrame frame) {
+    final SupplyOverlay overlay = new SupplyOverlay(frame.getGame().getData(), frame.getMapPanel());
+    final JCheckBoxMenuItem box = new JCheckBoxMenuItem("Show Supply Paths");
+    box.setToolTipText(SupplyOverlay.LEGEND);
+    box.addActionListener(e -> overlay.setShown(box.isSelected()));
+    return box;
   }
 
   private static JCheckBoxMenuItem getShowTerritoryEffects(final TripleAFrame frame) {

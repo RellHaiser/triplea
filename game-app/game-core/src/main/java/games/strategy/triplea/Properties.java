@@ -192,6 +192,15 @@ public final class Properties implements Constants {
   }
 
   /**
+   * Supply Paths (e.g. Global War 1936 rule 1.11): traced from a player's home country along
+   * railroads and rivers (TerritoryAttachment railroads, rivers) and between naval facilities
+   * (UnitAttachment supplyRange); see SupplyPaths.
+   */
+  public static boolean getSupplyPaths(final GameProperties properties) {
+    return properties.get(SUPPLY_PATHS, false);
+  }
+
+  /**
    * A factory repaired this turn produces no more this turn than it could at the start of the turn:
    * the repair raises its production from the next turn.
    */

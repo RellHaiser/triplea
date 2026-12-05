@@ -177,6 +177,12 @@ public class UnitAttachment extends DefaultAttachment {
   // techRolls: staged technology rolls this unit gives its owner each turn while undamaged, in a
   // territory its owner holds (e.g. Global War 1936 rule 8.2: one per Major Factory)
   @Getter private int techRolls = 0;
+  // supplyRange: a naval facility's Supply Path range, the sea zones a Supply Path may cross from
+  // it (e.g. Global War 1936 rule 1.11: 2 for minor ports, dockyards and shipyards, 4 for major)
+  @Getter private int supplyRange = 0;
+  // isSurfaceWarship: a naval unit that is neither a submarine nor a transport; three or more of
+  // one alliance blockade Supply Paths (e.g. Global War 1936 rule 9.4.6)
+  @Getter private boolean isSurfaceWarship = false;
   // placedWithoutFactory: placed in any owned land territory held since the start of the turn,
   // without a factory and without using factory capacity (e.g. militia).
   @Getter private boolean placedWithoutFactory = false;
@@ -938,6 +944,25 @@ public class UnitAttachment extends DefaultAttachment {
 
   private void setMaxBuiltPerTurn(final String value) {
     maxBuiltPerTurn = getInt(value);
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setSupplyRange(final Integer value) {
+    supplyRange = value;
+    return this;
+  }
+
+  private void setSupplyRange(final String value) throws GameParseException {
+    supplyRange = getInt(value);
+    if (supplyRange < 0) {
+      throw new GameParseException("supplyRange must not be negative" + thisErrorMsg());
+    }
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setIsSurfaceWarship(final Boolean value) {
+    isSurfaceWarship = value;
+    return this;
   }
 
   @VisibleForTesting
@@ -4108,6 +4133,20 @@ public class UnitAttachment extends DefaultAttachment {
           Optional.of(
               MutableProperty.of(
                   this::setTechRolls, this::setTechRolls, this::getTechRolls, () -> techRolls = 0));
+      case "supplyRange" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setSupplyRange,
+                  this::setSupplyRange,
+                  this::getSupplyRange,
+                  () -> supplyRange = 0));
+      case "isSurfaceWarship" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setIsSurfaceWarship,
+                  this::isSurfaceWarship,
+                  () -> isSurfaceWarship = false));
       case "placedWithoutFactory" ->
           Optional.of(
               MutableProperty.ofMapper(

@@ -101,7 +101,8 @@ public class BattleTracker implements Serializable {
           Tuple<Tuple<GamePlayer, GamePlayer>, Tuple<RelationshipType, RelationshipType>>>
       relationshipChangesThisTurn = new ArrayList<>();
 
-  void addToConquered(final Territory territory) {
+  @VisibleForTesting
+  public void addToConquered(final Territory territory) {
     conquered.add(territory);
   }
 

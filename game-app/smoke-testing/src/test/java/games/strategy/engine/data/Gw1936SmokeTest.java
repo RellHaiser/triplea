@@ -40,6 +40,7 @@ import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.PurchaseDelegate;
 import games.strategy.triplea.delegate.ShipRepairs;
 import games.strategy.triplea.delegate.StagedTechnology;
+import games.strategy.triplea.delegate.SupplyPaths;
 import games.strategy.triplea.delegate.TechAdvance;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
@@ -1631,6 +1632,106 @@ class Gw1936SmokeTest {
       final GameData data, final Unit unit, final Territory t, final int damage) {
     data.performChange(
         ChangeFactory.bombingUnitDamage(IntegerMap.of(Map.of(unit, damage)), List.of(t)));
+  }
+
+  /**
+   * Rule 1.11's example: Great Britain traces a Supply Path to Cape Town from its Major Shipyard in
+   * Southern England on A21, three sea zones to the Major Dockyard in Gibraltar on A44, four to the
+   * Minor Port in St. Helena on A53, and one more to Cape Town. Only those facilities are kept.
+   */
+  @Test
+  void supplyPathsFollowTheRulebookExample() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(SupplyPaths.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final Territory a21 = territory(data, "A21");
+    final Territory gibraltar = territory(data, "Gibraltar");
+    final Territory capeTown = territory(data, "Cape Town");
+    for (final Territory t : data.getMap().getTerritories()) {
+      t.getUnitCollection()
+          .removeAll(
+              t.getMatches(
+                  u ->
+                      u.getUnitAttachment().getSupplyRange() > 0
+                          && !(t.getName().equals("Southern England")
+                              && u.getSeaFacing().equals(List.of(a21)))
+                          && !t.equals(gibraltar)
+                          && !t.equals(capeTown)));
+    }
+    // the example's Minor Port in St. Helena (not among the board's starting facilities)
+    final Territory stHelena = territory(data, "Saint Helena");
+    final Unit port = data.getUnitTypeList().getUnitTypeOrThrow("port_minor").create(britain);
+    stHelena.getUnitCollection().add(port);
+    data.performChange(
+        ChangeFactory.unitPropertyChange(
+            port, List.of(territory(data, "A53")), Unit.PropertyName.SEA_FACING));
+
+    SupplyPaths.Supply supply = SupplyPaths.of(data, britain);
+    assertThat(supply.land()).contains(capeTown, gibraltar, stHelena);
+    assertThat(supply.sea().stream().map(Territory::getName))
+        .contains("A21", "A28", "A35", "A44", "A46", "A48", "A51", "A53", "A54");
+
+    stHelena.getUnitCollection().remove(port);
+    assertThat(SupplyPaths.of(data, britain).land())
+        .as("Gibraltar's range ends at A53")
+        .doesNotContain(capeTown);
+    stHelena.getUnitCollection().add(port);
+
+    // three German surface warships at war with Britain blockade A53 and the port on it
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    declareWar(data, germany, britain);
+    final Territory a53 = territory(data, "A53");
+    a53.getUnitCollection()
+        .addAll(data.getUnitTypeList().getUnitTypeOrThrow("destroyer").create(3, germany));
+    supply = SupplyPaths.of(data, britain);
+    assertThat(supply.blockaded()).contains(a53);
+    assertThat(supply.land()).doesNotContain(capeTown, stHelena);
+    a53.getUnitCollection().removeAll(a53.getMatches(u -> u.getOwner().equals(germany)));
+    assertThat(SupplyPaths.of(data, britain).land()).contains(capeTown);
+
+    data.getBattleDelegate().getBattleTracker().addToConquered(gibraltar);
+    assertThat(SupplyPaths.of(data, britain).land())
+        .as("Gibraltar taken this turn")
+        .doesNotContain(gibraltar, capeTown);
+  }
+
+  /** Rule 1.11 by land, and through the Kiel canal as a river (rule 1.8), for Germany. */
+  @Test
+  void germanSupplyPathsByRailAndThroughTheKielCanal() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(SupplyPaths.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final SupplyPaths.Supply supply = SupplyPaths.of(data, germany);
+    assertThat(supply.land().stream().map(Territory::getName))
+        .contains("Berlin", "Western Germany", "Eastern Germany", "Königsberg", "Bavaria")
+        .doesNotContain("Austria", "Netherlands", "West Poland");
+    assertThat(supply.sea().stream().map(Territory::getName)).contains("A11", "A12");
+    // railroads and rivers survive a copy of the game (saved games, the battle calculator)
+    final GameData copy =
+        games.strategy.engine.framework.GameDataUtils.cloneGameData(
+                data, games.strategy.engine.framework.GameDataManager.Options.forSaveGame())
+            .orElseThrow();
+    assertThat(SupplyPaths.of(copy, copy.getPlayerList().getPlayerId("Germany")).land().size())
+        .isEqualTo(supply.land().size());
+
+    // only Eastern Germany's shipyard on A12, with a range of 1: A11 lies through the canal
+    final Territory a11 = territory(data, "A11");
+    final Territory easternGermany = territory(data, "Eastern Germany");
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (!t.equals(easternGermany)) {
+        t.getUnitCollection()
+            .removeAll(t.getMatches(u -> u.getUnitAttachment().getSupplyRange() > 0));
+      }
+    }
+    data.getUnitTypeList()
+        .getUnitTypeOrThrow("shipyard_major")
+        .getUnitAttachment()
+        .setSupplyRange(1);
+    assertThat(SupplyPaths.of(data, germany).sea()).contains(a11);
+    data.getBattleDelegate().getBattleTracker().addToConquered(territory(data, "Western Germany"));
+    assertThat(SupplyPaths.of(data, germany).sea())
+        .as("the canal's zone taken this turn")
+        .doesNotContain(a11);
   }
 
   /** Rule 1.8: canals join their sea zones for those who hold the canal's land zone. */

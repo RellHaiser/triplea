@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -76,6 +77,13 @@ public class TerritoryAttachment extends DefaultAttachment {
   // Border defenses here guard the whole territory, whatever they face (Global War 1936 rule 1.10:
   // cities and Special Fortification Areas); no facing is chosen when they are placed.
   @Getter private boolean wholeZoneBorderDefense = false;
+  // Railroads and rivers (e.g. Global War 1936 rules 1.6, 1.11, 13.2.8): the neighbours across a
+  // border a railroad crosses, or that a river joins this territory to. Supply Paths travel along
+  // them. broadGauge: this territory's railroads are broad gauge. Kept by name: territories that
+  // refer to each other along a whole railway would nest too deep for serialization.
+  private @Nullable Set<String> railroads = null;
+  private @Nullable Set<String> rivers = null;
+  @Getter private boolean broadGauge = false;
   private @Nullable List<String> whenCapturedByGoesTo = null;
   private @Nullable ResourceCollection resources = null;
 
@@ -678,6 +686,88 @@ public class TerritoryAttachment extends DefaultAttachment {
     borderTerritoryEffect = null;
   }
 
+  public Set<Territory> getRailroads() {
+    return territories(railroads);
+  }
+
+  public Set<Territory> getRivers() {
+    return territories(rivers);
+  }
+
+  private Set<Territory> territories(final @Nullable Set<String> names) {
+    if (names == null) {
+      return Set.of();
+    }
+    final Set<Territory> out = new LinkedHashSet<>();
+    for (final String name : names) {
+      out.add(getData().getMap().getTerritoryOrThrow(name));
+    }
+    return out;
+  }
+
+  private static @Nullable Set<String> names(final @Nullable Set<Territory> value) {
+    if (value == null || value.isEmpty()) {
+      return null;
+    }
+    final Set<String> out = new LinkedHashSet<>();
+    value.forEach(t -> out.add(t.getName()));
+    return out;
+  }
+
+  /** "Picardy:Paris": neighbours, joined to this territory by a railroad or a river. */
+  private @Nullable Set<String> parseNeighbours(final String option, final String value)
+      throws GameParseException {
+    final Set<String> out = new LinkedHashSet<>();
+    for (final String name : splitOnColon(value)) {
+      final Territory t =
+          getTerritory(name)
+              .orElseThrow(
+                  () -> new GameParseException("No territory named: " + name + thisErrorMsg()));
+      final Territory self = (Territory) getAttachedTo();
+      if (self != null && !getData().getMap().getNeighbors(self).contains(t)) {
+        throw new GameParseException(option + ": " + name + " is not a neighbour" + thisErrorMsg());
+      }
+      out.add(t.getName());
+    }
+    return out.isEmpty() ? null : out;
+  }
+
+  private void setRailroads(final String value) throws GameParseException {
+    railroads = parseNeighbours("railroads", value);
+  }
+
+  private void setRailroads(final Set<Territory> value) {
+    railroads = names(value);
+  }
+
+  private void setRivers(final String value) throws GameParseException {
+    rivers = parseNeighbours("rivers", value);
+  }
+
+  private void setRivers(final Set<Territory> value) {
+    rivers = names(value);
+  }
+
+  @VisibleForTesting
+  public TerritoryAttachment setRailroadsForTesting(final Set<Territory> value) {
+    setRailroads(value);
+    return this;
+  }
+
+  @VisibleForTesting
+  public TerritoryAttachment setRiversForTesting(final Set<Territory> value) {
+    setRivers(value);
+    return this;
+  }
+
+  private void setBroadGauge(final boolean value) {
+    broadGauge = value;
+  }
+
+  private void setBroadGauge(final String value) {
+    broadGauge = getBool(value);
+  }
+
   private void setWholeZoneBorderDefense(final boolean value) {
     wholeZoneBorderDefense = value;
   }
@@ -1070,6 +1160,24 @@ public class TerritoryAttachment extends DefaultAttachment {
                   this::setWholeZoneBorderDefense,
                   this::isWholeZoneBorderDefense,
                   this::resetWholeZoneBorderDefense));
+      case "railroads" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setRailroads,
+                  this::setRailroads,
+                  this::getRailroads,
+                  () -> railroads = null));
+      case "rivers" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setRivers, this::setRivers, this::getRivers, () -> rivers = null));
+      case "broadGauge" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setBroadGauge,
+                  this::setBroadGauge,
+                  this::isBroadGauge,
+                  () -> broadGauge = false));
       case "borderDefense" ->
           Optional.of(
               MutableProperty.of(
