@@ -201,6 +201,14 @@ public final class Properties implements Constants {
   }
 
   /**
+   * Strategic Rail Movement (e.g. Global War 1936 rule 11.2): each rail region's capacity, as
+   * "region:capacity:region:capacity..."; empty for none. See StrategicRail.
+   */
+  public static String getStrategicRailCapacities(final GameProperties properties) {
+    return properties.get(STRATEGIC_RAIL_CAPACITIES, "");
+  }
+
+  /**
    * Naval units are placed at shipyards (UnitAttachment isShipyard) into the sea zones they face,
    * using the repair slots the shipyard has left this turn; factories place no naval units (e.g.
    * Global War 1936 rules 12.1, 13.2.5). See ShipyardProduction.

@@ -21,6 +21,7 @@ import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
 import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
+import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProUpgradeUtils;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
@@ -33,6 +34,7 @@ import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
 import games.strategy.triplea.delegate.PlaceDelegate;
 import games.strategy.triplea.delegate.PlacementLimits;
@@ -40,10 +42,12 @@ import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.PurchaseDelegate;
 import games.strategy.triplea.delegate.ShipRepairs;
 import games.strategy.triplea.delegate.StagedTechnology;
+import games.strategy.triplea.delegate.StrategicRail;
 import games.strategy.triplea.delegate.SupplyPaths;
 import games.strategy.triplea.delegate.TechAdvance;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
+import games.strategy.triplea.delegate.UndoableMove;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.BattleTracker;
 import games.strategy.triplea.delegate.battle.MustFightBattle;
@@ -1932,6 +1936,143 @@ class Gw1936SmokeTest {
     }
     assertThat(bonus.apply(shipInA11)).isZero();
     assertThat(bonus.apply(subInA11)).isEqualTo(1);
+  }
+
+  /**
+   * Rules 11.2 and 11.2.1 on the full map: in non-combat movement, units that have not moved go any
+   * distance by rail through zones held since the start of the turn, within each region's capacity
+   * (Europe 4, the Soviet Union 2), a unit crossing regions using capacity in both; not across a
+   * change of gauge without Improved Logistics, which adds 1 to every capacity.
+   */
+  @Test
+  void strategicRailMovesWithinEachRegionsCapacity() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(StrategicRail.inUse(data), "the full map only");
+    assertThat(StrategicRail.capacities(data))
+        .containsEntry("Europe", 4)
+        .containsEntry("Soviet Union", 2)
+        .containsEntry("Asia", 1)
+        .hasSize(7);
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", germany);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final Territory bavaria = territory(data, "Bavaria");
+    final Territory berlin = territory(data, "Berlin");
+    final Territory easternGermany = territory(data, "Eastern Germany");
+    final List<Unit> troops = infantry.create(8, germany);
+    bavaria.getUnitCollection().addAll(troops);
+    final Function<List<Unit>, java.util.Optional<String>> toEasternGermany =
+        units ->
+            moves.performMove(
+                new MoveDescription(units, new Route(bavaria, berlin, easternGermany)));
+
+    // one step is an ordinary move; two by rail, using all the units' movement
+    assertThat(
+            moves.performMove(
+                new MoveDescription(troops.subList(0, 1), new Route(bavaria, berlin))))
+        .isEmpty();
+    assertThat(moves.getMovesMade().get(0).isStrategicRail()).isFalse();
+    assertThat(toEasternGermany.apply(troops.subList(1, 4))).isEmpty();
+    assertThat(moves.getMovesMade().get(1).isStrategicRail()).isTrue();
+    assertThat(troops.get(1).getMovementLeft()).isNotPositive();
+    assertThat(easternGermany.getUnits()).contains(troops.get(1));
+    assertThat(StrategicRail.left(data, germany, moves.getMovesMade())).containsEntry("Europe", 1);
+    assertThat(toEasternGermany.apply(troops.subList(4, 6))).as("Europe's capacity").isPresent();
+    assertThat(toEasternGermany.apply(troops.subList(4, 5))).isEmpty();
+    assertThat(toEasternGermany.apply(troops.subList(5, 6))).as("Europe's capacity").isPresent();
+    assertThat(
+            moves.performMove(
+                new MoveDescription(
+                    troops.subList(1, 2), new Route(easternGermany, berlin, bavaria))))
+        .as("a unit that has moved")
+        .isPresent();
+
+    // through West Poland, held since the start of the turn, to Königsberg; not if taken this turn
+    final GameData fresh = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germans = fresh.getPlayerList().getPlayerId("Germany");
+    fresh.getSequence().setRoundAndStep(1, "Non Combat Move", germans);
+    final MoveDelegate delegate = (MoveDelegate) fresh.getMoveDelegate();
+    delegate.setDelegateBridgeAndPlayer(bridge(fresh, germans, 0));
+    for (final String name : List.of("West Poland", "Latvia", "Estonia", "Leningrad")) {
+      final Territory t = territory(fresh, name);
+      fresh.performChange(ChangeFactory.changeOwner(t, germans));
+      t.getUnitCollection().removeAll(t.getUnits());
+    }
+    final List<Unit> army = infantry.create(8, germans);
+    territory(fresh, "Eastern Germany").getUnitCollection().addAll(army);
+    final Route toKonigsberg =
+        new Route(
+            territory(fresh, "Eastern Germany"),
+            territory(fresh, "West Poland"),
+            territory(fresh, "Königsberg"));
+    fresh.getBattleDelegate().getBattleTracker().addToConquered(territory(fresh, "West Poland"));
+    assertThat(delegate.performMove(new MoveDescription(army.subList(0, 1), toKonigsberg)))
+        .as("West Poland taken this turn")
+        .isPresent();
+    fresh.getBattleDelegate().getBattleTracker().clear();
+    assertThat(delegate.performMove(new MoveDescription(army.subList(0, 1), toKonigsberg)))
+        .isEmpty();
+
+    // Latvia to Leningrad: a change of gauge, and from Europe into the Soviet Union
+    final List<Unit> baltic = infantry.create(4, germans);
+    final Territory latvia = territory(fresh, "Latvia");
+    latvia.getUnitCollection().addAll(baltic);
+    final Route toLeningrad =
+        new Route(latvia, territory(fresh, "Estonia"), territory(fresh, "Leningrad"));
+    assertThat(delegate.performMove(new MoveDescription(baltic.subList(0, 1), toLeningrad)))
+        .as("a change of gauge")
+        .isPresent();
+    final TechAdvance logistics =
+        TechAdvance.getTechAdvances(fresh.getTechnologyFrontier()).stream()
+            .filter(a -> a.getName().equals("Improved Logistics"))
+            .findFirst()
+            .orElseThrow();
+    TechTracker.addAdvance(germans, bridge(fresh, germans, 0), logistics);
+    assertThat(StrategicRail.capacity(fresh, germans, "Soviet Union")).isEqualTo(3);
+    assertThat(delegate.performMove(new MoveDescription(baltic.subList(0, 3), toLeningrad)))
+        .isEmpty();
+    assertThat(StrategicRail.left(fresh, germans, delegate.getMovesMade()))
+        .as("Europe 5 less 1 and 3; the Soviet Union 3 less 3")
+        .containsEntry("Europe", 1)
+        .containsEntry("Soviet Union", 0);
+    assertThat(delegate.performMove(new MoveDescription(baltic.subList(3, 4), toLeningrad)))
+        .isPresent();
+  }
+
+  /**
+   * The AI's Strategic Rail Movement: at war with Japan, the USSR rails idle units from behind the
+   * front to its zones facing Japan's army in Manchuria, within the Soviet Union's capacity of 2.
+   */
+  @Test
+  void aiMovesRearUnitsByRailToTheFront() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(StrategicRail.inUse(data), "the full map only");
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    declareWar(data, ussr, japan);
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", ussr);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge(data, ussr, 0));
+    territory(data, "Northern Manchuria")
+        .getUnitCollection()
+        .addAll(data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(10, japan));
+
+    assertThat(ProStrategicRail.move(data, ussr, moves)).isTrue();
+    final List<UndoableMove> rail =
+        moves.getMovesMade().stream().filter(UndoableMove::isStrategicRail).toList();
+    assertThat(rail.stream().mapToInt(m -> m.getUnits().size()).sum()).isEqualTo(2);
+    for (final UndoableMove move : rail) {
+      assertThat(
+              data.getMap().getNeighbors(move.getEnd()).stream()
+                  .anyMatch(t -> t.isOwnedBy(japan) && !t.isWater()))
+          .as("%s faces Japan", move.getEnd())
+          .isTrue();
+      assertThat(
+              data.getMap().getDistance(move.getStart(), move.getEnd(), Matches.territoryIsLand()))
+          .isGreaterThanOrEqualTo(2);
+    }
   }
 
   /** Rule 1.8: canals join their sea zones for those who hold the canal's land zone. */

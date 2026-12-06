@@ -45,6 +45,8 @@ public class UndoableMove extends AbstractUndoableMove {
   // transports unloaded by this move
   private final Set<Unit> unloaded = new HashSet<>();
   @Getter private final Route route;
+  // made by Strategic Rail Movement (StrategicRail)
+  @Getter @Setter private boolean strategicRail;
 
   public UndoableMove(final Collection<Unit> units, final Route route) {
     super(new CompositeChange(), units);

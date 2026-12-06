@@ -33,11 +33,12 @@ import lombok.experimental.UtilityClass;
  *       rivers), into land zones held since the start of the turn.
  *   <li>By sea, from a naval facility (UnitAttachment supplyRange &gt; 0) in a land zone the path
  *       reached: the path enters a sea zone the facility faces ({@link Unit#getSeaFacing()}, or any
- *       beside it) free, then crosses up to supplyRange more sea zones. Another facility facing a
- *       sea zone on the way refreshes the range to its own. The path lands at a facility facing the
- *       sea zone it is in, free, and goes on by land; once it has landed it crosses no more sea.
- *       Through a canal (CanalAttachment), whether or not ships may move through it, only while the
- *       canal's land territories are held since the start of the turn.
+ *       beside it) free, then crosses up to supplyRange more sea zones (more with technology:
+ *       TechAbilityAttachment supplyRangeBonus). Another facility facing a sea zone on the way
+ *       refreshes the range to its own. The path lands at a facility facing the sea zone it is in,
+ *       free, and goes on by land; once it has landed it crosses no more sea. Through a canal
+ *       (CanalAttachment), whether or not ships may move through it, only while the canal's land
+ *       territories are held since the start of the turn.
  *   <li>Held: possessed by the player, by a player that gives it its units (e.g. the British
  *       Commonwealth), or by an ally, since the start of the turn (not conquered this turn). Naval
  *       facilities must also be undamaged and the player's, such a giver's or an ally's.
@@ -65,9 +66,10 @@ public final class SupplyPaths {
     }
   }
 
-  private record Facility(Unit unit, Territory zone, List<Territory> seas) {
+  /** A usable naval facility; its range includes the player's technology (rangeBonus). */
+  private record Facility(Unit unit, Territory zone, List<Territory> seas, int rangeBonus) {
     int range() {
-      return unit.getUnitAttachment().getSupplyRange();
+      return unit.getUnitAttachment().getSupplyRange() + rangeBonus;
     }
   }
 
@@ -271,6 +273,7 @@ public final class SupplyPaths {
       final Predicate<Territory> held,
       final Set<Territory> blockaded) {
     final List<Facility> out = new ArrayList<>();
+    final int rangeBonus = data.getTechTracker().getSupplyRangeBonus(player);
     for (final Territory t : data.getMap().getTerritories()) {
       if (!held.test(t)) {
         continue;
@@ -289,7 +292,7 @@ public final class SupplyPaths {
         if (seas.isEmpty() || blockaded.containsAll(seas)) {
           continue;
         }
-        out.add(new Facility(u, t, seas));
+        out.add(new Facility(u, t, seas, rangeBonus));
       }
     }
     return out;

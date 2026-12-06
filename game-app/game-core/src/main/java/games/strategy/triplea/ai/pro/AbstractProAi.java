@@ -25,6 +25,7 @@ import games.strategy.triplea.ai.pro.util.ProCasualtyUtils;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.ai.pro.util.ProPurchaseUtils;
+import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProTransportUtils;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.delegate.DiceRoll;
@@ -167,6 +168,11 @@ public abstract class AbstractProAi extends AbstractAi {
     boolean didCombatMove = false;
     boolean didNonCombatMove = false;
     if (nonCombat) {
+      // Strategic Rail Movement first, so that the moves are planned with the units in place
+      if (ProStrategicRail.move(data, player, moveDel)) {
+        initializeData();
+        prepareData(data);
+      }
       nonCombatMoveAi.doNonCombatMove(storedFactoryMoveMap, storedPurchaseTerritories, moveDel);
       storedFactoryMoveMap = null;
       didNonCombatMove = true;

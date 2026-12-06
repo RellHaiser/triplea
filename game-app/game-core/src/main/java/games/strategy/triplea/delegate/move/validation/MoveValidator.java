@@ -26,6 +26,7 @@ import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MoveDelegate;
+import games.strategy.triplea.delegate.StrategicRail;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.TransportTracker;
@@ -113,12 +114,50 @@ public class MoveValidator {
     this.assumedControlledCanalTerritories = assumedControlledCanalTerritories;
   }
 
+  /** Validates the specified move as an ordinary move (not by Strategic Rail Movement). */
   public MoveValidationResult validateMove(final MoveDescription move, final GamePlayer player) {
-    return validateMove(move, player, List.of());
+    return validateOrdinaryMove(move, player, List.of());
   }
 
-  /** Validates the specified move. */
+  /**
+   * Validates the specified move: an ordinary move, or in non-combat movement one the units may
+   * make by Strategic Rail Movement ({@link StrategicRail}) within this turn's capacity, counted
+   * from {@code undoableMoves}.
+   */
   public MoveValidationResult validateMove(
+      final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    final MoveValidationResult result = validateOrdinaryMove(move, player, undoableMoves);
+    if (!result.isMoveValid() && railRoute(move, player, undoableMoves).isPresent()) {
+      return new MoveValidationResult();
+    }
+    return result;
+  }
+
+  /**
+   * The route the units take by Strategic Rail Movement ({@link StrategicRail}) when the move is
+   * not an ordinary one but they may make it by rail; empty otherwise.
+   */
+  public Optional<Route> strategicRailRoute(
+      final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    if (!isNonCombat
+        || !StrategicRail.inUse(data)
+        || validateOrdinaryMove(move, player, undoableMoves).isMoveValid()) {
+      return Optional.empty();
+    }
+    return railRoute(move, player, undoableMoves);
+  }
+
+  private Optional<Route> railRoute(
+      final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    if (!isNonCombat
+        || !move.getUnitsToSeaTransports().isEmpty()
+        || !move.getAirTransportsDependents().isEmpty()) {
+      return Optional.empty();
+    }
+    return StrategicRail.route(data, player, move.getUnits(), move.getRoute(), undoableMoves);
+  }
+
+  private MoveValidationResult validateOrdinaryMove(
       final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
     final Collection<Unit> units = move.getUnits();
     final Route route = move.getRoute();

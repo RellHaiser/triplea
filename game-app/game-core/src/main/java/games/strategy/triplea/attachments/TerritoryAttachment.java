@@ -84,6 +84,9 @@ public class TerritoryAttachment extends DefaultAttachment {
   private @Nullable Set<String> railroads = null;
   private @Nullable Set<String> rivers = null;
   @Getter private boolean broadGauge = false;
+  // the region of the map this territory's Strategic Rail Movement counts against (e.g. Global War
+  // 1936 rule 11.2); see StrategicRail
+  @Getter private @Nullable String railRegion = null;
   private @Nullable List<String> whenCapturedByGoesTo = null;
   private @Nullable ResourceCollection resources = null;
 
@@ -764,6 +767,11 @@ public class TerritoryAttachment extends DefaultAttachment {
     broadGauge = value;
   }
 
+  @VisibleForTesting
+  public void setRailRegion(final @Nullable String value) {
+    railRegion = value;
+  }
+
   private void setBroadGauge(final String value) {
     broadGauge = getBool(value);
   }
@@ -1171,6 +1179,10 @@ public class TerritoryAttachment extends DefaultAttachment {
           Optional.of(
               MutableProperty.of(
                   this::setRivers, this::setRivers, this::getRivers, () -> rivers = null));
+      case "railRegion" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setRailRegion, this::getRailRegion, () -> railRegion = null));
       case "broadGauge" ->
           Optional.of(
               MutableProperty.of(

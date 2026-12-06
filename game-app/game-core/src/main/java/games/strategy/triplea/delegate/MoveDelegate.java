@@ -620,15 +620,19 @@ public class MoveDelegate extends AbstractMoveDelegate {
   }
 
   @Override
-  public Optional<String> performMove(final MoveDescription move) {
+  public Optional<String> performMove(final MoveDescription requested) {
     final GameData data = getData();
 
     // the reason we use this, is if we are in edit mode, we may have a different unit owner than
     // the current player
-    final GamePlayer player = getUnitsOwner(move.getUnits());
-    final MoveValidationResult result =
-        new MoveValidator(data, GameStepPropertiesHelper.isNonCombatMove(data, false))
-            .validateMove(move, player, movesToUndo);
+    final GamePlayer player = getUnitsOwner(requested.getUnits());
+    final MoveValidator validator =
+        new MoveValidator(data, GameStepPropertiesHelper.isNonCombatMove(data, false));
+    // a move by Strategic Rail Movement goes along the rail route
+    final Optional<Route> railRoute = validator.strategicRailRoute(requested, player, movesToUndo);
+    final MoveDescription move =
+        railRoute.map(r -> new MoveDescription(requested.getUnits(), r)).orElse(requested);
+    final MoveValidationResult result = validator.validateMove(move, player, movesToUndo);
     final StringBuilder errorMsg = new StringBuilder(100);
     final int numProblems = result.getTotalWarningCount() - (result.hasError() ? 0 : 1);
     final String numErrorsMsg =
@@ -680,9 +684,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
     // do the move
     final Route route = move.getRoute();
     final UndoableMove currentMove = new UndoableMove(move.getUnits(), move.getRoute());
+    currentMove.setStrategicRail(railRoute.isPresent());
     final String transcriptText =
         MyFormatter.unitsToTextNoOwner(move.getUnits())
-            + " moved from "
+            + (railRoute.isPresent() ? " moved by rail from " : " moved from ")
             + route.getStart().getName()
             + " to "
             + route.getEnd().getName();

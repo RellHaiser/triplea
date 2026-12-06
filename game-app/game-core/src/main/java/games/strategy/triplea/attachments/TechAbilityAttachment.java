@@ -78,6 +78,12 @@ public class TechAbilityAttachment extends DefaultAttachment {
   @Getter private int stageNotBeforeRound = -1;
   // extra repair slots (UnitAttachment repairSlots) for the owner's units of a type
   private @Nullable IntegerMap<UnitType> repairSlotsBonus = null;
+  // Strategic Rail Movement and Supply Paths (e.g. Global War 1936's Improved Logistics): more
+  // units moved by rail in every region, rail moves across a change of gauge, and more sea zones
+  // a Supply Path crosses from each naval facility
+  @Getter private int railCapacityBonus = 0;
+  @Getter private boolean crossesRailGauges = false;
+  @Getter private int supplyRangeBonus = 0;
   // when the advance is gained, the player's units of a type become another type ("from:to")
   private @Nullable Map<UnitType, UnitType> unitsBecome = null;
 
@@ -700,6 +706,21 @@ public class TechAbilityAttachment extends DefaultAttachment {
     stageNotBeforeRound = value;
   }
 
+  @VisibleForTesting
+  public void setRailCapacityBonus(final Integer value) {
+    railCapacityBonus = value;
+  }
+
+  @VisibleForTesting
+  public void setCrossesRailGauges(final Boolean value) {
+    crossesRailGauges = value;
+  }
+
+  @VisibleForTesting
+  public void setSupplyRangeBonus(final Integer value) {
+    supplyRangeBonus = value;
+  }
+
   private void setRepairSlotsBonus(final String value) throws GameParseException {
     if (repairSlotsBonus == null) {
       repairSlotsBonus = new IntegerMap<>();
@@ -1113,6 +1134,27 @@ public class TechAbilityAttachment extends DefaultAttachment {
                   this::setStageNotBeforeRound,
                   this::getStageNotBeforeRound,
                   () -> stageNotBeforeRound = -1));
+      case "railCapacityBonus" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setRailCapacityBonus,
+                  this::getRailCapacityBonus,
+                  () -> railCapacityBonus = 0));
+      case "crossesRailGauges" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setCrossesRailGauges,
+                  this::isCrossesRailGauges,
+                  () -> crossesRailGauges = false));
+      case "supplyRangeBonus" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setSupplyRangeBonus,
+                  this::getSupplyRangeBonus,
+                  () -> supplyRangeBonus = 0));
       case "repairSlotsBonus" ->
           Optional.of(
               MutableProperty.of(

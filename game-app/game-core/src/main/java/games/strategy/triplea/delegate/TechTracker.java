@@ -115,6 +115,32 @@ public class TechTracker {
     return getCached(player, type, "getRepairSlotsBonus", getter);
   }
 
+  /** More units the player may move by rail in each region (TechAbilityAttachment). */
+  public int getRailCapacityBonus(GamePlayer player) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(TechAbilityAttachment::getRailCapacityBonus)
+        .sum();
+  }
+
+  /** Whether the player's rail moves cross a change of gauge (TechAbilityAttachment). */
+  public boolean crossesRailGauges(GamePlayer player) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .anyMatch(TechAbilityAttachment::isCrossesRailGauges);
+  }
+
+  /** More sea zones the player's Supply Paths cross from each naval facility. */
+  public int getSupplyRangeBonus(GamePlayer player) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(TechAbilityAttachment::getSupplyRangeBonus)
+        .sum();
+  }
+
   public boolean canBlitz(GamePlayer player, UnitType type) {
     final BooleanSupplier getter =
         () -> getUnitAbilitiesGained(TechAbilityAttachment.ABILITY_CAN_BLITZ, type, player);

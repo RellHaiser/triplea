@@ -173,7 +173,10 @@ public class MovePerformer implements Serializable {
             final CompositeChange change = new CompositeChange();
 
             // markFuelCostResourceChange must be done before we load/unload units
-            change.add(Route.getFuelChanges(units, route, gamePlayer, data));
+            final boolean byRail = currentMove.isStrategicRail();
+            if (!byRail) {
+              change.add(Route.getFuelChanges(units, route, gamePlayer, data));
+            }
 
             markTransportsMovement(arrived, transporting, route);
             if (!arrived.isEmpty() && route.anyMatch(mustFightThrough)) {
@@ -302,7 +305,11 @@ public class MovePerformer implements Serializable {
               }
             }
             // mark movement
-            final Change moveChange = markMovementChange(arrived, route, gamePlayer);
+            // a move by rail uses all the units' movement
+            final Change moveChange =
+                byRail
+                    ? ChangeFactory.markNoMovementChange(arrived)
+                    : markMovementChange(arrived, route, gamePlayer);
             change.add(moveChange);
             // actually move the units
             final Change remove = ChangeFactory.removeUnits(route.getStart(), units);
@@ -312,7 +319,7 @@ public class MovePerformer implements Serializable {
             currentMove.addChange(change);
             currentMove.setDescription(
                 MyFormatter.unitsToTextNoOwner(arrived)
-                    + " moved from "
+                    + (byRail ? " moved by rail from " : " moved from ")
                     + route.getStart().getName()
                     + " to "
                     + route.getEnd().getName());
