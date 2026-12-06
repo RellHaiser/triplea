@@ -67,6 +67,12 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
   // a list of CompositeChanges
   protected List<UndoablePlacement> placements = new ArrayList<>();
 
+  // the placing player's Supply Paths, kept while nothing they depend on changes
+  private record SupplyKey(GameData data, GamePlayer player, int round, int step, int placed) {}
+
+  private @Nullable SupplyKey supplyKey = null;
+  private @Nullable SupplyPaths.Supply supply = null;
+
   public void initialize(final String name) {
     initialize(name, name);
   }
@@ -146,6 +152,43 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
       alreadyProducedUnits.addAll(produced.get(t));
     }
     return alreadyProducedUnits;
+  }
+
+  /**
+   * Whether {@code t} is in {@code player}'s Supply Paths (e.g. Global War 1936 rules 12.1, 12.3);
+   * always when the game has none.
+   */
+  protected boolean inSupply(final Territory t, final GamePlayer player) {
+    if (!SupplyPaths.inUse(getData())) {
+      return true;
+    }
+    final SupplyKey key =
+        new SupplyKey(
+            getData(),
+            player,
+            getData().getSequence().getRound(),
+            getData().getSequence().getStepIndex(),
+            placements.size());
+    if (!key.equals(supplyKey) || supply == null) {
+      supply = SupplyPaths.of(getData(), player);
+      supplyKey = key;
+    }
+    return supply.reaches(t);
+  }
+
+  /**
+   * The naval units placed this turn from {@code producer}, by the sea zone they were placed in.
+   */
+  private Map<Territory, List<Unit>> seaPlacedFrom(final Territory producer) {
+    final Map<Territory, List<Unit>> out = new HashMap<>();
+    for (final UndoablePlacement placement : placements) {
+      if (producer.equals(placement.getProducerTerritory())
+          && placement.getPlaceTerritory().isWater()) {
+        out.computeIfAbsent(placement.getPlaceTerritory(), k -> new ArrayList<>())
+            .addAll(placement.getUnits());
+      }
+    }
+    return out;
   }
 
   @Override
@@ -349,6 +392,9 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
    */
   private List<Unit> upgradeSources(
       final UnitType token, final Territory to, final GamePlayer player) {
+    if (!inSupply(to, player)) {
+      return List.of(); // rule 12.3: an upgrade needs a Supply Path to the unit
+    }
     final Collection<Unit> candidates = unitsAtStartOfStepInTerritory(to);
     for (final UndoablePlacement placement : placements) {
       candidates.removeAll(placement.getCreatedUnits());
@@ -414,6 +460,16 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
                 target,
                 UnitUtils.getHowMuchCanUnitProduce(old, at, true, true),
                 Unit.PropertyName.PRODUCTION_LIMIT));
+      } else if (ShipyardProduction.hasProductionLimit(target.getType())) {
+        // an upgraded dockyard or shipyard keeps this turn the slots it had
+        change.add(
+            ChangeFactory.unitPropertyChange(
+                target,
+                ShipyardProduction.slotsNow(getData(), old),
+                Unit.PropertyName.PRODUCTION_LIMIT));
+        change.add(
+            ChangeFactory.unitPropertyChange(
+                target, old.getRepairSlotsUsed(), Unit.PropertyName.REPAIR_SLOTS_USED));
       }
       change.add(ChangeFactory.removeUnits(at, List.of(old)));
       upgraded.add(old);
@@ -925,6 +981,34 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
           String.format(
               "%s was conquered this turn and cannot produce till next turn", producer.getName()));
     }
+    if (ShipyardProduction.inUse(getData()) && to.isWater()) {
+      // naval units are placed at shipyards beside the sea zone (e.g. Global War 1936 rule 12.1)
+      if (producer.isWater()) {
+        return Optional.of("Naval units are placed at shipyards");
+      }
+      if (simpleCheck) {
+        return Optional.empty();
+      }
+      return Optional.ofNullable(
+          ShipyardProduction.cannotPlace(
+              getData(),
+              player,
+              producer,
+              to,
+              testUnits,
+              unitsAtStartOfStepInTerritory(producer),
+              inSupply(producer, player)));
+    }
+    if (!to.isWater()
+        && !simpleCheck
+        && testUnits.stream()
+            .anyMatch(
+                not(PlacementLimits.unitIsPlacedWithoutFactory())
+                    .and(Matches.unitIsNotConstruction()))
+        && !inSupply(producer, player)) {
+      // land units and aircraft at a factory in a Supply Path (e.g. Global War 1936 rule 12.1)
+      return Optional.of(producer.getName() + " is not in a Supply Path");
+    }
     if (isPlayerAllowedToPlacementAnyTerritoryOwnedLand(player)
         && Matches.territoryIsLand().test(to)
         && Matches.isTerritoryOwnedBy(player).test(to)) {
@@ -1179,7 +1263,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
         CollectionUtils.getMatches(units, not(PlacementLimits.unitIsPlacedWithoutFactory()));
     // we add factories and constructions later
     if (water
-        || wasFactoryThereAtStart
+        || (wasFactoryThereAtStart && inSupply(to, player))
         || isPlayerAllowedToPlacementAnyTerritoryOwnedLand(player)) {
       final Predicate<Unit> seaOrLandMatch = water ? Matches.unitIsSea() : Matches.unitIsLand();
       placeableUnits.addAll(
@@ -1430,6 +1514,19 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     if (unitsCanBePlacedByThisProducer.isEmpty()) {
       return 0;
     }
+    if (ShipyardProduction.inUse(getData()) && to.isWater()) {
+      return producer.isWater()
+          ? 0
+          : ShipyardProduction.capacity(
+              getData(),
+              player,
+              producer,
+              to,
+              unitsCanBePlacedByThisProducer,
+              unitsAtStartOfStepInTerritory(producer),
+              inSupply(producer, player),
+              seaPlacedFrom(producer));
+    }
     // if it's an original factory then unlimited production
     final Predicate<Unit> factoryMatch =
         Matches.unitIsOwnedAndIsFactoryOrCanProduceUnits(player)
@@ -1446,10 +1543,13 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     final boolean playerIsOriginalOwner =
         !factoryUnits.isEmpty() && this.player.equals(getOriginalFactoryOwner(producer));
     final RulesAttachment ra = player.getRulesAttachment();
-    // units placed without a factory used none of its capacity
+    // units placed without a factory used none of its capacity, nor naval units placed at
+    // shipyards
     final Collection<Unit> alreadyProducedUnits =
         CollectionUtils.getMatches(
-            getAlreadyProduced(producer), not(PlacementLimits.unitIsPlacedWithoutFactory()));
+            getAlreadyProduced(producer),
+            not(PlacementLimits.unitIsPlacedWithoutFactory())
+                .and(ShipyardProduction.inUse(getData()) ? Matches.unitIsNotSea() : u -> true));
     final int unitCountAlreadyProduced = alreadyProducedUnits.size();
     if (originalFactory && playerIsOriginalOwner) {
       if (ra != null && ra.getMaxPlacePerTerritory() != -1) {

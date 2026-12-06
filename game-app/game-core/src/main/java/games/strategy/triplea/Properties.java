@@ -201,6 +201,15 @@ public final class Properties implements Constants {
   }
 
   /**
+   * Naval units are placed at shipyards (UnitAttachment isShipyard) into the sea zones they face,
+   * using the repair slots the shipyard has left this turn; factories place no naval units (e.g.
+   * Global War 1936 rules 12.1, 13.2.5). See ShipyardProduction.
+   */
+  public static boolean getNavalUnitsPlacedAtShipyards(final GameProperties properties) {
+    return properties.get(NAVAL_UNITS_PLACED_AT_SHIPYARDS, false);
+  }
+
+  /**
    * A factory repaired this turn produces no more this turn than it could at the start of the turn:
    * the repair raises its production from the next turn.
    */

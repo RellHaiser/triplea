@@ -59,6 +59,7 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
     BORDER_FACING("borderFacing"),
     PRODUCTION_LIMIT("productionLimit"),
     SEA_FACING("seaFacing"),
+    REPAIR_SLOTS_USED("repairSlotsUsed"),
     ;
 
     private final String value;
@@ -130,6 +131,9 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
   // the sea zones a naval facility (port, dockyard, shipyard, seaplane or submarine base) sits on,
   // one or two of those beside its territory; null or empty: every sea zone beside it
   private @Nullable List<Territory> seaFacing = null;
+  // the repair slots this facility used this turn (rules like Global War 1936 13.2.5, where a
+  // shipyard's slots are shared between repairs and production); set by ShipRepairs
+  @Getter private int repairSlotsUsed = 0;
 
   /**
    * Replaces where new units get their ids; null restores random ids. Ids decide the iteration
@@ -338,6 +342,9 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
                                 this::setProductionLimit, this::getProductionLimit);
                         case SEA_FACING ->
                             MutableProperty.ofSimple(this::setSeaFacing, this::getSeaFacing);
+                        case REPAIR_SLOTS_USED ->
+                            MutableProperty.ofSimple(
+                                this::setRepairSlotsUsed, this::getRepairSlotsUsed);
                       });
     };
   }
@@ -417,6 +424,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
 
   private void setSeaFacing(final @Nullable List<Territory> value) {
     seaFacing = value == null || value.isEmpty() ? null : List.copyOf(value);
+  }
+
+  private void setRepairSlotsUsed(final int value) {
+    repairSlotsUsed = value;
   }
 
   private void setProductionLimit(final int value) {

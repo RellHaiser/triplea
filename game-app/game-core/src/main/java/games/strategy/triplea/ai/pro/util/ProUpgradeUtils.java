@@ -8,6 +8,7 @@ import games.strategy.triplea.ai.pro.data.ProPurchaseOption;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PlacementLimits;
+import games.strategy.triplea.delegate.SupplyPaths;
 import games.strategy.triplea.delegate.battle.BattleTracker;
 import java.util.Comparator;
 import java.util.List;
@@ -51,8 +52,9 @@ public final class ProUpgradeUtils {
 
   /**
    * How many more upgrades of type {@code token} {@code player} could use now: one per unit there
-   * is to upgrade in a land territory matching {@code where}, at most its limit per turn, less
-   * those it already holds.
+   * is to upgrade in a land territory matching {@code where} and in its Supply Paths (when the game
+   * has them, e.g. Global War 1936 rule 12.3), at most its limit per turn, less those it already
+   * holds.
    */
   public static int wanted(
       final GameData data,
@@ -60,9 +62,10 @@ public final class ProUpgradeUtils {
       final UnitType token,
       final Predicate<Territory> where) {
     final BattleTracker tracker = data.getBattleDelegate().getBattleTracker();
+    final SupplyPaths.Supply supply = SupplyPaths.inUse(data) ? SupplyPaths.of(data, player) : null;
     int sources = 0;
     for (final Territory t : data.getMap().getTerritories()) {
-      if (!t.isWater() && where.test(t)) {
+      if (!t.isWater() && where.test(t) && (supply == null || supply.reaches(t))) {
         sources +=
             PlacementLimits.upgradeSources(token, t, player, t.getUnits(), !tracker.wasConquered(t))
                 .size();

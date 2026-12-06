@@ -183,6 +183,12 @@ public class UnitAttachment extends DefaultAttachment {
   // isSurfaceWarship: a naval unit that is neither a submarine nor a transport; three or more of
   // one alliance blockade Supply Paths (e.g. Global War 1936 rule 9.4.6)
   @Getter private boolean isSurfaceWarship = false;
+  // Shipyards (e.g. Global War 1936 rule 13.2.5, with "Naval Units Placed At Shipyards"): naval
+  // units are placed at a shipyard, one per repair slot it has left; Capital Ships (isCapitalShip)
+  // only at one that buildsCapitalShips
+  @Getter private boolean isShipyard = false;
+  @Getter private boolean buildsCapitalShips = false;
+  @Getter private boolean isCapitalShip = false;
   // placedWithoutFactory: placed in any owned land territory held since the start of the turn,
   // without a factory and without using factory capacity (e.g. militia).
   @Getter private boolean placedWithoutFactory = false;
@@ -962,6 +968,24 @@ public class UnitAttachment extends DefaultAttachment {
   @VisibleForTesting
   public UnitAttachment setIsSurfaceWarship(final Boolean value) {
     isSurfaceWarship = value;
+    return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setIsShipyard(final Boolean value) {
+    isShipyard = value;
+    return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setBuildsCapitalShips(final Boolean value) {
+    buildsCapitalShips = value;
+    return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setIsCapitalShip(final Boolean value) {
+    isCapitalShip = value;
     return this;
   }
 
@@ -4140,6 +4164,27 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setSupplyRange,
                   this::getSupplyRange,
                   () -> supplyRange = 0));
+      case "isShipyard" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setIsShipyard,
+                  this::isShipyard,
+                  () -> isShipyard = false));
+      case "buildsCapitalShips" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setBuildsCapitalShips,
+                  this::isBuildsCapitalShips,
+                  () -> buildsCapitalShips = false));
+      case "isCapitalShip" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setIsCapitalShip,
+                  this::isCapitalShip,
+                  () -> isCapitalShip = false));
       case "isSurfaceWarship" ->
           Optional.of(
               MutableProperty.ofMapper(

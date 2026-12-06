@@ -1181,7 +1181,7 @@ class ProPurchaseAi {
           getPurchaseTerritories(placeTerritory, purchaseTerritories);
       for (final ProPurchaseTerritory purchaseTerritory : selectedPurchaseTerritories) {
         // Check remaining production
-        int remainingUnitProduction = purchaseTerritory.getRemainingUnitProduction();
+        int remainingUnitProduction = purchaseTerritory.getRemainingUnitProduction(t);
         int remainingConstructions =
             ProPurchaseUtils.getMaxConstructions(zeroMoveDefensePurchaseOptions);
         ProLogger.debug(
@@ -2321,7 +2321,7 @@ class ProPurchaseAi {
         boolean skippedWarships = false;
         for (final ProPurchaseTerritory purchaseTerritory : selectedPurchaseTerritories) {
           // Check remaining production
-          int remainingUnitProduction = purchaseTerritory.getRemainingUnitProduction();
+          int remainingUnitProduction = purchaseTerritory.getRemainingUnitProduction(t);
           ProLogger.trace(
               String.format(
                   "%s, purchaseTerritory=%s, remainingUnitProduction=%s",
@@ -2557,7 +2557,7 @@ class ProPurchaseAi {
       for (final ProPurchaseTerritory purchaseTerritory : selectedPurchaseTerritories) {
 
         // Check remaining production
-        int remainingUnitProduction = purchaseTerritory.getRemainingUnitProduction();
+        int remainingUnitProduction = purchaseTerritory.getRemainingUnitProduction(t);
         ProLogger.trace(
             t
                 + ", purchaseTerritory="
@@ -2673,13 +2673,17 @@ class ProPurchaseAi {
       for (final ProPurchaseTerritory purchaseTerritory : selectedPurchaseTerritories) {
         final Territory landTerritory = purchaseTerritory.getTerritory();
 
-        // Check if territory can produce units and has remaining production
+        // Check if territory can produce units and has remaining production: land units, and
+        // transports at shipyards when those count apart
         int remainingUnitProduction = purchaseTerritory.getRemainingUnitProduction();
+        final boolean separateSea = purchaseTerritory.hasSeparateSeaProduction();
+        int remainingSeaProduction =
+            separateSea ? purchaseTerritory.getRemainingUnitProduction(t) : 0;
         ProLogger.trace(
             String.format(
-                "%s, purchaseTerritory=%s, remainingUnitProduction=%s",
-                t, landTerritory, remainingUnitProduction));
-        if (remainingUnitProduction <= 0) {
+                "%s, purchaseTerritory=%s, remainingUnitProduction=%s, remainingSeaProduction=%s",
+                t, landTerritory, remainingUnitProduction, remainingSeaProduction));
+        if (remainingUnitProduction <= 0 && (!separateSea || remainingSeaProduction <= 0)) {
           continue;
         }
 
@@ -2818,7 +2822,7 @@ class ProPurchaseAi {
                 startOfTurnData,
                 seaTransportPurchaseOptionsForTerritory,
                 resourceTracker,
-                remainingUnitProduction,
+                separateSea ? remainingSeaProduction : remainingUnitProduction,
                 transportUnitsToPlace,
                 purchaseTerritories,
                 0,
@@ -2838,7 +2842,11 @@ class ProPurchaseAi {
             final List<Unit> transports = ppo.createTempUnits();
             transportUnitsToPlace.addAll(transports);
             resourceTracker.purchase(ppo);
-            remainingUnitProduction -= ppo.getQuantity();
+            if (separateSea) {
+              remainingSeaProduction -= ppo.getQuantity();
+            } else {
+              remainingUnitProduction -= ppo.getQuantity();
+            }
             transportsThatNeedUnits.addAll(transports);
             ProLogger.trace(
                 "Selected unit="
@@ -3521,7 +3529,7 @@ class ProPurchaseAi {
 
         // If place territory is equal to the current place territory and has remaining production
         if (placeTerritory.equals(ppt)
-            && purchaseTerritory.getRemainingUnitProduction() > 0
+            && purchaseTerritory.getRemainingUnitProduction(ppt.getTerritory()) > 0
             && ProPurchaseValidationUtils.canUnitsBePlaced(
                 proData,
                 unitsToPlace,
@@ -3534,7 +3542,9 @@ class ProPurchaseAi {
           unitsToPlace.removeAll(constructions);
           addUnitsToPlace(ppt, constructions);
           final int numUnits =
-              Math.min(purchaseTerritory.getRemainingUnitProduction(), unitsToPlace.size());
+              Math.min(
+                  purchaseTerritory.getRemainingUnitProduction(ppt.getTerritory()),
+                  unitsToPlace.size());
           final List<Unit> units = unitsToPlace.subList(0, numUnits);
           addUnitsToPlace(ppt, units);
           units.clear();

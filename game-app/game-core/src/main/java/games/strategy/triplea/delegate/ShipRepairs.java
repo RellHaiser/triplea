@@ -1,5 +1,6 @@
 package games.strategy.triplea.delegate;
 
+import games.strategy.engine.data.CompositeChange;
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
@@ -31,6 +32,10 @@ import org.triplea.java.collections.IntegerMap;
  * repairSlots hits in all. It must be undamaged, in a land zone held since the start of the turn,
  * and its owner's (or given units by its owner, e.g. the Commonwealth's). Ships that moved or
  * fought this turn are not repaired: on the turn a ship is repaired it may take no other action.
+ * With Supply Paths, a facility outside the player's home country repairs only in its Supply Paths
+ * (e.g. Global War 1936 rules 13.2.4, 13.2.5). The slots each facility used are recorded ({@link
+ * Unit#getRepairSlotsUsed()}): a shipyard places naval units with the rest ({@link
+ * ShipyardProduction}).
  */
 @UtilityClass
 public final class ShipRepairs {
@@ -130,10 +135,36 @@ public final class ShipRepairs {
     }
   }
 
+  /**
+   * The repair slots each of {@code player}'s facilities would use if the damaged ships beside it
+   * now stayed there all turn (for the AI, before the turn's repairs are made).
+   */
+  public static IntegerMap<Unit> plannedSlots(final GameData data, final GamePlayer player) {
+    final IntegerMap<Unit> used = new IntegerMap<>();
+    if (inUse(data)) {
+      plan(data, player, unitStayedThisTurn()).values().forEach(r -> used.add(r.yard(), r.hits()));
+    }
+    return used;
+  }
+
   /** Repairs {@code player}'s ships as {@link #plan} says, writing what it did to the history. */
   public static void repair(final IDelegateBridge bridge, final GamePlayer player) {
     final GameData data = bridge.getData();
     final Map<Unit, Repair> plan = plan(data, player, unitStayedThisTurn());
+    final CompositeChange used = new CompositeChange();
+    final IntegerMap<Unit> slotsUsed = new IntegerMap<>();
+    plan.values().forEach(r -> slotsUsed.add(r.yard(), r.hits()));
+    for (final Territory t : data.getMap().getTerritories()) {
+      for (final Unit u : t.getUnits()) {
+        final int value = slotsUsed.getInt(u);
+        if (u.getRepairSlotsUsed() != value && (value > 0 || u.isOwnedBy(player))) {
+          used.add(ChangeFactory.unitPropertyChange(u, value, Unit.PropertyName.REPAIR_SLOTS_USED));
+        }
+      }
+    }
+    if (!used.isEmpty()) {
+      bridge.addChange(used);
+    }
     if (plan.isEmpty()) {
       return;
     }
@@ -171,8 +202,13 @@ public final class ShipRepairs {
    * (e.g. Global War 1936's Improved Factories).
    */
   public static int slots(final GameState data, final Unit facility) {
-    return facility.getUnitAttachment().getRepairSlots()
-        + data.getTechTracker().getRepairSlotsBonus(facility.getOwner(), facility.getType());
+    final int slots =
+        facility.getUnitAttachment().getRepairSlots()
+            + data.getTechTracker().getRepairSlotsBonus(facility.getOwner(), facility.getType());
+    // repaired or upgraded this turn: no more than it had at the start of the turn
+    return facility.getProductionLimit() >= 0
+        ? Math.min(slots, facility.getProductionLimit())
+        : slots;
   }
 
   /** The sea zones a facility serves: those it faces, or every one beside its zone. */
@@ -187,10 +223,17 @@ public final class ShipRepairs {
   /** The player's usable repair facilities, those with the fewest slots first. */
   private static List<Yard> yards(final GameData data, final GamePlayer player) {
     final BattleTracker tracker = data.getBattleDelegate().getBattleTracker();
+    final Set<Territory> supplied =
+        SupplyPaths.inUse(data) ? SupplyPaths.of(data, player).land() : null;
+    final PlayerAttachment pa = PlayerAttachment.get(player);
+    final Set<Territory> home = pa == null ? Set.of() : pa.getHomeCountry();
     final List<Yard> yards = new ArrayList<>();
     for (final Territory t : data.getMap().getTerritories()) {
       if (t.isWater() || !friendly(t.getOwner(), player) || tracker.wasConquered(t)) {
         continue;
+      }
+      if (supplied != null && !home.contains(t) && !supplied.contains(t)) {
+        continue; // outside the home country, out of supply
       }
       for (final Unit u :
           t.getMatches(

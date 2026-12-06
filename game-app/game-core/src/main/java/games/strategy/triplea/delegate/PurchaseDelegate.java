@@ -410,11 +410,14 @@ public class PurchaseDelegate extends BaseTripleADelegate
       for (final Unit u : t.getUnits()) {
         if (repaired.contains(u)
             && u.getProductionLimit() < 0
-            && Matches.unitCanProduceUnits().test(u)) {
+            && ShipyardProduction.hasProductionLimit(u.getType())) {
+          // a facility with slots (dockyard, shipyard) has none while damaged
           change.add(
               ChangeFactory.unitPropertyChange(
                   u,
-                  UnitUtils.getHowMuchCanUnitProduce(u, t, true, true),
+                  Matches.unitCanProduceUnits().test(u)
+                      ? UnitUtils.getHowMuchCanUnitProduce(u, t, true, true)
+                      : ShipyardProduction.slotsNow(getData(), u),
                   Unit.PropertyName.PRODUCTION_LIMIT));
         }
       }

@@ -119,8 +119,9 @@ public final class BuildStages {
       change.add(
           ChangeFactory.bombingUnitDamage(IntegerMap.of(Map.of(unit, damage)), List.of(where)));
     }
+    // a factory or shipyard just built produces nothing this turn (rule 13.2.1)
     if (type.getUnitAttachment().getNextBuildStage() == null
-        && type.getUnitAttachment().canProduceUnits()) {
+        && (type.getUnitAttachment().canProduceUnits() || type.getUnitAttachment().isShipyard())) {
       change.add(ChangeFactory.unitPropertyChange(unit, 0, Unit.PropertyName.PRODUCTION_LIMIT));
     }
     change.add(ChangeFactory.removeUnits(where, List.of(old)));

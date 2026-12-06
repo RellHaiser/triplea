@@ -4,6 +4,7 @@ import com.google.common.base.Preconditions;
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
+import games.strategy.engine.data.GameStep;
 import games.strategy.engine.data.ProductionFrontier;
 import games.strategy.engine.data.ProductionRule;
 import games.strategy.engine.data.Resource;
@@ -22,6 +23,9 @@ import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.ShipRepairs;
+import games.strategy.triplea.delegate.ShipyardProduction;
+import games.strategy.triplea.delegate.SupplyPaths;
 import games.strategy.triplea.delegate.TransportTracker;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -29,12 +33,14 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 import lombok.experimental.UtilityClass;
 import org.triplea.java.collections.CollectionUtils;
 import org.triplea.java.collections.IntegerMap;
@@ -190,18 +196,58 @@ public final class ProPurchaseUtils {
           CollectionUtils.getMatches(
               data.getMap().getTerritories(), ProMatches.territoryHasFactoryAndIsOwnedLand(player));
     }
+    final boolean shipyards = ShipyardProduction.inUse(data);
+    if (shipyards) {
+      // naval units are placed at shipyards, which needn't be beside a factory
+      final Set<Territory> withShipyards =
+          new LinkedHashSet<>(ownedAndNotConqueredFactoryTerritories);
+      for (final Territory t : data.getMap().getTerritoriesOwnedBy(player)) {
+        if (!t.isWater()
+            && t.anyUnitsMatch(
+                Matches.unitIsOwnedBy(player).and(u -> u.getUnitAttachment().isShipyard()))) {
+          withShipyards.add(t);
+        }
+      }
+      ownedAndNotConqueredFactoryTerritories = new ArrayList<>(withShipyards);
+    }
     ownedAndNotConqueredFactoryTerritories =
         CollectionUtils.getMatches(
             ownedAndNotConqueredFactoryTerritories,
             ProMatches.territoryCanMoveLandUnits(player, false)
                 .and(ProMatches.territoryIsNotConqueredUnlessPlacementCapturedAllowed(player)));
 
+    // Supply Paths: factories and shipyards out of them produce nothing (e.g. Global War 1936
+    // rules 12.1, 13.2)
+    final SupplyPaths.Supply supply = SupplyPaths.inUse(data) ? SupplyPaths.of(data, player) : null;
+    // before this turn's repairs, the slots they will take; at the place step, those they took
+    final ToIntFunction<Unit> repairSlotsUsed;
+    if (!shipyards) {
+      repairSlotsUsed = u -> 0;
+    } else if (data.getSequence().getStep() != null
+        && GameStep.isPlaceStepName(data.getSequence().getStep().getName())) {
+      repairSlotsUsed = Unit::getRepairSlotsUsed;
+    } else {
+      repairSlotsUsed = ShipRepairs.plannedSlots(data, player)::getInt;
+    }
+
     // Create purchase territory holder for each factory territory
     return getProPurchaseTerritoryMapFromTerritories(
         ownedAndNotConqueredFactoryTerritories,
         t -> {
-          final int unitProduction = getUnitProduction(data, t, player);
-          return new ProPurchaseTerritory(t, data, player, unitProduction);
+          final boolean supplied = supply == null || supply.reaches(t);
+          final boolean producesHere =
+              supplied
+                  && (!shipyards
+                      || isPlacementAnyTerritoryAllowed(data, player)
+                      || t.anyUnitsMatch(Matches.unitIsOwnedAndIsFactoryOrCanProduceUnits(player)));
+          final int unitProduction = producesHere ? getUnitProduction(data, t, player) : 0;
+          final ProPurchaseTerritory ppt =
+              new ProPurchaseTerritory(t, data, player, unitProduction);
+          if (shipyards) {
+            ppt.setShipyards(
+                data, player, ShipyardProduction.slots(data, player, t, supplied, repairSlotsUsed));
+          }
+          return ppt;
         });
   }
 

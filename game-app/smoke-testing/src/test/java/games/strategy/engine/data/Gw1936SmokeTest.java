@@ -1734,6 +1734,131 @@ class Gw1936SmokeTest {
         .doesNotContain(a11);
   }
 
+  /**
+   * Rules 12.1, 12.3 and 13.2 on the full map: naval units are placed at shipyards, one a slot left
+   * after repairs, Capital Ships only at a Major Shipyard; a factory places no ships; and outside
+   * the Home Country, factories, shipyards and upgrades work only in a Supply Path.
+   */
+  @Test
+  void navalUnitsArePlacedAtShipyardsInSupply() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(
+        games.strategy.triplea.delegate.ShipyardProduction.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final UnitType destroyer = data.getUnitTypeList().getUnitTypeOrThrow("destroyer");
+    final UnitType battleship = data.getUnitTypeList().getUnitTypeOrThrow("battleship");
+    final UnitType shipyardMinor = data.getUnitTypeList().getUnitTypeOrThrow("shipyard_minor");
+    final UnitType factoryMinor = data.getUnitTypeList().getUnitTypeOrThrow("factory_minor");
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final UnitType militia = data.getUnitTypeList().getUnitTypeOrThrow("militia");
+    final UnitType upgradeMilitia = data.getUnitTypeList().getUnitTypeOrThrow("upgrade_militia");
+    assertThat(battleship.getUnitAttachment().isCapitalShip()).isTrue();
+    assertThat(destroyer.getUnitAttachment().isCapitalShip()).isFalse();
+    final Territory westernGermany = territory(data, "Western Germany");
+    final Territory easternGermany = territory(data, "Eastern Germany");
+    final Territory konigsberg = territory(data, "Königsberg");
+    final Territory a11 = territory(data, "A11");
+    final Territory a12 = territory(data, "A12");
+
+    // Western Germany: a Minor Shipyard on A11 for its Major one. Eastern Germany: its Medium
+    // Factory and no shipyard. Königsberg, outside the Home Country: a Minor Factory, militia, and
+    // no naval facility, so no Supply Path reaches it
+    for (final Territory t : data.getMap().getTerritories()) {
+      t.getUnitCollection()
+          .removeAll(
+              t.getMatches(
+                  u ->
+                      u.getUnitAttachment().getSupplyRange() > 0
+                          || u.getUnitAttachment().isShipyard()));
+    }
+    final Unit yard = shipyardMinor.create(germany);
+    westernGermany.getUnitCollection().add(yard);
+    data.performChange(
+        ChangeFactory.unitPropertyChange(yard, List.of(a11), Unit.PropertyName.SEA_FACING));
+    konigsberg.getUnitCollection().addAll(factoryMinor.create(1, germany));
+    konigsberg.getUnitCollection().addAll(militia.create(1, germany));
+    easternGermany.getUnitCollection().addAll(militia.create(1, germany));
+    assertThat(PlayerAttachment.isHomeCountry(germany, konigsberg)).isFalse();
+    assertThat(SupplyPaths.of(data, germany).land()).doesNotContain(konigsberg);
+
+    // the AI's purchases follow: one naval unit at Western Germany's shipyard, none at Eastern
+    // Germany's factory, nothing at Königsberg
+    final games.strategy.triplea.ai.pro.ProData proData =
+        new games.strategy.triplea.ai.pro.ProData();
+    proData.initializeSimulation(null, data, germany);
+    final Map<Territory, games.strategy.triplea.ai.pro.data.ProPurchaseTerritory> ai =
+        games.strategy.triplea.ai.pro.util.ProPurchaseUtils.findPurchaseTerritories(
+            proData, germany);
+    assertThat(ai.get(westernGermany).getRemainingUnitProduction(a11)).isEqualTo(1);
+    assertThat(ai.get(westernGermany).getRemainingUnitProduction()).isPositive();
+    assertThat(ai.get(easternGermany).getCanPlaceTerritories())
+        .extracting(games.strategy.triplea.ai.pro.data.ProPlaceTerritory::getTerritory)
+        .doesNotContain(a12);
+    assertThat(ai.get(konigsberg).getRemainingUnitProduction()).isZero();
+    assertThat(ProUpgradeUtils.wanted(data, germany, upgradeMilitia, konigsberg::equals))
+        .as("no upgrades out of supply")
+        .isZero();
+    assertThat(ProUpgradeUtils.wanted(data, germany, upgradeMilitia, easternGermany::equals))
+        .as("its two militia")
+        .isEqualTo(2);
+
+    final PlaceDelegate place = new PlaceDelegate();
+    place.initialize("place", "place");
+    place.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+    place.start();
+    final List<Unit> destroyers = destroyer.create(2, germany);
+    final List<Unit> battleships = battleship.create(1, germany);
+    final List<Unit> soldiers = infantry.create(1, germany);
+    final List<Unit> tokens = upgradeMilitia.create(1, germany);
+    for (final List<Unit> held : List.of(destroyers, battleships, soldiers, tokens)) {
+      germany.getUnitCollection().addAll(held);
+    }
+
+    assertThat(place.getPlaceableUnits(destroyers, a11).getMaxUnits())
+        .as("a Minor Shipyard's one slot")
+        .isEqualTo(1);
+    assertThat(place.getPlaceableUnits(battleships, a11).getErrorMessage())
+        .isEqualTo("Capital Ships are placed at a Major Shipyard");
+    assertThat(place.getPlaceableUnits(destroyers, a12).isError())
+        .as("Eastern Germany's factory places no ships")
+        .isTrue();
+
+    // a slot used for a repair is not there for production
+    data.performChange(
+        ChangeFactory.unitPropertyChange(yard, 1, Unit.PropertyName.REPAIR_SLOTS_USED));
+    assertThat(place.getPlaceableUnits(destroyers, a11).isError()).isTrue();
+    data.performChange(
+        ChangeFactory.unitPropertyChange(yard, 0, Unit.PropertyName.REPAIR_SLOTS_USED));
+    assertThat(place.placeUnits(destroyers.subList(0, 1), a11)).isEmpty();
+    assertThat(a11.getUnitCollection().containsAll(destroyers.subList(0, 1))).isTrue();
+    assertThat(place.getPlaceableUnits(destroyers.subList(1, 2), a11).getMaxUnits())
+        .as("the slot used")
+        .isZero();
+    assertThat(place.placeUnits(destroyers.subList(1, 2), a11)).isPresent();
+
+    // out of supply outside the Home Country: no units placed, no upgrades
+    assertThat(place.getPlaceableUnits(soldiers, konigsberg).getErrorMessage())
+        .contains("not in a Supply Path");
+    assertThat(place.getPlaceableUnits(tokens, konigsberg).getUnits()).isEmpty();
+    assertThat(place.getPlaceableUnits(soldiers, easternGermany).getUnits())
+        .as("in the Home Country")
+        .hasSize(1);
+    assertThat(place.getPlaceableUnits(tokens, easternGermany).getUnits()).hasSize(1);
+
+    // a Major Shipyard places Capital Ships
+    final Unit major = data.getUnitTypeList().getUnitTypeOrThrow("shipyard_major").create(germany);
+    easternGermany.getUnitCollection().add(major);
+    data.performChange(
+        ChangeFactory.unitPropertyChange(major, List.of(a12), Unit.PropertyName.SEA_FACING));
+    final PlaceDelegate next = new PlaceDelegate();
+    next.initialize("place", "place");
+    next.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+    next.start();
+    assertThat(next.getPlaceableUnits(battleships, a12).getMaxUnits()).isEqualTo(1);
+    assertThat(next.placeUnits(battleships, a12)).isEmpty();
+    assertThat(a12.getUnitCollection().containsAll(battleships)).isTrue();
+  }
+
   /** Rule 1.8: canals join their sea zones for those who hold the canal's land zone. */
   @Test
   void canalsAreOpenToTheirHolders() {
