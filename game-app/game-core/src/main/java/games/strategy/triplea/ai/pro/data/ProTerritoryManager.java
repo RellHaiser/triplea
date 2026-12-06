@@ -20,7 +20,9 @@ import games.strategy.triplea.ai.pro.util.ProUtils;
 import games.strategy.triplea.attachments.CanalAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.BorderDefenses;
+import games.strategy.triplea.delegate.FacilityMovement;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.SupplyPaths;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.ScrambleLogic;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
@@ -1429,6 +1431,16 @@ public class ProTerritoryManager {
       final Territory unitTerritory,
       final GamePlayer player,
       final boolean isCheckingEnemyAttacks) {
+    if (isCheckingEnemyAttacks && FacilityMovement.inUse(unit.getData())) {
+      // facility bonuses through Supply Paths and the Naval Supply penalty, as at its owner's
+      // next turn
+      return new BigDecimal(
+          FacilityMovement.expectedMovement(
+              unit.getData(),
+              unit,
+              unitTerritory,
+              SupplyPaths.cached(unit.getData(), unit.getOwner())));
+    }
     if (isCheckingEnemyAttacks) {
       final BigDecimal range = new BigDecimal(unit.getUnitAttachment().getMovement(player));
       if (Matches.unitCanBeGivenBonusMovementByFacilitiesInItsTerritory(unitTerritory, player)

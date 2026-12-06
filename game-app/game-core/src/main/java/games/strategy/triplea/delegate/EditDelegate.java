@@ -135,7 +135,14 @@ public class EditDelegate extends BasePersistentDelegate implements IEditDelegat
             + MyFormatter.unitsToTextNoOwner(units),
         units);
     bridge.addChange(ChangeFactory.addUnits(territory, units));
-    if (Properties.getUnitsMayGiveBonusMovement(getData().getProperties())
+    if (FacilityMovement.inUse(getData()) && GameStepPropertiesHelper.isGiveBonusMovement(data)) {
+      bridge.addChange(
+          FacilityMovement.giveBonusMovement(
+              getData(),
+              player,
+              Properties.getUnitsMayGiveBonusMovement(getData().getProperties()),
+              List.of(territory)));
+    } else if (Properties.getUnitsMayGiveBonusMovement(getData().getProperties())
         && GameStepPropertiesHelper.isGiveBonusMovement(data)) {
       bridge.addChange(MoveDelegate.giveBonusMovementToUnits(player, data, territory));
     }

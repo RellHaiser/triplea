@@ -71,6 +71,10 @@ public final class SupplyPaths {
     }
   }
 
+  private record CacheKey(GameData data, GamePlayer player, int round, int step) {}
+
+  private static final Map<CacheKey, Supply> cache = new HashMap<>();
+
   /** Whether the game traces Supply Paths. */
   public static boolean inUse(final GameState data) {
     return Properties.getSupplyPaths(data.getProperties());
@@ -133,6 +137,31 @@ public final class SupplyPaths {
     }
     land.addAll(byLand(landed, held));
     return new Supply(Set.copyOf(land), Set.copyOf(range.keySet()), Set.copyOf(blockaded));
+  }
+
+  /**
+   * {@link #of}, kept for the rest of the game step: for the AI's estimates, which ask often and
+   * need not see this step's moves.
+   */
+  public static Supply cached(final GameData data, final GamePlayer player) {
+    final CacheKey key =
+        new CacheKey(
+            data, player, data.getSequence().getRound(), data.getSequence().getStepIndex());
+    synchronized (cache) {
+      final Supply known = cache.get(key);
+      if (known != null) {
+        return known;
+      }
+    }
+    final Supply supply = of(data, player);
+    synchronized (cache) {
+      cache.keySet().removeIf(k -> k.data() == data && !k.equals(key) && k.player() == player);
+      if (cache.size() > 64) {
+        cache.clear(); // copies of the game made by the AI's calculations
+      }
+      cache.put(key, supply);
+    }
+    return supply;
   }
 
   /**

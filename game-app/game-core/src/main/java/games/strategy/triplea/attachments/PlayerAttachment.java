@@ -1,5 +1,6 @@
 package games.strategy.triplea.attachments;
 
+import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.data.Attachable;
 import games.strategy.engine.data.DefaultAttachment;
 import games.strategy.engine.data.GameData;
@@ -69,6 +70,10 @@ public class PlayerAttachment extends DefaultAttachment {
   // rule 8.2: the USA researches from 10 IPP income)
   @Getter private int techMinimumIncome = 0;
 
+  // with Supply Paths, the player's surface ships out of Naval Supply have -1 movement (e.g. Global
+  // War 1936 rule 11.4: Major Powers)
+  @Getter private boolean navalSupply = false;
+
   // players this player has declared war on through a political action (recorded by the game)
   private @Nullable List<GamePlayer> declaredWarOn = null;
 
@@ -113,6 +118,11 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void setTechMinimumIncome(final int value) {
     techMinimumIncome = Math.max(0, value);
+  }
+
+  @VisibleForTesting
+  public void setNavalSupply(final Boolean value) {
+    navalSupply = value;
   }
 
   private void setDeclaredWarOn(final String value) throws GameParseException {
@@ -563,6 +573,13 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setTechMinimumIncome,
                   this::getTechMinimumIncome,
                   () -> 0));
+      case "navalSupply" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setNavalSupply,
+                  this::isNavalSupply,
+                  () -> false));
       case "declaredWarOn" ->
           Optional.of(
               MutableProperty.of(

@@ -189,7 +189,13 @@ public class MoveDelegate extends AbstractMoveDelegate {
       addedHistoryEvent = true;
     }
     Change changeBonus = null;
-    if (Properties.getUnitsMayGiveBonusMovement(getData().getProperties())) {
+    final boolean bonuses = Properties.getUnitsMayGiveBonusMovement(getData().getProperties());
+    if (FacilityMovement.inUse(getData())) {
+      // facility bonuses through Supply Paths, and the Naval Supply penalty
+      changeBonus =
+          FacilityMovement.giveBonusMovement(
+              getData(), player, bonuses, getData().getMap().getTerritories());
+    } else if (bonuses) {
       changeBonus = giveBonusMovement(bridge, player);
     }
     if (changeBonus != null && !changeBonus.isEmpty()) {

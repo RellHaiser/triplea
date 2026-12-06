@@ -1859,6 +1859,81 @@ class Gw1936SmokeTest {
     assertThat(a12.getUnitCollection().containsAll(battleships)).isTrue();
   }
 
+  /**
+   * Rules 11.4 and 13.2 on the full map: facilities give +1 movement through a Supply Path, not
+   * cumulative; a Major Power's surface ships out of Naval Supply have -1.
+   */
+  @Test
+  void facilityBonusesAndNavalSupplyMovement() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(
+        games.strategy.triplea.delegate.FacilityMovement.inUse(data)
+            && games.strategy.triplea.Properties.getUnitsMayGiveBonusMovement(data.getProperties()),
+        "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    assertThat(games.strategy.triplea.delegate.FacilityMovement.hasNavalSupplyPenalty(germany))
+        .isTrue();
+    assertThat(
+            games.strategy.triplea.delegate.FacilityMovement.hasNavalSupplyPenalty(
+                data.getPlayerList().getPlayerId("Mongolia")))
+        .as("a Minor Power")
+        .isFalse();
+    final UnitType destroyer = data.getUnitTypeList().getUnitTypeOrThrow("destroyer");
+    final UnitType submarine = data.getUnitTypeList().getUnitTypeOrThrow("submarine");
+    final UnitType fighter = data.getUnitTypeList().getUnitTypeOrThrow("fighter");
+    final UnitType seaplane = data.getUnitTypeList().getUnitTypeOrThrow("seaplane");
+    final UnitType airbase = data.getUnitTypeList().getUnitTypeOrThrow("airbase");
+    final Territory berlin = territory(data, "Berlin");
+    final Territory a11 = territory(data, "A11");
+    final SupplyPaths.Supply supply = SupplyPaths.of(data, germany);
+    final Territory farSea =
+        data.getMap().getTerritories().stream()
+            .filter(t -> t.isWater() && !supply.sea().contains(t) && !t.anyUnitsMatch(u -> true))
+            .findFirst()
+            .orElseThrow();
+
+    // A11: Western Germany's Major Shipyard and Submarine Base; Berlin: an Airbase; far away, a
+    // destroyer out of Naval Supply
+    final Unit shipInA11 = destroyer.create(germany);
+    final Unit subInA11 = submarine.create(germany);
+    a11.getUnitCollection().addAll(List.of(shipInA11, subInA11));
+    final Unit plane = fighter.create(germany);
+    final Unit floatplane = seaplane.create(germany);
+    berlin.getUnitCollection().addAll(List.of(plane, floatplane, airbase.create(germany)));
+    final Unit adrift = destroyer.create(germany);
+    farSea.getUnitCollection().add(adrift);
+
+    final Function<Unit, Integer> bonus =
+        u -> {
+          data.performChange(
+              games.strategy.triplea.delegate.FacilityMovement.giveBonusMovement(
+                  data, germany, true, data.getMap().getTerritories()));
+          return u.getBonusMovement();
+        };
+    assertThat(bonus.apply(shipInA11)).as("a Major Shipyard").isEqualTo(1);
+    assertThat(bonus.apply(subInA11)).as("a Submarine Base").isEqualTo(1);
+    assertThat(bonus.apply(plane)).as("an Airbase").isEqualTo(1);
+    assertThat(bonus.apply(floatplane)).as("no Seaplane Base in Berlin").isZero();
+    assertThat(bonus.apply(adrift)).as("out of Naval Supply").isEqualTo(-1);
+    assertThat(adrift.getMovementLeft()).isEqualByComparingTo(BigDecimal.valueOf(2));
+    assertThat(
+            games.strategy.triplea.delegate.FacilityMovement.expectedMovement(
+                data, adrift, farSea, supply))
+        .as("the AI's estimate")
+        .isEqualTo(2);
+
+    // the Airbase out of supply: Berlin taken this turn
+    data.getBattleDelegate().getBattleTracker().addToConquered(berlin);
+    assertThat(bonus.apply(plane)).isZero();
+    // a disabled Shipyard: its Submarine Base still serves A11's submarines
+    final Territory westernGermany = territory(data, "Western Germany");
+    for (final Unit yard : westernGermany.getMatches(u -> u.getUnitAttachment().isShipyard())) {
+      damage(data, yard, westernGermany, 1);
+    }
+    assertThat(bonus.apply(shipInA11)).isZero();
+    assertThat(bonus.apply(subInA11)).isEqualTo(1);
+  }
+
   /** Rule 1.8: canals join their sea zones for those who hold the canal's land zone. */
   @Test
   void canalsAreOpenToTheirHolders() {
