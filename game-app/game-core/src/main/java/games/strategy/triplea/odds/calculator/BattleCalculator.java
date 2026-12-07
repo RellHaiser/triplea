@@ -14,6 +14,7 @@ import games.strategy.engine.framework.GameDataManager;
 import games.strategy.engine.framework.GameDataUtils;
 import games.strategy.engine.random.IRandomSource;
 import games.strategy.engine.random.PlainRandomSource;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.battle.BattleResults;
 import games.strategy.triplea.delegate.battle.BattleTracker;
 import games.strategy.triplea.delegate.battle.MustFightBattle;
@@ -21,8 +22,10 @@ import games.strategy.triplea.util.TuvCostsCalculator;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -106,6 +109,12 @@ class BattleCalculator {
               .filter(u -> !u.getWasAmphibious() && amphibiousUnitIds.contains(u.getId()))
               .toList();
       markedAmphibious.forEach(u -> u.setWasAmphibious(true));
+      // and attacking ships in port as having left it
+      final Map<Unit, Unit> portsLeft = new HashMap<>();
+      attackingUnits.stream()
+          .filter(InPort::isInPort)
+          .forEach(u -> portsLeft.put(u, u.getInPort()));
+      gameData.performChange(InPort.leave(portsLeft.keySet()));
       try {
         for (int i = 0; i < runCount && !cancelled; i++) {
           final CompositeChange allChanges = new CompositeChange();
@@ -140,6 +149,7 @@ class BattleCalculator {
         }
       } finally {
         markedAmphibious.forEach(u -> u.setWasAmphibious(false));
+        portsLeft.forEach((u, port) -> gameData.performChange(InPort.inPort(u, port)));
       }
       aggregateResults.setTime(System.currentTimeMillis() - start);
       cancelled = false;

@@ -16,6 +16,7 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.data.PlaceableUnits;
 import games.strategy.triplea.delegate.remote.IAbstractPlaceDelegate;
@@ -79,7 +80,10 @@ class PlacePanel extends AbstractMovePanel implements GameDataChangeListener {
                 units = CollectionUtils.getMatches(units, unitIsSeaOrCanLandOnCarrier);
               }
             } else {
-              units = CollectionUtils.getMatches(units, Matches.unitIsNotSea());
+              // new ships may go in port at a shipyard
+              units =
+                  CollectionUtils.getMatches(
+                      units, InPort.inUse(getData()) ? u -> true : Matches.unitIsNotSea());
             }
             if (units.isEmpty()) {
               return new PlaceableUnits();

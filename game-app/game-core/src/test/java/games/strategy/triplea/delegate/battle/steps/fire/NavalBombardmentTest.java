@@ -14,6 +14,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
@@ -44,6 +45,7 @@ class NavalBombardmentTest {
     when(unitType.getAttachment(UNIT_ATTACHMENT_NAME)).thenReturn(mock(UnitAttachment.class));
     final Unit bombarder = spy(unitType.createTemp(1, mock(GamePlayer.class)).get(0));
 
+    when(delegateBridge.getData()).thenReturn(new GameData());
     when(delegateBridge.getSoundChannelBroadcaster()).thenReturn(mock(ISound.class));
 
     final BattleState battleState =

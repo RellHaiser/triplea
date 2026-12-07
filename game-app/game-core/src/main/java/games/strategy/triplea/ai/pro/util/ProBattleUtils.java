@@ -94,7 +94,7 @@ public final class ProBattleUtils {
       final Territory t,
       final Collection<Unit> attackingUnits,
       final Collection<Unit> defendingUnits) {
-    if (attackingUnits.stream().allMatch(Matches.unitIsInfrastructure())
+    if (attackingUnits.stream().allMatch(Matches.unitIsInfrastructureAndNotInPort())
         || estimatePower(t, attackingUnits, defendingUnits, true) <= 0) {
       return 0;
     }

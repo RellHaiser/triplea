@@ -193,6 +193,9 @@ public class UnitAttachment extends DefaultAttachment {
   // a major naval facility (e.g. Global War 1936's Major Ports, Dockyards and Shipyards): Strategic
   // Naval Movement starts beside one (rule 11.4.2)
   @Getter private boolean isMajorNavalFacility = false;
+  // the ship types that may go in port at this facility (e.g. Global War 1936 rule 11.5, see
+  // InPort)
+  private @Nullable Set<UnitType> takesInPort = null;
   // Narrow crossings (e.g. Global War 1936 rule 1.9, see NarrowCrossings): "move", the unit may
   // cross one in non-combat movement; "assault", also in combat movement, in an amphibious assault.
   // null: never.
@@ -1336,6 +1339,24 @@ public class UnitAttachment extends DefaultAttachment {
   public boolean getCanBeMovedThroughByEnemies() {
     return canBeMovedThroughByEnemies
         || (isSub && Properties.getIgnoreSubInMovement(getData().getProperties()));
+  }
+
+  private void setTakesInPort(final String value) throws GameParseException {
+    takesInPort = parseUnitTypes("takesInPort", value, takesInPort);
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setTakesInPort(final Set<UnitType> value) {
+    takesInPort = value;
+    return this;
+  }
+
+  public Set<UnitType> getTakesInPort() {
+    return getSetProperty(takesInPort);
+  }
+
+  private void resetTakesInPort() {
+    takesInPort = null;
   }
 
   private void setCanNotTarget(final String value) throws GameParseException {
@@ -3416,6 +3437,8 @@ public class UnitAttachment extends DefaultAttachment {
         + canEvade
         + "  isFirstStrike:"
         + isFirstStrike
+        + "  takesInPort:"
+        + toString(takesInPort)
         + "  canNotTarget:"
         + toString(canNotTarget)
         + "  canNotBeTargetedBy:"
@@ -3784,6 +3807,7 @@ public class UnitAttachment extends DefaultAttachment {
       formatter.append("Can Be Moved Through By Enemies", "");
     }
     addLabeledUnitTypes("Can't Target", getCanNotTarget(), formatter);
+    addLabeledUnitTypes("Takes in Port", getTakesInPort(), formatter);
     addLabeledUnitTypes("Can't Be Targeted By", getCanNotBeTargetedBy(), formatter);
     if (isDestroyer()) {
       formatter.append("Is Anti-Stealth", "");
@@ -4386,6 +4410,13 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setFirstStrikeRounds,
                   this::getFirstStrikeRounds,
                   this::resetFirstStrikeRounds));
+      case "takesInPort" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setTakesInPort,
+                  this::setTakesInPort,
+                  this::getTakesInPort,
+                  this::resetTakesInPort));
       case "canNotTarget" ->
           Optional.of(
               MutableProperty.of(

@@ -27,12 +27,14 @@ import games.strategy.triplea.ai.pro.util.ProLendLease;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
+import games.strategy.triplea.ai.pro.util.ProPorts;
 import games.strategy.triplea.ai.pro.util.ProPurchaseUtils;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProTransportUtils;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.delegate.DiceRoll;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.battle.AirBattle;
@@ -167,6 +169,10 @@ public abstract class AbstractProAi extends AbstractAi {
       final GamePlayer player) {
     final Instant start = Instant.now();
     ProLogUi.notifyStartOfRound(data.getSequence().getRound(), player.getName());
+    if (!nonCombat) {
+      // ships leave port before the moves are planned (or the stored plan is carried out)
+      ProPorts.leave(data, player, moveDel);
+    }
     initializeData();
     prepareData(data);
     boolean didCombatMove = false;
@@ -183,6 +189,12 @@ public abstract class AbstractProAi extends AbstractAi {
       nonCombatMoveAi.doNonCombatMove(storedFactoryMoveMap, storedPurchaseTerritories, moveDel);
       storedFactoryMoveMap = null;
       didNonCombatMove = true;
+      // then ships in danger go in port
+      if (InPort.inUse(data)) {
+        initializeData();
+        prepareData(data);
+        ProPorts.enter(proData, calc, data, player, moveDel);
+      }
     } else {
       if (storedCombatMoveMap == null) {
         rememberCanHold(combatMoveAi.doCombatMove(moveDel));
@@ -192,6 +204,8 @@ public abstract class AbstractProAi extends AbstractAi {
       }
       // then attacks across narrow crossings
       ProNarrowCrossing.attack(proData, calc, data, player, moveDel);
+      // and ships shut in port break out
+      ProPorts.breakOut(proData, calc, data, player, moveDel);
       didCombatMove = true;
       // Some maps only have a single "combat" move phase. For these, do "non-combat" moves too,
       // after combat moves.
@@ -288,6 +302,7 @@ public abstract class AbstractProAi extends AbstractAi {
           }
         } else if (GameStep.isCombatMoveStepName(stepName)
             && !GameStep.isAirborneCombatMoveStepName(stepName)) {
+          ProPorts.leave(dataCopy, playerCopy, moveDel);
           proData.initializeSimulation(this, dataCopy, playerCopy);
           final Map<Territory, ProTerritory> moveMap = combatMoveAi.doCombatMove(moveDel);
           if (storedCombatMoveMap == null) {

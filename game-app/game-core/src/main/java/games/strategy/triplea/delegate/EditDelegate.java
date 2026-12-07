@@ -176,11 +176,12 @@ public class EditDelegate extends BasePersistentDelegate implements IEditDelegat
         territory);
     if (!territory.getOwner().isAtWar(player)) {
       // change ownership of friendly factories
-      final Collection<Unit> units = territory.getMatches(Matches.unitIsInfrastructure());
+      final Collection<Unit> units =
+          territory.getMatches(Matches.unitIsInfrastructureAndNotInPort());
       bridge.addChange(ChangeFactory.changeOwner(units, player, territory));
     } else {
       final Predicate<Unit> enemyNonCom =
-          Matches.unitIsInfrastructure().and(Matches.enemyUnit(player));
+          Matches.unitIsInfrastructureAndNotInPort().and(Matches.enemyUnit(player));
       final Collection<Unit> units = territory.getMatches(enemyNonCom);
       // mark no movement for enemy units
       bridge.addChange(ChangeFactory.markNoMovementChange(units));

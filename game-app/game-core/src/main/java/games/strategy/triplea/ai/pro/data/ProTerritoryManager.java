@@ -21,6 +21,7 @@ import games.strategy.triplea.attachments.CanalAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.FacilityMovement;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.SupplyPaths;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
@@ -795,6 +796,12 @@ public class ProTerritoryManager {
     return new ProOtherMoveOptions(enemyMoveMaps, player, false);
   }
 
+  /** {@code match}, and when estimating another player's moves its ships in port too. */
+  private static Predicate<Unit> withShipsInPort(
+      final Predicate<Unit> match, final GamePlayer player, final boolean isCheckingEnemyAttacks) {
+    return isCheckingEnemyAttacks ? match.or(ProMatches.unitIsOwnedShipInPort(player)) : match;
+  }
+
   private static void findNavalMoveOptions(
       final ProData proData,
       final GamePlayer player,
@@ -816,7 +823,11 @@ public class ProTerritoryManager {
     for (final Territory myUnitTerritory : myUnitTerritories) {
       // Find my naval units that have movement left
       final List<Unit> mySeaUnits =
-          myUnitTerritory.getMatches(ProMatches.unitCanBeMovedAndIsOwnedSea(player, isCombatMove));
+          myUnitTerritory.getMatches(
+              withShipsInPort(
+                  ProMatches.unitCanBeMovedAndIsOwnedSea(player, isCombatMove),
+                  player,
+                  isCheckingEnemyAttacks));
 
       // Check each sea unit individually since they can have different ranges
       for (final Unit mySeaUnit : mySeaUnits) {
@@ -831,7 +842,7 @@ public class ProTerritoryManager {
 
         // Find range
         final BigDecimal range =
-            getUnitRange(mySeaUnit, myUnitTerritory, player, isCheckingEnemyAttacks);
+            getShipRange(mySeaUnit, myUnitTerritory, player, isCheckingEnemyAttacks);
 
         // A non-combat sea unit starting next to a friendly naval base may travel one extra space,
         // but only to a sea zone that is itself next to a friendly naval base (the AAP territory
@@ -848,10 +859,14 @@ public class ProTerritoryManager {
                 myUnitTerritory,
                 enumerationRange,
                 ProMatches.territoryCanMoveSeaUnits(player, isCombatMove));
-        possibleMoveTerritories.add(myUnitTerritory);
+        if (!InPort.isInPort(mySeaUnit)) {
+          possibleMoveTerritories.add(myUnitTerritory);
+        }
         final Collection<Territory> potentialTerritories =
             CollectionUtils.getMatches(possibleMoveTerritories, moveToTerritoryMatch);
-        if (!isCombatMove && !potentialTerritories.contains(myUnitTerritory)) {
+        if (!isCombatMove
+            && !InPort.isInPort(mySeaUnit)
+            && !potentialTerritories.contains(myUnitTerritory)) {
           potentialTerritories.add(myUnitTerritory);
         }
 
@@ -1179,7 +1194,11 @@ public class ProTerritoryManager {
 
     for (final Territory transportTerritory : myUnitTerritories) {
       // Find my transports and amphibious units that have movement left
-      final List<Unit> transports = transportTerritory.getMatches(isTransport);
+      final List<Unit> transports =
+          CollectionUtils.getMatches(
+              transportTerritory.getMatches(
+                  withShipsInPort(isTransport, player, isCheckingEnemyAttacks)),
+              Matches.unitIsSeaTransport());
 
       // Check each transport unit individually since they can have different ranges
       for (final Unit transport : transports) {
@@ -1187,7 +1206,11 @@ public class ProTerritoryManager {
         final ProTransport proTransportData = new ProTransport(transport);
         transportMapList.add(proTransportData);
         final Set<Territory> currentTerritories = new HashSet<>();
-        currentTerritories.add(transportTerritory);
+        if (InPort.isInPort(transport)) {
+          currentTerritories.addAll(InPort.seas(data, transport.getInPort(), transportTerritory));
+        } else {
+          currentTerritories.add(transportTerritory);
+        }
         final Predicate<Unit> canBeTransported =
             isCheckingEnemyAttacks
                 ? ProMatches.unitIsOwnedCombatTransportableUnit(player)
@@ -1378,19 +1401,27 @@ public class ProTerritoryManager {
     for (final Territory myUnitTerritory : myUnitTerritories) {
       // Find my bombard units that have movement left
       final List<Unit> mySeaUnits =
-          myUnitTerritory.getMatches(ProMatches.unitCanBeMovedAndIsOwnedBombard(player));
+          CollectionUtils.getMatches(
+              myUnitTerritory.getMatches(
+                  withShipsInPort(
+                      ProMatches.unitCanBeMovedAndIsOwnedBombard(player),
+                      player,
+                      isCheckingEnemyAttacks)),
+              Matches.unitCanBombard(player));
 
       // Check each sea unit individually since they can have different ranges
       for (final Unit mySeaUnit : mySeaUnits) {
         // Find range
         final BigDecimal range =
-            getUnitRange(mySeaUnit, myUnitTerritory, player, isCheckingEnemyAttacks);
+            getShipRange(mySeaUnit, myUnitTerritory, player, isCheckingEnemyAttacks);
 
         // Find list of potential territories to move to
         final Set<Territory> potentialTerritories =
             gameMap.getNeighborsByMovementCost(
                 myUnitTerritory, range, ProMatches.territoryCanMoveSeaUnits(player, true));
-        potentialTerritories.add(myUnitTerritory);
+        if (!InPort.isInPort(mySeaUnit)) {
+          potentialTerritories.add(myUnitTerritory);
+        }
         potentialTerritories.retainAll(unloadFromTerritories);
         for (final Territory bombardFromTerritory : potentialTerritories) {
           // Find route over water with no enemy units blocking
@@ -1424,6 +1455,16 @@ public class ProTerritoryManager {
         }
       }
     }
+  }
+
+  /** {@link #getUnitRange}, and from port the step out of it, which costs no movement. */
+  private static BigDecimal getShipRange(
+      final Unit ship,
+      final Territory t,
+      final GamePlayer player,
+      final boolean isCheckingEnemyAttacks) {
+    final BigDecimal range = getUnitRange(ship, t, player, isCheckingEnemyAttacks);
+    return InPort.isInPort(ship) ? range.add(BigDecimal.ONE) : range;
   }
 
   private static BigDecimal getUnitRange(

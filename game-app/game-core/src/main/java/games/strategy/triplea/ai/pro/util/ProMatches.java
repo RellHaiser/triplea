@@ -13,6 +13,7 @@ import games.strategy.engine.data.properties.GameProperties;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.ShipRepairs;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
@@ -519,7 +520,19 @@ public final class ProMatches {
     return Matches.unitIsOwnedBy(player)
         .and(Matches.unitHasMovementLeft())
         .and(Matches.unitIsNotDisabled())
-        .and(u -> !heldForRepair.contains(u));
+        .and(u -> !heldForRepair.contains(u))
+        .and(u -> !InPort.isInPort(u));
+  }
+
+  /**
+   * Ships in port that may leave it: for estimates of what another player can do ({@link
+   * #unitCanBeMovedAndIsOwned} leaves ships in port out).
+   */
+  public static Predicate<Unit> unitIsOwnedShipInPort(final GamePlayer player) {
+    return Matches.unitIsOwnedBy(player)
+        .and(InPort::isInPort)
+        .and(Matches.unitIsSea())
+        .and(Matches.unitHasMovementLeft());
   }
 
   public static Predicate<Unit> unitCanBeMovedAndIsOwnedAir(

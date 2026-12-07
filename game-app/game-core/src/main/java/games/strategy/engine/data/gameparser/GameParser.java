@@ -45,6 +45,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -956,6 +957,7 @@ public final class GameParser {
 
   private void parseUnitPlacement(final List<Initialize.UnitInitialize.UnitPlacement> elements)
       throws GameParseException {
+    final Map<Unit, Territory> inPort = new LinkedHashMap<>();
     for (final Initialize.UnitInitialize.UnitPlacement current : elements) {
       final Territory territory = getTerritory(current.getTerritory());
       final UnitType type = getUnitType(current.getUnitType());
@@ -995,6 +997,29 @@ public final class GameParser {
         }
       }
       territory.getUnitCollection().addAll(units);
+      if (Boolean.TRUE.equals(current.getInPort())) {
+        units.forEach(u -> inPort.put(u, territory));
+      }
+    }
+    // once every facility is in place
+    for (final Map.Entry<Unit, Territory> entry : inPort.entrySet()) {
+      final Unit ship = entry.getKey();
+      final Territory territory = entry.getValue();
+      final Unit facility =
+          territory.getUnitCollection().stream()
+              .filter(f -> f.getUnitAttachment().getTakesInPort().contains(ship.getType()))
+              .findFirst()
+              .orElseThrow(
+                  () ->
+                      new GameParseException(
+                          String.format(
+                              "Unit placement of %s in %s: no facility there takes it in port",
+                              ship.getType(), territory)));
+      try {
+        ship.getPropertyOrThrow(Unit.PropertyName.IN_PORT.toString()).setValue(facility);
+      } catch (final MutableProperty.InvalidValueException e) {
+        throw new GameParseException(e.getMessage());
+      }
     }
   }
 

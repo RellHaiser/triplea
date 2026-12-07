@@ -230,6 +230,7 @@
 			hitsTaken CDATA #IMPLIED
 			unitDamage CDATA #IMPLIED
 			seaFacing CDATA #IMPLIED
+			inPort CDATA #IMPLIED
 		>
 		<!-- seaFacing: the sea zones naval facilities sit on, colon separated -->
 		<!-- units that have not been placed yet -->

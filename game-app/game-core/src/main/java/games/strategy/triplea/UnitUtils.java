@@ -229,6 +229,11 @@ public class UnitUtils {
           ChangeFactory.unitPropertyChange(
               receivingUnit, unitGivingAttributes.getSeaFacing(), Unit.PropertyName.SEA_FACING));
     }
+    if (unitGivingAttributes.getInPort() != null) {
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(
+              receivingUnit, unitGivingAttributes.getInPort(), Unit.PropertyName.IN_PORT));
+    }
     final List<Unit> unloaded = unitGivingAttributes.getUnloaded();
     if (!unloaded.isEmpty()) {
       unitChange.add(

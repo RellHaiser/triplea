@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.ToIntFunction;
 import javax.annotation.Nullable;
@@ -28,8 +29,9 @@ import lombok.experimental.UtilityClass;
  * <p>A shipyard produces for its owner when it was there at the start of the place step, is
  * undamaged, in a land zone its owner has held since the start of the turn, in that owner's Supply
  * Paths when the game has them, and not blockaded (rule 9.4.6: then only one that builds Capital
- * Ships, whose units would go in port). A shipyard repaired or upgraded this turn has its slots
- * limited by {@link Unit#getProductionLimit()}.
+ * Ships, whose units are placed in port). A shipyard that builds Capital Ships may place ships it
+ * takes in port ({@link InPort}) straight in port, in its own land zone. A shipyard repaired or
+ * upgraded this turn has its slots limited by {@link Unit#getProductionLimit()}.
  */
 @UtilityClass
 public final class ShipyardProduction {
@@ -37,11 +39,13 @@ public final class ShipyardProduction {
   /** A usable shipyard, the sea zones it faces and the slots it has left. */
   private static final class Yard {
     final Unit unit;
+    final Territory zone;
     final List<Territory> seas;
     int free;
 
-    Yard(final Unit unit, final List<Territory> seas, final int free) {
+    Yard(final Unit unit, final Territory zone, final List<Territory> seas, final int free) {
       this.unit = unit;
+      this.zone = zone;
       this.seas = seas;
       this.free = free;
     }
@@ -50,10 +54,20 @@ public final class ShipyardProduction {
       return unit.getUnitAttachment().isBuildsCapitalShips();
     }
 
-    boolean builds(final Unit u, final Territory sea) {
-      return free > 0
-          && seas.contains(sea)
-          && (!u.getUnitAttachment().isCapitalShip() || capital());
+    /** Whether it may place {@code u} in a sea zone, or in port in its own land zone. */
+    boolean builds(final Unit u, final Territory place) {
+      if (free <= 0) {
+        return false;
+      }
+      return place.isWater()
+          ? seas.contains(place) && (!u.getUnitAttachment().isCapitalShip() || capital())
+          : berths(u, place);
+    }
+
+    boolean berths(final Unit u, final Territory place) {
+      return zone.equals(place)
+          && capital()
+          && unit.getUnitAttachment().getTakesInPort().contains(u.getType());
     }
   }
 
@@ -118,8 +132,13 @@ public final class ShipyardProduction {
         continue;
       }
       final int free = slotsNow(data, u) - repairSlotsUsed.applyAsInt(u);
+      // blockaded, one that takes ships in port builds only in port
+      final boolean inPortOnly =
+          !seas.isEmpty()
+              && blockaded.containsAll(seas)
+              && !u.getUnitAttachment().getTakesInPort().isEmpty();
       if (free > 0) {
-        out.add(new Yard(u, seas, free));
+        out.add(new Yard(u, land, inPortOnly ? List.of() : seas, free));
       }
     }
     // the yards facing fewest sea zones, and those without Capital Ships, go first
@@ -182,6 +201,20 @@ public final class ShipyardProduction {
       return "Capital Ships are placed at a Major Shipyard";
     }
     return null;
+  }
+
+  /** The shipyard in {@code land} that may place {@code ship} in port there now, if any. */
+  public static Optional<Unit> inPortYard(
+      final GameData data,
+      final GamePlayer player,
+      final Territory land,
+      final Unit ship,
+      final Collection<Unit> atStart,
+      final boolean supplied) {
+    return yards(data, player, land, atStart, supplied, Unit::getRepairSlotsUsed).stream()
+        .filter(y -> y.berths(ship, land))
+        .map(y -> y.unit)
+        .findFirst();
   }
 
   /** Assigns the units to the yards, Capital Ships first; returns how many found a slot. */

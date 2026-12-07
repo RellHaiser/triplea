@@ -24,6 +24,7 @@ import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.NarrowCrossings;
@@ -125,10 +126,19 @@ public class MoveValidator {
    * Validates the specified move: an ordinary move, or in non-combat movement one the units may
    * make by Strategic Rail Movement ({@link StrategicRail}) or Strategic Naval Movement ({@link
    * StrategicNaval}) within this turn's capacity, counted from {@code undoableMoves}, or one across
-   * a narrow crossing ({@link NarrowCrossings}).
+   * a narrow crossing ({@link NarrowCrossings}). Ships may also go into or out of port ({@link
+   * InPort}).
    */
   public MoveValidationResult validateMove(
       final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    if (InPort.isPortMove(move.getUnits(), move.getRoute())) {
+      // ships going into or out of port, and nothing else
+      final String why =
+          InPort.error(data, player, move.getUnits(), move.getRoute(), isNonCombat, undoableMoves);
+      return why == null
+          ? new MoveValidationResult()
+          : new MoveValidationResult().setErrorReturnResult(why);
+    }
     final MoveValidationResult result = validateOrdinaryMove(move, player, undoableMoves);
     if (!result.isMoveValid()
         && (railRoute(move, player, undoableMoves).isPresent()
@@ -255,6 +265,9 @@ public class MoveValidator {
     final MoveValidationResult result = new MoveValidationResult();
     if (route.hasNoSteps()) {
       return result;
+    }
+    if (InPort.isFromPort(units)) {
+      return result.setErrorReturnResult("The units are in port");
     }
     if (validateFirst(units, route, player, result).hasError()) {
       return result;
@@ -1801,7 +1814,8 @@ public class MoveValidator {
     final Predicate<Unit> friendlyNotOwnedCarrier =
         Matches.unitIsCarrier()
             .and(Matches.alliedUnit(player))
-            .and(Matches.unitIsOwnedBy(player).negate());
+            .and(Matches.unitIsOwnedBy(player).negate())
+            .and(u -> !InPort.isInPort(u));
     final Collection<Unit> alliedCarrier =
         CollectionUtils.getMatches(startUnits, friendlyNotOwnedCarrier);
     for (final Unit carrier : alliedCarrier) {
@@ -1815,7 +1829,10 @@ public class MoveValidator {
     // get air that must be carried by our carriers
     final Collection<Unit> ownedCarrier =
         CollectionUtils.getMatches(
-            units, Matches.unitIsCarrier().and(Matches.unitIsOwnedBy(player)));
+            units,
+            Matches.unitIsCarrier()
+                .and(Matches.unitIsOwnedBy(player))
+                .and(u -> !InPort.isInPort(u)));
     for (final Unit carrier : ownedCarrier) {
       final Collection<Unit> carrying = getCanCarry(carrier, alliedAir, player);
       alliedAir.removeAll(carrying);

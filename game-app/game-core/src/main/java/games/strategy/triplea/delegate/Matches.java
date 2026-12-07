@@ -457,8 +457,14 @@ public final class Matches {
     return ut -> ut.getUnitAttachment().isInfrastructure();
   }
 
+  /** Infrastructure, and ships in port ({@link InPort}), which land combat passes by as well. */
   public static Predicate<Unit> unitIsInfrastructure() {
-    return unit -> unitTypeIsInfrastructure().test(unit.getType());
+    return unit -> InPort.isInPort(unit) || unitTypeIsInfrastructure().test(unit.getType());
+  }
+
+  /** Infrastructure that goes to the new owner of its territory: not ships in port. */
+  public static Predicate<Unit> unitIsInfrastructureAndNotInPort() {
+    return unit -> !InPort.isInPort(unit) && unitTypeIsInfrastructure().test(unit.getType());
   }
 
   public static Predicate<Unit> unitIsNotInfrastructure() {
@@ -533,7 +539,7 @@ public final class Matches {
   public static Predicate<Unit> unitIsNotInfrastructureAndNotCapturedOnEntering(
       final GamePlayer player, final Territory territory) {
     return unit ->
-        !unit.getUnitAttachment().isInfrastructure()
+        !unitIsInfrastructure().test(unit)
             && !unitCanBeCapturedOnEnteringThisTerritory(player, territory).test(unit);
   }
 
@@ -2180,15 +2186,16 @@ public final class Matches {
       final boolean doNotIncludeBombardingSeaUnits,
       final Collection<UnitType> firingUnits) {
     return unit ->
-        unitTypeCanBeInBattle(
-                attack,
-                isLandBattle,
-                unit.getOwner(),
-                battleRound,
-                includeAttackersThatCanNotMove,
-                doNotIncludeBombardingSeaUnits,
-                firingUnits)
-            .test(unit.getType());
+        (attack || !isLandBattle || !InPort.isInPort(unit))
+            && unitTypeCanBeInBattle(
+                    attack,
+                    isLandBattle,
+                    unit.getOwner(),
+                    battleRound,
+                    includeAttackersThatCanNotMove,
+                    doNotIncludeBombardingSeaUnits,
+                    firingUnits)
+                .test(unit.getType());
   }
 
   public static Predicate<UnitType> unitTypeCanBeInBattle(

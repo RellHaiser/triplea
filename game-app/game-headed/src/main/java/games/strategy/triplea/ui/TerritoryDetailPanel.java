@@ -5,14 +5,20 @@ import static games.strategy.triplea.image.UnitImageFactory.ImageKey;
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.Territory;
+import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.ConvoyLines;
+import games.strategy.triplea.delegate.InPort;
+import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.odds.calculator.BattleCalculatorDialog;
 import games.strategy.triplea.util.UnitCategory;
 import games.strategy.triplea.util.UnitSeparator;
 import games.strategy.ui.OverlayIcon;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -140,6 +146,7 @@ public class TerritoryDetailPanel extends JPanel {
     final String labelText;
     final String additionalText =
         convoyLines(territory)
+            + inPort(territory)
             + frame.getAdditionalTerritoryDetails().computeAdditionalText(territory);
     final Optional<TerritoryAttachment> optionalTerritoryAttachment =
         TerritoryAttachment.get(territory);
@@ -198,6 +205,28 @@ public class TerritoryDetailPanel extends JPanel {
       }
     }
     return text.toString();
+  }
+
+  /** The ships in port in a land zone, e.g. "In port: 2 battleship, 1 destroyer". */
+  private String inPort(final Territory territory) {
+    if (territory.isWater()) {
+      return "";
+    }
+    final Map<String, Integer> ships = new TreeMap<>();
+    try (GameData.Unlocker ignored = gameData.acquireReadLock()) {
+      for (final Unit u : territory.getUnits()) {
+        if (InPort.isInPort(u) && Matches.unitIsSea().test(u)) {
+          ships.merge(u.getType().getName(), 1, Integer::sum);
+        }
+      }
+    }
+    return ships.isEmpty()
+        ? ""
+        : "In port: "
+            + ships.entrySet().stream()
+                .map(e -> e.getValue() + " " + e.getKey())
+                .collect(Collectors.joining(", "))
+            + "<br>";
   }
 
   private static JPanel unitsInTerritoryPanel(

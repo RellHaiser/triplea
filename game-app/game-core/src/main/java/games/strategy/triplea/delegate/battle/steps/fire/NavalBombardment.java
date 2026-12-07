@@ -10,6 +10,7 @@ import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.ExecutionStack;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.battle.BattleActions;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.BattleStepStrings;
@@ -65,6 +66,9 @@ public class NavalBombardment implements BattleStep {
       // bombarding units can't move after bombarding even if there are no units to bombard
       final Change change = ChangeFactory.markNoMovementChange(bombardingUnits);
       bridge.addChange(change);
+      if (InPort.inUse(bridge.getData())) {
+        bridge.addChange(InPort.shoreBombarded(bombardingUnits, battleState.getBattleSite()));
+      }
     }
 
     final List<BattleStep> steps = getSteps();

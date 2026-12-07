@@ -64,6 +64,8 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
     LEND_LEASED("lendLeased"),
     LEND_LEASE_REPAIR("lendLeaseRepair"),
     LEND_LEASE_REPAIR_DELIVERED("lendLeaseRepairDelivered"),
+    IN_PORT("inPort"),
+    SHORE_BOMBARDED("shoreBombarded"),
     ;
 
     private final String value;
@@ -148,6 +150,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
   // it is repaired at the start of its owner's next turn
   @Getter private @Nullable GamePlayer lendLeaseRepair = null;
   private boolean lendLeaseRepairDelivered = false;
+  // the facility this ship, or the ship carrying this unit, is in port at (InPort); null at sea
+  @Getter private @Nullable Unit inPort = null;
+  // the land zone this ship shore bombarded this turn (kept for InPort)
+  @Getter private @Nullable Territory shoreBombarded = null;
 
   /**
    * Replaces where new units get their ids; null restores random ids. Ids decide the iteration
@@ -370,6 +376,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
                             MutableProperty.ofSimple(
                                 this::setLendLeaseRepairDelivered,
                                 this::isLendLeaseRepairDelivered);
+                        case IN_PORT -> MutableProperty.ofSimple(this::setInPort, this::getInPort);
+                        case SHORE_BOMBARDED ->
+                            MutableProperty.ofSimple(
+                                this::setShoreBombarded, this::getShoreBombarded);
                       });
     };
   }
@@ -477,6 +487,14 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
 
   private void setLendLeaseRepairDelivered(final boolean value) {
     lendLeaseRepairDelivered = value;
+  }
+
+  private void setInPort(final @Nullable Unit value) {
+    inPort = value;
+  }
+
+  private void setShoreBombarded(final @Nullable Territory value) {
+    shoreBombarded = value;
   }
 
   private void setProductionLimit(final int value) {

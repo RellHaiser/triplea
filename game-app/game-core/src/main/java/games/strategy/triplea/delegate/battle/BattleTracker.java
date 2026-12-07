@@ -902,7 +902,8 @@ public class BattleTracker implements Serializable {
       bridge.getHistoryWriter().addChildToEvent(takeOverFriendlyTerritories.toString());
       // give back the factories as well
       final Collection<Unit> infrastructureUnits =
-          CollectionUtils.getMatches(alliedTerritory.getUnits(), Matches.unitIsInfrastructure());
+          CollectionUtils.getMatches(
+              alliedTerritory.getUnits(), Matches.unitIsInfrastructureAndNotInPort());
       if (!infrastructureUnits.isEmpty()) {
         final Change takeOverNonComUnits =
             ChangeFactory.changeOwner(infrastructureUnits, terrOrigOwner, alliedTerritory);
@@ -991,7 +992,7 @@ public class BattleTracker implements Serializable {
     }
     // take over non-combatants
     final Predicate<Unit> enemyNonCom =
-        Matches.enemyUnit(gamePlayer).and(Matches.unitIsInfrastructure());
+        Matches.enemyUnit(gamePlayer).and(Matches.unitIsInfrastructureAndNotInPort());
     final Predicate<Unit> willBeCaptured =
         enemyNonCom.or(Matches.unitCanBeCapturedOnEnteringThisTerritory(gamePlayer, territory));
     final Collection<Unit> nonCom = territory.getUnitCollection().getMatches(willBeCaptured);

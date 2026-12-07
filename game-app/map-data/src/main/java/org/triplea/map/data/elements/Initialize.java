@@ -66,6 +66,8 @@ public class Initialize {
       @XmlAttribute @Attribute private Integer unitDamage;
       // the sea zones naval facilities sit on, colon separated (see Unit#getSeaFacing)
       @XmlAttribute @Attribute private String seaFacing;
+      // ships that start in port, in the land zone of a facility that takes them (see InPort)
+      @XmlAttribute @Attribute private Boolean inPort;
     }
 
     @Getter

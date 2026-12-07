@@ -50,6 +50,8 @@ public class UndoableMove extends AbstractUndoableMove {
   @Getter @Setter private boolean strategicRail;
   // made by Strategic Naval Movement (StrategicNaval)
   @Getter @Setter private boolean strategicNaval;
+  // ships going into or out of port (InPort)
+  @Getter @Setter private boolean portMove;
   // across a narrow crossing (NarrowCrossings): the crossing's key; null for any other move
   @Getter @Setter private @Nullable String narrowCrossing;
 

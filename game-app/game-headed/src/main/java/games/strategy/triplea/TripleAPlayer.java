@@ -8,6 +8,7 @@ import games.strategy.engine.data.MoveDescription;
 import games.strategy.engine.data.ProductionRule;
 import games.strategy.engine.data.RepairRule;
 import games.strategy.engine.data.Resource;
+import games.strategy.engine.data.Route;
 import games.strategy.engine.data.TechnologyFrontier;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
@@ -18,6 +19,7 @@ import games.strategy.triplea.attachments.UserActionAttachment;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.Diplomacy;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.LendLease;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.StagedTechnology;
@@ -40,6 +42,7 @@ import games.strategy.triplea.formatter.MyFormatter;
 import games.strategy.triplea.player.AbstractBasePlayer;
 import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.ui.DiplomacyDialog;
+import games.strategy.triplea.ui.InPortDialog;
 import games.strategy.triplea.ui.LendLeaseDialog;
 import games.strategy.triplea.ui.PlaceData;
 import games.strategy.triplea.ui.StagedTechDialog;
@@ -371,6 +374,63 @@ public class TripleAPlayer extends AbstractBasePlayer {
     ui.notifyMessageOffEdt(text.append("</html>").toString(), "Technology rolls");
   }
 
+  /**
+   * After non-combat movement the player may send ships in port; returns false to go back to
+   * movement instead.
+   */
+  private boolean goInPort(final IMoveDelegate moveDel, final GamePlayer gamePlayer) {
+    final GameData data = getGameData();
+    final List<InPortDialog.Option> options = new ArrayList<>();
+    try (GameData.Unlocker ignored = data.acquireReadLock()) {
+      if (!InPort.inUse(data)) {
+        return true;
+      }
+      for (final Territory sea : data.getMap().getTerritories()) {
+        // like ships, by type, damage and cargo, for each port
+        final Map<List<Object>, List<Unit>> groups = new LinkedHashMap<>();
+        for (final Unit ship : sea.getMatches(Matches.unitIsOwnedBy(gamePlayer))) {
+          for (final Territory land : InPort.ports(data, gamePlayer, ship, sea)) {
+            final String name =
+                ship.getType().getName()
+                    + (ship.getHits() > 0 ? " (damaged)" : "")
+                    + (ship.getTransporting(sea).isEmpty() ? "" : " (loaded)");
+            groups.computeIfAbsent(List.of(name, land), k -> new ArrayList<>()).add(ship);
+          }
+        }
+        groups.forEach(
+            (key, ships) ->
+                options.add(
+                    new InPortDialog.Option(
+                        sea, (Territory) key.get(1), (String) key.get(0), ships)));
+      }
+    }
+    if (options.isEmpty()) {
+      return true;
+    }
+    final Optional<Map<InPortDialog.Entry, Set<Unit>>> chosen =
+        Interruptibles.awaitResult(
+                () -> SwingAction.invokeAndWaitResult(() -> InPortDialog.choose(ui, options)))
+            .result
+            .flatMap(c -> c);
+    if (chosen.isEmpty()) {
+      return false;
+    }
+    for (final Map.Entry<InPortDialog.Entry, Set<Unit>> e : chosen.get().entrySet()) {
+      final InPortDialog.Entry entry = e.getKey();
+      final List<Unit> units;
+      try (GameData.Unlocker ignored = data.acquireReadLock()) {
+        units = InPort.withCargo(e.getValue(), entry.sea());
+      }
+      final Optional<String> error =
+          moveDel.performMove(new MoveDescription(units, new Route(entry.sea(), entry.land())));
+      if (error.isPresent()) {
+        ui.notifyErrorOffEdt(error.get());
+        return goInPort(moveDel, gamePlayer);
+      }
+    }
+    return true;
+  }
+
   private void move(final boolean nonCombat, final String stepName) {
     if (getPlayerBridge().isGameOver()) {
       return;
@@ -409,6 +469,8 @@ public class TripleAPlayer extends AbstractBasePlayer {
           && !canAirLand(true, gamePlayer)) {
         // continue with the move loop
         move(nonCombat, stepName);
+      } else if (nonCombat && !goInPort(moveDel, gamePlayer)) {
+        move(true, stepName);
       }
       if (!nonCombat && canUnitsFight()) {
         move(false, stepName);

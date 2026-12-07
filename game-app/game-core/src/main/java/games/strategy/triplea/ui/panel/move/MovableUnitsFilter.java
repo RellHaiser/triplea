@@ -8,6 +8,7 @@ import games.strategy.engine.data.Route;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitCollection;
 import games.strategy.triplea.delegate.AbstractMoveDelegate.MoveType;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.UndoableMove;
 import games.strategy.triplea.delegate.UnitComparator;
@@ -185,7 +186,8 @@ final class MovableUnitsFilter {
 
   private Collection<Unit> getPossibleSeaTransportsToLoad(final Collection<Unit> units) {
     // TODO kev check for already loaded airTransports
-    if (MoveValidator.isLoad(units, airTransportDependents, route, player)) {
+    if (!InPort.isFromPort(units)
+        && MoveValidator.isLoad(units, airTransportDependents, route, player)) {
       final UnitCollection unitsAtEnd = route.getEnd().getUnitCollection();
       return unitsAtEnd.getMatches(Matches.unitIsSeaTransport().and(Matches.alliedUnit(player)));
     }

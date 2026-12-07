@@ -16,6 +16,7 @@ import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
 import games.strategy.triplea.delegate.battle.BattleDelegate;
@@ -261,7 +262,7 @@ public final class ProSimulateTurnUtils {
         final Change takeOverFriendlyTerritories = ChangeFactory.changeOwner(item, terrOrigOwner);
         delegateBridge.addChange(takeOverFriendlyTerritories);
         final Collection<Unit> units =
-            CollectionUtils.getMatches(item.getUnits(), Matches.unitIsInfrastructure());
+            CollectionUtils.getMatches(item.getUnits(), Matches.unitIsInfrastructureAndNotInPort());
         if (!units.isEmpty()) {
           final Change takeOverNonComUnits = ChangeFactory.changeOwner(units, terrOrigOwner, t);
           delegateBridge.addChange(takeOverNonComUnits);
@@ -272,6 +273,16 @@ public final class ProSimulateTurnUtils {
     return false;
   }
 
+  /**
+   * The same unit in {@code toData}, if it is in port there: in the simulation it has left already,
+   * as it will before the plan is carried out.
+   */
+  private static @Nullable Unit stillInPort(
+      final Unit u, final List<Unit> usedUnits, final GameState toData) {
+    final Unit same = toData.getUnits().get(u.getId());
+    return same != null && InPort.isInPort(same) && !usedUnits.contains(same) ? same : null;
+  }
+
   private static @Nullable Unit transferUnit(
       final Unit u,
       final Map<Unit, Territory> unitTerritoryMap,
@@ -279,6 +290,11 @@ public final class ProSimulateTurnUtils {
       final GameState toData,
       final GamePlayer player) {
 
+    final Unit inPort = stillInPort(u, usedUnits, toData);
+    if (inPort != null) {
+      usedUnits.add(inPort);
+      return inPort;
+    }
     final Territory unitTerritory = unitTerritoryMap.get(u);
     final List<Unit> toUnits =
         toData
@@ -303,6 +319,12 @@ public final class ProSimulateTurnUtils {
       final GameState toData,
       final GamePlayer player) {
 
+    final Unit inPort = stillInPort(transport, usedUnits, toData);
+    if (inPort != null) {
+      usedUnits.add(inPort);
+      usedUnits.addAll(inPort.getTransporting());
+      return inPort;
+    }
     final Territory unitTerritory = unitTerritoryMap.get(transport);
     final List<Unit> toTransports =
         toData

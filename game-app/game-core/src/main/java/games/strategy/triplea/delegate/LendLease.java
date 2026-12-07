@@ -404,8 +404,19 @@ public final class LendLease {
       return;
     }
     final SupplyPaths.Delivery delivery = route.get();
-    final String where =
-        naval ? delivery.lastSea().orElseThrow().getName() : delivery.destination().getName();
+    // a ship goes straight in port where it can
+    final Optional<Unit> port =
+        naval
+            ? InPort.delivery(
+                data,
+                r,
+                arrivingAs(data, u.getType(), r),
+                delivery.lastSea().orElseThrow(),
+                delivery.destination())
+            : Optional.empty();
+    final Territory place =
+        naval && port.isEmpty() ? delivery.lastSea().orElseThrow() : delivery.destination();
+    final String where = place.getName() + (port.isPresent() ? " (in port)" : "");
     bridge
         .getHistoryWriter()
         .startEvent(
@@ -452,9 +463,8 @@ public final class LendLease {
     final Unit arrived = type.create(1, r).get(0);
     change.add(ChangeFactory.removeUnits(sender, List.of(u)));
     if (placedOnArrival(u.getType())) {
-      change.add(
-          ChangeFactory.addUnits(
-              naval ? delivery.lastSea().orElseThrow() : delivery.destination(), List.of(arrived)));
+      change.add(ChangeFactory.addUnits(place, List.of(arrived)));
+      port.ifPresent(f -> change.add(InPort.inPort(arrived, f)));
     } else {
       change.add(ChangeFactory.addUnits(r, List.of(arrived)));
       change.add(ChangeFactory.unitPropertyChange(arrived, true, Unit.PropertyName.LEND_LEASED));

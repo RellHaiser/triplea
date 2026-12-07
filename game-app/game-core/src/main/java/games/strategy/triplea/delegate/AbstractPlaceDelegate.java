@@ -88,6 +88,10 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     if (LendLease.inUse(getData())) {
       LendLease.deliver(bridge, bridge.getGamePlayer());
     }
+    // then the dice for enemy ships captured in port (e.g. Global War 1936 rule 12.6)
+    if (InPort.inUse(getData())) {
+      InPort.rollForCapturedShips(bridge, bridge.getGamePlayer());
+    }
     super.end();
     doAfterEnd();
   }
@@ -188,15 +192,58 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
   }
 
   /**
-   * The naval units placed this turn from {@code producer}, by the sea zone they were placed in.
+   * Units that need no factory in {@code to}: those placed without one and, on land, new ships,
+   * which a shipyard there places in port ({@link ShipyardProduction}).
+   */
+  private Predicate<Unit> needsNoFactory(final Territory to) {
+    return to.isWater()
+        ? u -> false
+        : PlacementLimits.unitIsPlacedWithoutFactory().or(unitIsPlacedInPort(to));
+  }
+
+  private Predicate<Unit> unitIsPlacedInPort(final Territory to) {
+    final boolean ports =
+        !to.isWater() && ShipyardProduction.inUse(getData()) && InPort.inUse(getData());
+    return ports ? Matches.unitIsSea() : u -> false;
+  }
+
+  /** How many of {@code ships} the shipyards in {@code to} can place in port there now. */
+  private int inPortCapacity(
+      final Territory to, final Collection<Unit> ships, final GamePlayer player) {
+    return !to.isOwnedBy(player) || wasConquered(to)
+        ? 0
+        : ShipyardProduction.capacity(
+            getData(),
+            player,
+            to,
+            to,
+            ships,
+            unitsAtStartOfStepInTerritory(to),
+            inSupply(to, player),
+            seaPlacedFrom(to));
+  }
+
+  /** The shipyard in {@code to} that places {@code ship} in port. */
+  private Optional<Unit> inPortYard(final Territory to, final Unit ship, final GamePlayer player) {
+    return ShipyardProduction.inPortYard(
+        getData(), player, to, ship, unitsAtStartOfStepInTerritory(to), inSupply(to, player));
+  }
+
+  /**
+   * The naval units placed this turn from {@code producer}, by the zone they were placed in: a sea
+   * zone, or the producer itself for those in port.
    */
   private Map<Territory, List<Unit>> seaPlacedFrom(final Territory producer) {
     final Map<Territory, List<Unit>> out = new HashMap<>();
     for (final UndoablePlacement placement : placements) {
-      if (producer.equals(placement.getProducerTerritory())
-          && placement.getPlaceTerritory().isWater()) {
-        out.computeIfAbsent(placement.getPlaceTerritory(), k -> new ArrayList<>())
-            .addAll(placement.getUnits());
+      if (producer.equals(placement.getProducerTerritory())) {
+        final Collection<Unit> ships =
+            placement.getPlaceTerritory().isWater()
+                ? placement.getUnits()
+                : CollectionUtils.getMatches(placement.getUnits(), Matches.unitIsSea());
+        if (!ships.isEmpty()) {
+          out.computeIfAbsent(placement.getPlaceTerritory(), k -> new ArrayList<>()).addAll(ships);
+        }
       }
     }
     return out;
@@ -245,22 +292,20 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     final Optional<String> error = canProduce(to, units, player);
     if (error.isPresent()) {
       // no factory can place here: only units placed without one
-      final Collection<Unit> withoutFactory =
-          CollectionUtils.getMatches(units, PlacementLimits.unitIsPlacedWithoutFactory());
+      final Collection<Unit> withoutFactory = CollectionUtils.getMatches(units, needsNoFactory(to));
       final Collection<Unit> placeable =
           withoutFactory.isEmpty() || to.isWater()
               ? List.of()
               : getUnitsToBePlaced(to, withoutFactory, player);
       return placeable == null || placeable.isEmpty()
           ? new PlaceableUnits(error.get())
-          : new PlaceableUnits(placeable, placeable.size());
+          : new PlaceableUnits(placeable, countWithoutFactory(to, placeable, player));
     }
     final Collection<Unit> placeableUnits = getUnitsToBePlaced(to, units, player);
     final Collection<Unit> withoutFactory =
         placeableUnits == null || to.isWater()
             ? List.of()
-            : CollectionUtils.getMatches(
-                placeableUnits, PlacementLimits.unitIsPlacedWithoutFactory());
+            : CollectionUtils.getMatches(placeableUnits, needsNoFactory(to));
     if (withoutFactory.isEmpty()) {
       final int maxUnits = getMaxUnitsToBePlaced(placeableUnits, to, player);
       return new PlaceableUnits(placeableUnits, maxUnits);
@@ -271,7 +316,15 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     final int factoryMax =
         factoryUnits.isEmpty() ? 0 : getMaxUnitsToBePlaced(factoryUnits, to, player);
     return new PlaceableUnits(
-        placeableUnits, factoryMax == -1 ? -1 : factoryMax + withoutFactory.size());
+        placeableUnits,
+        factoryMax == -1 ? -1 : factoryMax + countWithoutFactory(to, withoutFactory, player));
+  }
+
+  /** How many of {@code units}, which need no factory, may be placed: ships by shipyard slots. */
+  private int countWithoutFactory(
+      final Territory to, final Collection<Unit> units, final GamePlayer player) {
+    final List<Unit> ships = CollectionUtils.getMatches(units, unitIsPlacedInPort(to));
+    return units.size() - ships.size() + (ships.isEmpty() ? 0 : inPortCapacity(to, ships, player));
   }
 
   @Override
@@ -292,9 +345,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     }
     // units placed without a factory are produced by the territory they are placed in
     final List<Unit> withoutFactory =
-        at.isWater()
-            ? List.of()
-            : CollectionUtils.getMatches(units, PlacementLimits.unitIsPlacedWithoutFactory());
+        at.isWater() ? List.of() : CollectionUtils.getMatches(units, needsNoFactory(at));
     final List<Unit> upgrades =
         CollectionUtils.getMatches(withoutFactory, PlacementLimits.unitIsUpgrade());
     final List<Unit> placedWithoutFactory = new ArrayList<>(withoutFactory);
@@ -482,6 +533,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
             ChangeFactory.unitPropertyChange(
                 target, old.getRepairSlotsUsed(), Unit.PropertyName.REPAIR_SLOTS_USED));
       }
+      change.add(InPort.moveShips(old, target, at));
       change.add(ChangeFactory.removeUnits(at, List.of(old)));
       upgraded.add(old);
       used.add(token);
@@ -558,6 +610,9 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     bridge.getHistoryWriter().startEvent(transcriptText, currentPlacement.getDescriptionObject());
     if (movedAirTranscriptTextForHistory != null) {
       bridge.getHistoryWriter().addChildToEvent(movedAirTranscriptTextForHistory);
+    }
+    for (final Unit ship : CollectionUtils.getMatches(placeableUnits, unitIsPlacedInPort(at))) {
+      change.add(InPort.inPort(ship, inPortYard(at, ship, player).orElseThrow()));
     }
     addBorderFacings(placeableUnits, at, change);
     bridge.addChange(change);
@@ -899,10 +954,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
       final Territory to, final Collection<Unit> allUnits, final GamePlayer player) {
     // units placed without a factory need none (canUnitsBePlaced checks where they may go)
     final Collection<Unit> units =
-        to.isWater()
-            ? allUnits
-            : CollectionUtils.getMatches(
-                allUnits, not(PlacementLimits.unitIsPlacedWithoutFactory()));
+        to.isWater() ? allUnits : CollectionUtils.getMatches(allUnits, not(needsNoFactory(to)));
     if (units.isEmpty() && !allUnits.isEmpty()) {
       return Optional.empty();
     }
@@ -1115,10 +1167,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
       final Territory to, final Collection<Unit> allUnits, final GamePlayer player) {
     // units placed without a factory use none of its capacity
     final Collection<Unit> units =
-        to.isWater()
-            ? allUnits
-            : CollectionUtils.getMatches(
-                allUnits, not(PlacementLimits.unitIsPlacedWithoutFactory()));
+        to.isWater() ? allUnits : CollectionUtils.getMatches(allUnits, not(needsNoFactory(to)));
     if (units.isEmpty() && !allUnits.isEmpty()) {
       return Optional.empty();
     }
@@ -1198,8 +1247,15 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
           return Optional.of(getErrorMessageYouDoNotOwn(to));
         }
       }
+      // new ships go in port at a shipyard
+      final List<Unit> ships = CollectionUtils.getMatches(units, unitIsPlacedInPort(to));
+      if (!ships.isEmpty() && inPortCapacity(to, ships, player) < ships.size()) {
+        return Optional.of(
+            String.format("The shipyards in %s cannot place these ships in port", to.getName()));
+      }
       // make sure all units are land
-      if (units.isEmpty() || !units.stream().allMatch(Matches.unitIsNotSea())) {
+      if (units.isEmpty()
+          || !units.stream().allMatch(Matches.unitIsNotSea().or(unitIsPlacedInPort(to)))) {
         return Optional.of("Can't place sea units on land");
       }
     }
@@ -1261,7 +1317,8 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     // if unit is water, remove land, if unit is land, remove water.
     final Collection<Unit> units =
         CollectionUtils.getMatches(
-            allUnits, water ? not(Matches.unitIsLand()) : not(Matches.unitIsSea()));
+            allUnits,
+            water ? not(Matches.unitIsLand()) : Matches.unitIsNotSea().or(unitIsPlacedInPort(to)));
     final Collection<Unit> placeableUnits = new ArrayList<>();
     final Collection<Unit> unitsAtStartOfTurnInTo = unitsAtStartOfStepInTerritory(to);
     final Collection<Unit> allProducedUnits = unitsPlacedInTerritorySoFar(to);
@@ -1300,6 +1357,9 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     }
     if (!water) {
       placeableUnits.addAll(getUnitsPlacedWithoutFactory(to, units, player));
+      placeableUnits.addAll(
+          CollectionUtils.getMatches(
+              units, unitIsPlacedInPort(to).and(u -> inPortCapacity(to, List.of(u), player) > 0)));
     }
     addConstructionUnits(units, to, placeableUnits);
     placeableUnits.removeIf(u -> !PlacementLimits.homeCountryAllows(u.getType(), to, player));

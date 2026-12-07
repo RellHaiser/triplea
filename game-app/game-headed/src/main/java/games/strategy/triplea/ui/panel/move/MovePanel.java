@@ -14,6 +14,7 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.delegate.AbstractMoveDelegate.MoveType;
 import games.strategy.triplea.delegate.EditDelegate;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.UnitComparator;
@@ -571,7 +572,9 @@ public class MovePanel extends AbstractMovePanel {
           setSelectedEndpointTerritory(territory);
           Collection<Unit> seaTransports = null;
           final var units = new ArrayList<>(unitsThatCanMoveOnRoute);
-          if (route.isSeaLoad() && units.stream().anyMatch(Matches.unitIsLand())) {
+          if (route.isSeaLoad()
+              && !InPort.isFromPort(units)
+              && units.stream().anyMatch(Matches.unitIsLand())) {
             seaTransports = getSeaTransportsToLoad(route, units);
             if (seaTransports.isEmpty()) {
               cancelMove();
@@ -689,7 +692,7 @@ public class MovePanel extends AbstractMovePanel {
           }
           if (mustQueryUser) {
             final List<Unit> defaultSelections = new ArrayList<>(units.size());
-            if (route.isSeaLoad()) {
+            if (route.isSeaLoad() && !InPort.isFromPort(units)) {
               final Collection<Unit> transportsToLoad = getSeaTransportsToLoad(route, units);
               defaultSelections.addAll(
                   TransportUtils.mapTransports(route, units, transportsToLoad).keySet());
@@ -1306,6 +1309,8 @@ public class MovePanel extends AbstractMovePanel {
     final PredicateBuilder<Unit> movableBuilder = PredicateBuilder.trueBuilder();
     if (!isEditMode()) {
       movableBuilder.and(Matches.unitIsOwnedBy(getCurrentPlayer()));
+      // units aboard ships in port move with them
+      movableBuilder.and(u -> !InPort.isInPort(u) || Matches.unitIsSea().test(u));
     }
     /*
      * if you do not have selection of zero-movement units enabled,

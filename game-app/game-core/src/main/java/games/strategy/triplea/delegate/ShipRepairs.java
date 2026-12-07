@@ -28,7 +28,8 @@ import org.triplea.java.collections.IntegerMap;
  * Repairs limited by repair slots (e.g. Global War 1936 rules 8.6, 12.2): a facility with
  * repairSlots and repairsUnits repairs, at the end of its owner's non-combat move, the damaged
  * ships of the types it lists that have stayed all turn in a sea zone it faces ({@link
- * Unit#getSeaFacing()}, or any beside it when it faces none), at most repairsUnits hits a ship and
+ * Unit#getSeaFacing()}, or any beside it when it faces none) or in port at it ({@link InPort}; they
+ * may have gone in this turn from such a sea zone), at most repairsUnits hits a ship and
  * repairSlots hits in all. It must be undamaged, in a land zone held since the start of the turn,
  * and its owner's (or given units by its owner, e.g. the Commonwealth's). Ships that moved or
  * fought this turn are not repaired: on the turn a ship is repaired it may take no other action.
@@ -73,11 +74,14 @@ public final class ShipRepairs {
       final UnitAttachment ua = yard.unit().getUnitAttachment();
       final IntegerMap<UnitType> repairs = ua.getRepairsUnits();
       int slots = slots(data, yard.unit());
-      for (final Territory sea : seaZones(data, yard)) {
+      final List<Territory> places = new ArrayList<>(seaZones(data, yard));
+      places.add(yard.zone()); // ships in port at it
+      for (final Territory place : places) {
         final List<Unit> ships =
-            sea
+            place
                 .getMatches(
                     Matches.unitIsOwnedBy(player)
+                        .and(u -> place.isWater() || yard.unit().equals(u.getInPort()))
                         .and(u -> u.getHits() > 0 && repairs.getInt(u.getType()) > 0)
                         .and(stayed))
                 .stream()
@@ -102,7 +106,7 @@ public final class ShipRepairs {
           plan.put(
               ship,
               new Repair(
-                  sea, yard.unit(), yard.zone(), hits + (before == null ? 0 : before.hits())));
+                  place, yard.unit(), yard.zone(), hits + (before == null ? 0 : before.hits())));
         }
       }
     }

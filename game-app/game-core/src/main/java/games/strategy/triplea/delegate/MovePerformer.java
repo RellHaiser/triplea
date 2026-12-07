@@ -150,6 +150,15 @@ public class MovePerformer implements Serializable {
 
           @Override
           public void execute(final ExecutionStack stack, final IDelegateBridge bridge) {
+            // ships going in port fight no one and keep their cargo aboard; those leaving are at
+            // sea from here on
+            final boolean entersPort =
+                currentMove.isPortMove() && !currentMove.getRoute().getEnd().isWater();
+            if (currentMove.isPortMove() && !entersPort) {
+              final Change leave = InPort.leave(units);
+              bridge.addChange(leave);
+              currentMove.addChange(leave);
+            }
             // if any non-enemy territories on route or if any enemy units on route the battles
             // on (note water could have enemy, but it's not owned)
             final GameData data = bridge.getData();
@@ -160,7 +169,7 @@ public class MovePerformer implements Serializable {
             arrivingUnits = new ArrayList<>();
             final Collection<Unit> arrivedCopyForBattles = new ArrayList<>(arrived);
             final Map<Unit, Unit> transporting =
-                route.isSeaLoad()
+                route.isSeaLoad() || entersPort
                     ? unitsToTransports
                     : TransportUtils.mapTransports(route, arrived, null);
             // If we have paratrooper land units being carried by air units, they should be dropped
@@ -184,12 +193,14 @@ public class MovePerformer implements Serializable {
               // an attack across a narrow crossing is an amphibious assault
               change.add(NarrowCrossings.markAmphibious(arrived));
             }
-            if (!strategic) {
+            if (!strategic && !currentMove.isPortMove()) {
               change.add(Route.getFuelChanges(units, route, gamePlayer, data));
             }
 
-            markTransportsMovement(arrived, transporting, route);
-            if (!arrived.isEmpty() && route.anyMatch(mustFightThrough)) {
+            if (!currentMove.isPortMove()) {
+              markTransportsMovement(arrived, transporting, route);
+            }
+            if (!entersPort && !arrived.isEmpty() && route.anyMatch(mustFightThrough)) {
               boolean ignoreBattle = false;
               // could it be a bombing raid
               final Collection<Unit> enemyUnits =
@@ -316,11 +327,16 @@ public class MovePerformer implements Serializable {
             }
             // mark movement
             // a move by Strategic Rail or Naval Movement uses all the units' movement
-            final Change moveChange =
-                strategic
-                    ? ChangeFactory.markNoMovementChange(arrived)
-                    : markMovementChange(arrived, route, gamePlayer);
-            change.add(moveChange);
+            if (entersPort) {
+              change.add(InPort.enter(data, gamePlayer, arrived, route.getStart(), route.getEnd()));
+            }
+            // going into and out of port costs no movement
+            if (!currentMove.isPortMove()) {
+              change.add(
+                  strategic
+                      ? ChangeFactory.markNoMovementChange(arrived)
+                      : markMovementChange(arrived, route, gamePlayer));
+            }
             // actually move the units
             final Change remove = ChangeFactory.removeUnits(route.getStart(), units);
             final Change add = ChangeFactory.addUnits(route.getEnd(), arrived);
@@ -335,7 +351,11 @@ public class MovePerformer implements Serializable {
                             ? " moved by Strategic Naval Movement from "
                             : currentMove.getNarrowCrossing() != null
                                 ? " crossed the narrow crossing from "
-                                : " moved from ")
+                                : entersPort
+                                    ? " went in port from "
+                                    : currentMove.isPortMove()
+                                        ? " left port from "
+                                        : " moved from ")
                     + route.getStart().getName()
                     + " to "
                     + route.getEnd().getName());

@@ -3422,7 +3422,8 @@ class ProPurchaseAi {
 
       // Check if any units can be placed
       final PlaceableUnits placeableUnits =
-          placeDelegate.getPlaceableUnits(player.getMatches(Matches.unitIsNotConstruction()), t);
+          placeDelegate.getPlaceableUnits(
+              player.getMatches(Matches.unitIsNotConstruction().and(fitsZone(t))), t);
       if (placeableUnits.isError()) {
         ProLogger.trace(t + " can't place units with error: " + placeableUnits.getErrorMessage());
         continue;
@@ -3499,7 +3500,7 @@ class ProPurchaseAi {
 
       // Check if any units can be placed
       final PlaceableUnits placeableUnits =
-          placeDelegate.getPlaceableUnits(player.getMatches(unitMatch), t);
+          placeDelegate.getPlaceableUnits(player.getMatches(unitMatch.and(fitsZone(t))), t);
       if (placeableUnits.isError()) {
         ProLogger.trace(t + " can't place units with error: " + placeableUnits.getErrorMessage());
         continue;
@@ -3519,6 +3520,11 @@ class ProPurchaseAi {
       ProLogger.trace(t + ", placedUnits=" + unitsToPlace);
       doPlace(t, unitsToPlace, placeDelegate);
     }
+  }
+
+  /** New ships are placed at sea, not in port. */
+  private static Predicate<Unit> fitsZone(final Territory t) {
+    return t.isWater() ? u -> true : Matches.unitIsNotSea();
   }
 
   private void addUnitsToPlaceTerritory(

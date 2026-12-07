@@ -10,6 +10,7 @@ import games.strategy.triplea.ai.AiRandom;
 import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.data.ProBattleResult;
 import games.strategy.triplea.ai.pro.data.ProTerritory;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.odds.calculator.AggregateResults;
@@ -275,11 +276,16 @@ public class ProOddsCalculator {
       final ProData proData,
       final Territory t,
       final Collection<Unit> attackingUnits,
-      final Collection<Unit> defendingUnits,
+      final Collection<Unit> allDefendingUnits,
       final Collection<Unit> bombardingUnits,
       final boolean checkSubmerge,
       final boolean retreatWhenOnlyAirLeft) {
     final GameData data = t.getData();
+    // land combat passes ships in port by
+    final Collection<Unit> defendingUnits =
+        !t.isWater() && allDefendingUnits.stream().anyMatch(InPort::isInPort)
+            ? CollectionUtils.getMatches(allDefendingUnits, u -> !InPort.isInPort(u))
+            : allDefendingUnits;
 
     if (stopped || attackingUnits.isEmpty() || defendingUnits.isEmpty()) {
       return new ProBattleResult();

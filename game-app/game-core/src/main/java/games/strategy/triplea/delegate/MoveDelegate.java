@@ -156,6 +156,11 @@ public class MoveDelegate extends AbstractMoveDelegate {
         resetAndGiveBonusMovement();
       }
 
+      // units aboard an ally's transports in port go ashore on their own turn
+      if (GameStepPropertiesHelper.isCombatMove(data) && InPort.inUse(data)) {
+        InPort.unloadGuests(bridge, player);
+      }
+
       // take away all movement from allied fighters sitting on damaged carriers
       removeMovementFromAirOnDamagedAlliedCarriers(bridge, player);
 
@@ -300,6 +305,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
                 GameStepPropertiesHelper.isCombatMove(getData()),
                 Matches.unitCanNotMoveDuringCombatMove().negate())
             .build();
+    if (GameStepPropertiesHelper.isNonCombatMove(getData(), true)
+        && InPort.anyMayEnter(getData(), player)) {
+      return true;
+    }
     return !getData().getMap().getTerritories().isEmpty()
         && getData().getMap().getTerritories().stream()
             .anyMatch(t -> t.anyUnitsMatch(moveableUnitOwnedByMe));
@@ -359,6 +368,9 @@ public class MoveDelegate extends AbstractMoveDelegate {
         change.add(
             ChangeFactory.unitPropertyChange(
                 unit, Boolean.FALSE, Unit.PropertyName.LOADED_THIS_TURN));
+      }
+      if (unit.getShoreBombarded() != null) {
+        change.add(ChangeFactory.unitPropertyChange(unit, null, Unit.PropertyName.SHORE_BOMBARDED));
       }
       if (unit.getUnloadedTo() != null) {
         change.add(ChangeFactory.unitPropertyChange(unit, null, Unit.PropertyName.UNLOADED_TO));
@@ -720,6 +732,8 @@ public class MoveDelegate extends AbstractMoveDelegate {
     // do the move
     final Route route = move.getRoute();
     final UndoableMove currentMove = new UndoableMove(move.getUnits(), move.getRoute());
+    final boolean portMove = InPort.isPortMove(move.getUnits(), route);
+    currentMove.setPortMove(portMove);
     currentMove.setStrategicRail(railRoute.isPresent());
     currentMove.setStrategicNaval(navalRoute.isPresent());
     currentMove.setNarrowCrossing(crossing.map(NarrowCrossings.Crossing::key).orElse(null));
@@ -729,7 +743,13 @@ public class MoveDelegate extends AbstractMoveDelegate {
                 ? " moved by rail from "
                 : navalRoute.isPresent()
                     ? " moved by Strategic Naval Movement from "
-                    : crossing.isPresent() ? " crossed the narrow crossing from " : " moved from ")
+                    : crossing.isPresent()
+                        ? " crossed the narrow crossing from "
+                        : portMove
+                            ? (route.getStart().isWater()
+                                ? " went in port from "
+                                : " left port from ")
+                            : " moved from ")
             + route.getStart().getName()
             + " to "
             + route.getEnd().getName();

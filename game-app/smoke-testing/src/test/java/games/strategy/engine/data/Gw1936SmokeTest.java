@@ -19,11 +19,14 @@ import games.strategy.triplea.Constants;
 import games.strategy.triplea.ResourceLoader;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.BorderFacingChoice;
+import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
 import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
+import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
+import games.strategy.triplea.ai.pro.util.ProPorts;
 import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
@@ -40,6 +43,7 @@ import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.ConvoyLines;
 import games.strategy.triplea.delegate.Diplomacy;
 import games.strategy.triplea.delegate.EndTurnDelegate;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Interdiction;
 import games.strategy.triplea.delegate.LendLease;
 import games.strategy.triplea.delegate.Matches;
@@ -226,15 +230,22 @@ class Gw1936SmokeTest {
   }
 
   /** Logs who is at war with whom, and territories and units per player. */
+  private static long events(final GameData data, final String text) {
+    return Collections.list(
+            ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+        .stream()
+        .filter(n -> n instanceof Event e && e.getDescription().contains(text))
+        .count();
+  }
+
   private static void logSummary(final GameData data) {
     // upgrades used (rule 8.4): the place step's "... used in <territory>" events
-    final long upgrades =
-        Collections.list(
-                ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
-            .stream()
-            .filter(n -> n instanceof Event e && e.getDescription().contains(" used in "))
-            .count();
-    log.info("GW1936 summary: {} upgrade placements", upgrades);
+    log.info("GW1936 summary: {} upgrade placements", events(data, " used in "));
+    log.info(
+        "GW1936 summary: {} moves into port, {} out of port, {} captures of ships in port",
+        events(data, " went in port from "),
+        events(data, " left port from "),
+        events(data, " rolls for the captured ships in port "));
     final List<GamePlayer> players = data.getPlayerList().getPlayers();
     for (int i = 0; i < players.size(); i++) {
       for (int j = i + 1; j < players.size(); j++) {
@@ -1800,8 +1811,7 @@ class Gw1936SmokeTest {
 
     // the AI's purchases follow: one naval unit at Western Germany's shipyard, none at Eastern
     // Germany's factory, nothing at Königsberg
-    final games.strategy.triplea.ai.pro.ProData proData =
-        new games.strategy.triplea.ai.pro.ProData();
+    final ProData proData = new ProData();
     proData.initializeSimulation(null, data, germany);
     final Map<Territory, games.strategy.triplea.ai.pro.data.ProPurchaseTerritory> ai =
         games.strategy.triplea.ai.pro.util.ProPurchaseUtils.findPurchaseTerritories(
@@ -3028,6 +3038,370 @@ class Gw1936SmokeTest {
             List.of(first.getName() + ":2", second.getName() + ":1", third.getName() + ":2"),
             "diplomacy"));
     assertThat(ProDiplomacy.choose(data, britain).recalls()).containsExactly(second);
+  }
+
+  /**
+   * Rule 11.5 on the full map: the USA's ships start in port. They leave for the sea zone their
+   * facility faces at no movement cost, and go in port again after non-combat movement, with their
+   * cargo, to stay for the turn.
+   */
+  @Test
+  void shipsGoInAndOutOfPort() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(InPort.inUse(data), "the full map only");
+    final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+    final Map<String, Integer> start =
+        Map.of(
+            "New York", 4,
+            "Washington D.C.", 7,
+            "Texas", 3,
+            "San Francisco", 2,
+            "Hawaii", 6,
+            "Luzon and the Visayas", 2);
+    start.forEach(
+        (zone, ships) ->
+            assertThat(territory(data, zone).getMatches(InPort::isInPort))
+                .as(zone)
+                .hasSize(ships)
+                .allMatch(u -> u.isOwnedBy(usa) && Matches.unitIsSea().test(u)));
+
+    final Territory hawaii = territory(data, "Hawaii");
+    final Territory p29 = territory(data, "P29");
+    final Route out = new Route(hawaii, p29);
+    final Route in = new Route(p29, hawaii);
+    final Unit transport = hawaii.getMatches(Matches.unitIsSeaTransport()).get(0);
+    final Unit infantry = hawaii.getMatches(u -> isType(u, "infantry")).get(0);
+    final List<Unit> battleships = hawaii.getMatches(u -> isType(u, "battleship"));
+    final Territory next =
+        data.getMap().getNeighbors(p29, Matches.territoryIsWater()).iterator().next();
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+
+    data.getSequence().setRoundAndStep(1, "Combat Move", usa);
+    moves.setDelegateBridgeAndPlayer(bridge(data, usa, 0));
+    assertThat(moves.performMove(new MoveDescription(battleships, new Route(hawaii, p29, next))))
+        .hasValueSatisfying(e -> assertThat(e).contains("first, then on from there"));
+    assertThat(moves.performMove(new MoveDescription(battleships, out))).isEmpty();
+    final Unit battleship = battleships.get(0);
+    assertThat(p29.getUnits()).containsAll(battleships);
+    assertThat(InPort.isInPort(battleship)).isFalse();
+    assertThat(battleship.getAlreadyMoved()).isEqualByComparingTo(BigDecimal.ZERO);
+    assertThat(moves.undoMove(0)).as("undone").isNull();
+    assertThat(InPort.isInPort(battleship)).isTrue();
+    assertThat(hawaii.getUnits()).contains(battleship);
+    assertThat(moves.performMove(new MoveDescription(battleships, out))).isEmpty();
+    assertThat(moves.performMove(new MoveDescription(battleships, in)))
+        .hasValueSatisfying(e -> assertThat(e).contains("non-combat movement"));
+    assertThat(moves.performMove(new MoveDescription(battleships, new Route(p29, next)))).isEmpty();
+    moves.end();
+
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", usa);
+    moves.setDelegateBridgeAndPlayer(bridge(data, usa, 0));
+    assertThat(moves.performMove(new MoveDescription(List.of(transport), out))).isEmpty();
+    assertThat(
+            moves.performMove(
+                new MoveDescription(List.of(infantry), out, Map.of(infantry, transport), Map.of())))
+        .as("loading at sea")
+        .isEmpty();
+    assertThat(moves.performMove(new MoveDescription(List.of(transport), in)))
+        .hasValueSatisfying(e -> assertThat(e).contains("cargo goes with them"));
+    assertThat(
+            moves.performMove(new MoveDescription(InPort.withCargo(List.of(transport), p29), in)))
+        .isEmpty();
+    assertThat(List.of(transport, infantry)).allMatch(InPort::isInPort);
+    assertThat(infantry.getTransportedBy()).isEqualTo(transport);
+    assertThat(hawaii.getUnits()).contains(transport, infantry);
+    assertThat(
+            moves.performMove(
+                new MoveDescription(InPort.withCargo(List.of(transport), hawaii), out)))
+        .hasValueSatisfying(e -> assertThat(e).contains("may not leave it again"));
+    assertThat(moves.performMove(new MoveDescription(List.of(battleship), new Route(next, hawaii))))
+        .as("Hawaii does not touch " + next.getName())
+        .isPresent();
+  }
+
+  /**
+   * Rule 11.5: an undamaged Major facility takes Surface Ships and a Submarine Base submarines, not
+   * one that is blockaded (rule 9.4.6); carriers go in without aircraft.
+   */
+  @Test
+  void shipsGoInPortsOfTheirKind() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(InPort.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final Function<String, UnitType> type = n -> data.getUnitTypeList().getUnitTypeOrThrow(n);
+    final Territory a11 = territory(data, "A11");
+    final Territory a12 = territory(data, "A12");
+    final Territory western = territory(data, "Western Germany");
+    final Territory eastern = territory(data, "Eastern Germany");
+    for (final Territory t : List.of(a11, a12)) {
+      t.getUnitCollection().removeAll(List.copyOf(t.getUnits()));
+    }
+    final Unit submarine = type.apply("submarine").create(germany);
+    final Unit destroyer = type.apply("destroyer").create(germany);
+    final Unit carrier = type.apply("light_carrier").create(germany);
+    final Unit fighter = type.apply("fighter").create(germany);
+    a11.getUnitCollection().addAll(List.of(submarine, destroyer));
+    a12.getUnitCollection().addAll(List.of(carrier, fighter));
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", germany);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+
+    assertThat(InPort.ports(data, germany, submarine, a11)).containsExactly(western);
+    assertThat(InPort.ports(data, germany, submarine, a12)).as("no Submarine Base").isEmpty();
+    assertThat(InPort.ports(data, germany, destroyer, a12)).contains(eastern, western);
+    assertThat(InPort.facility(data, germany, submarine, a11, western).orElseThrow())
+        .matches(f -> isType(f, "submarine_base"));
+    assertThat(moves.performMove(new MoveDescription(List.of(carrier), new Route(a12, eastern))))
+        .hasValueSatisfying(e -> assertThat(e).contains("without aircraft"));
+    a12.getUnitCollection().remove(fighter);
+    assertThat(moves.performMove(new MoveDescription(List.of(carrier), new Route(a12, eastern))))
+        .isEmpty();
+
+    final Unit yard = InPort.facility(data, germany, destroyer, a11, western).orElseThrow();
+    damage(data, yard, western, 1);
+    assertThat(moves.performMove(new MoveDescription(List.of(destroyer), new Route(a11, western))))
+        .hasValueSatisfying(e -> assertThat(e).contains("No undamaged facility"));
+    damage(data, yard, western, 0);
+    declareWar(data, germany, britain);
+    final List<Unit> blockade = type.apply("battleship").create(3, britain);
+    a12.getUnitCollection().addAll(blockade);
+    assertThat(InPort.ports(data, germany, type.apply("destroyer").create(germany), a12))
+        .as("blockaded")
+        .isEmpty();
+    assertThat(InPort.ports(data, germany, destroyer, a11)).containsExactly(western);
+
+    // ships shut in fight their way out in combat movement
+    moves.end();
+    final Route out = new Route(eastern, a12);
+    data.getSequence().setRoundAndStep(2, "Non Combat Move", germany);
+    moves.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+    assertThat(moves.performMove(new MoveDescription(List.of(carrier), out))).isPresent();
+    data.getSequence().setRoundAndStep(2, "Combat Move", germany);
+    moves.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+    assertThat(moves.performMove(new MoveDescription(List.of(carrier), out))).isEmpty();
+    assertThat(data.getBattleDelegate().getBattleTracker().hasPendingNonBombingBattle(a12))
+        .isTrue();
+  }
+
+  /**
+   * Rules 10.8.3, 11.5 and 12.6: land units walk into Texas past the ships in port there. Only
+   * ships used in the assault on the zone alone may go in port in it this turn. In the Place Units
+   * Phase a D12 for each enemy ship in port: 1-9 scuttled, 10-12 captured.
+   */
+  @Test
+  void shipsInPortAreCapturedOrScuttled() {
+    for (final int die : List.of(8, 9)) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(InPort.inUse(data), "the full map only");
+      final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      declareWar(data, germany, usa);
+      final Territory texas = territory(data, "Texas");
+      final Territory mexico = territory(data, "Eastern Mexico");
+      final Territory a36 = territory(data, "A36");
+      final List<Unit> ships = texas.getMatches(InPort::isInPort);
+      assertThat(ships).hasSize(3);
+      assertThat(ships).allMatch(Matches.unitIsInfrastructure());
+      final List<Unit> infantry =
+          data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(1, germany);
+      mexico.getUnitCollection().addAll(infantry);
+      final List<Unit> destroyers =
+          data.getUnitTypeList().getUnitTypeOrThrow("destroyer").create(3, germany);
+      a36.getUnitCollection().addAll(destroyers);
+      final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+      data.getSequence().setRoundAndStep(1, "Combat Move", germany);
+      moves.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+      assertThat(moves.performMove(new MoveDescription(infantry, new Route(mexico, texas))))
+          .isEmpty();
+      assertThat(texas.getOwner()).as("no battle").isEqualTo(germany);
+      assertThat(ships).allMatch(u -> u.isOwnedBy(usa));
+      assertThat(texas.getMatches(u -> isType(u, "port_major")))
+          .hasSize(1)
+          .allMatch(u -> u.isOwnedBy(germany));
+
+      data.getSequence().setRoundAndStep(1, "Non Combat Move", germany);
+      moves.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+      data.performChange(InPort.shoreBombarded(destroyers.subList(1, 2), texas));
+      data.performChange(InPort.shoreBombarded(destroyers.subList(2, 3), mexico));
+      assertThat(InPort.ports(data, germany, destroyers.get(0), a36)).isEmpty();
+      assertThat(InPort.ports(data, germany, destroyers.get(1), a36)).containsExactly(texas);
+      assertThat(InPort.ports(data, germany, destroyers.get(2), a36)).isEmpty();
+
+      final PlaceDelegate place = new PlaceDelegate();
+      place.initialize("place", "place");
+      data.getSequence().setRoundAndStep(1, "Place", germany);
+      place.setDelegateBridgeAndPlayer(bridge(data, germany, die));
+      place.start();
+      place.end();
+      if (die == 9) {
+        assertThat(texas.getUnits()).containsAll(ships);
+        assertThat(ships).allMatch(u -> u.isOwnedBy(germany) && InPort.isInPort(u));
+      } else {
+        assertThat(texas.getUnits()).doesNotContainAnyElementsOf(ships);
+      }
+    }
+  }
+
+  /**
+   * Rules 8.6, 9.4.6, 12.1 and 12.4: ships in port are repaired at their shipyard; Major Shipyards
+   * place ships in port, and only there when blockaded; a Lend-leased ship is delivered in port.
+   */
+  @Test
+  void shipyardsWorkForShipsInPort() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(InPort.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final Function<String, UnitType> type = n -> data.getUnitTypeList().getUnitTypeOrThrow(n);
+    final Territory eastern = territory(data, "Eastern Germany");
+    final Territory a12 = territory(data, "A12");
+    final Unit yard = eastern.getMatches(u -> isType(u, "shipyard_major")).get(0);
+    final Unit damaged = type.apply("battleship_damaged").create(germany);
+    a12.getUnitCollection().removeAll(List.copyOf(a12.getUnits()));
+    eastern.getUnitCollection().add(damaged);
+    data.performChange(ChangeFactory.unitPropertyChange(damaged, yard, Unit.PropertyName.IN_PORT));
+    data.performChange(ChangeFactory.unitsHit(IntegerMap.of(Map.of(damaged, 1)), List.of()));
+    ShipRepairs.repair(bridge(data, germany, 0), germany);
+    assertThat(eastern.getMatches(InPort::isInPort))
+        .hasSize(1)
+        .allMatch(u -> isType(u, "battleship") && yard.equals(u.getInPort()));
+
+    final PlaceDelegate place = new PlaceDelegate();
+    place.initialize("place", "place");
+    place.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+    place.start();
+    declareWar(data, germany, britain);
+    a12.getUnitCollection().addAll(type.apply("battleship").create(3, britain));
+    final List<Unit> destroyers = type.apply("destroyer").create(6, germany);
+    final List<Unit> submarine = type.apply("submarine").create(1, germany);
+    germany.getUnitCollection().addAll(destroyers);
+    germany.getUnitCollection().addAll(submarine);
+    assertThat(place.placeUnits(destroyers.subList(0, 1), a12)).as("blockaded").isPresent();
+    assertThat(place.placeUnits(submarine, eastern)).as("no Surface Ship").isPresent();
+    assertThat(place.getPlaceableUnits(destroyers, eastern).getMaxUnits())
+        .as("five slots, one used for the repair")
+        .isEqualTo(4);
+    assertThat(place.placeUnits(destroyers.subList(0, 4), eastern)).isEmpty();
+    assertThat(destroyers.subList(0, 4)).allMatch(u -> yard.equals(u.getInPort()));
+    assertThat(place.placeUnits(destroyers.subList(4, 5), eastern)).isPresent();
+
+    final GamePlayer nationalists = data.getPlayerList().getPlayerId("Spanish_Nationalists");
+    final Territory galicia = territory(data, "Galicia and León");
+    final GamePlayer italy = data.getPlayerList().getPlayerId("Italy");
+    // the Nationalists' only naval facility
+    final Unit shipyard = galicia.getMatches(u -> isType(u, "shipyard_major")).get(0);
+    for (final Territory t : PlayerAttachment.get(nationalists).getHomeCountry()) {
+      t.getUnitCollection()
+          .removeAll(
+              t.getMatches(u -> u.getUnitAttachment().getSupplyRange() > 0 && !u.equals(shipyard)));
+    }
+    final Unit sent = type.apply("destroyer").create(italy);
+    data.performChange(ChangeFactory.addUnits(italy, List.of(sent)));
+    assertThat(
+            LendLease.declare(
+                bridge(data, italy, 0), italy, List.of(LendLease.Order.held(nationalists, sent))))
+        .isEmpty();
+    LendLease.deliver(bridge(data, italy, 11), italy);
+    assertThat(galicia.getMatches(InPort::isInPort))
+        .hasSize(1)
+        .allMatch(u -> isType(u, "destroyer") && u.isOwnedBy(nationalists));
+  }
+
+  /**
+   * Rule 8.8, stage 1: a neutral's naval facilities may be used for going in port, transports
+   * without cargo, unless enemy units are there.
+   */
+  @Test
+  void diplomacyOpensANeutralsPorts() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(InPort.inUse(data) && Diplomacy.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer ireland = data.getPlayerList().getPlayerId("Ireland");
+    final Territory irish = territory(data, "Ireland");
+    final Territory a17 = territory(data, "A17");
+    final Unit transport =
+        data.getUnitTypeList().getUnitTypeOrThrow("naval_transport").create(britain);
+    a17.getUnitCollection().add(transport);
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
+    declareWar(data, britain, germany);
+    assertThat(InPort.ports(data, britain, transport, a17)).doesNotContain(irish);
+    assertThat(
+            Diplomacy.roll(
+                bridge(data, britain, 0),
+                britain,
+                new Diplomacy.Orders(List.of(), List.of(ireland), null, null)))
+        .isEmpty();
+    assertThat(InPort.ports(data, britain, transport, a17)).contains(irish);
+    final Unit infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(britain);
+    a17.getUnitCollection().add(infantry);
+    data.performChange(
+        ChangeFactory.unitPropertyChange(infantry, transport, Unit.PropertyName.TRANSPORTED_BY));
+    assertThat(InPort.ports(data, britain, transport, a17)).doesNotContain(irish);
+    a17.getUnitCollection().remove(infantry);
+    data.performChange(
+        ChangeFactory.unitPropertyChange(infantry, null, Unit.PropertyName.TRANSPORTED_BY));
+    irish
+        .getUnitCollection()
+        .add(data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(germany));
+    assertThat(InPort.ports(data, britain, transport, a17)).doesNotContain(irish);
+  }
+
+  /**
+   * The AI's ships in port: they leave at the start of combat movement; shut in, they break out
+   * when they would win; after non-combat movement those in danger at sea go in port.
+   */
+  @Test
+  void aiUsesPorts() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(InPort.inUse(data), "the full map only");
+    final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    declareWar(data, usa, japan);
+    final Territory hawaii = territory(data, "Hawaii");
+    final Territory p29 = territory(data, "P29");
+    final UnitType destroyer = data.getUnitTypeList().getUnitTypeOrThrow("destroyer");
+    final List<Unit> patrol = destroyer.create(1, japan);
+    p29.getUnitCollection().addAll(patrol);
+    final List<Unit> fleet = hawaii.getMatches(InPort::isInPort);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    data.getSequence().setRoundAndStep(1, "Combat Move", usa);
+    moves.setDelegateBridgeAndPlayer(bridge(data, usa, 0));
+
+    assertThat(ProPorts.leave(data, usa, moves)).isTrue();
+    assertThat(territory(data, "New York").getMatches(InPort::isInPort)).isEmpty();
+    assertThat(fleet).as("a Japanese destroyer off Hawaii").allMatch(InPort::isInPort);
+    final ConcurrentBattleCalculator battles = new ConcurrentBattleCalculator();
+    battles.setGameData(data).join();
+    final ProOddsCalculator calc = new ProOddsCalculator(battles);
+    final ProData proData = new ProData();
+    proData.initializeSimulation(null, data, usa);
+    ProPorts.breakOut(proData, calc, data, usa, moves);
+    assertThat(p29.getUnits()).containsAll(hawaiiWarships(fleet));
+    assertThat(data.getBattleDelegate().getBattleTracker().hasPendingNonBombingBattle(p29))
+        .isTrue();
+    moves.end();
+
+    // the battle over, a Japanese fleet far stronger than the Americans' comes within reach
+    p29.getUnitCollection().removeAll(patrol);
+    final Territory near =
+        data.getMap().getNeighbors(p29, Matches.territoryIsWater()).iterator().next();
+    near.getUnitCollection()
+        .addAll(data.getUnitTypeList().getUnitTypeOrThrow("battleship").create(12, japan));
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", usa);
+    moves.setDelegateBridgeAndPlayer(bridge(data, usa, 0));
+    battles.setGameData(data).join();
+    proData.initializeSimulation(null, data, usa);
+    assertThat(ProPorts.enter(proData, calc, data, usa, moves)).isTrue();
+    assertThat(fleet).allMatch(InPort::isInPort);
+    assertThat(territory(data, "New York").getMatches(InPort::isInPort))
+        .as("no danger off New York")
+        .isEmpty();
+  }
+
+  private static List<Unit> hawaiiWarships(final List<Unit> fleet) {
+    return fleet.stream().filter(Matches.unitIsSeaTransport().negate()).toList();
   }
 
   /** Rule 1.8: canals join their sea zones for those who hold the canal's land zone. */
