@@ -91,6 +91,8 @@ public class TechAbilityAttachment extends DefaultAttachment {
   // more sea zones crossed, each turn
   @Getter private int strategicNavalBonus = 0;
   @Getter private int strategicNavalRangeBonus = 0;
+  // diplomacy (e.g. Global War 1936's Improved Logistics): anti-diplomacy rolls each turn
+  @Getter private int antiDiplomacyRolls = 0;
   // when the advance is gained, the player's units of a type become another type ("from:to")
   private @Nullable Map<UnitType, UnitType> unitsBecome = null;
 
@@ -748,6 +750,10 @@ public class TechAbilityAttachment extends DefaultAttachment {
     strategicNavalBonus = value;
   }
 
+  private void setAntiDiplomacyRolls(final Integer value) {
+    antiDiplomacyRolls = value;
+  }
+
   @VisibleForTesting
   public void setStrategicNavalRangeBonus(final Integer value) {
     strategicNavalRangeBonus = value;
@@ -1201,6 +1207,13 @@ public class TechAbilityAttachment extends DefaultAttachment {
                   this::setStrategicNavalBonus,
                   this::getStrategicNavalBonus,
                   () -> strategicNavalBonus = 0));
+      case "antiDiplomacyRolls" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setAntiDiplomacyRolls,
+                  this::getAntiDiplomacyRolls,
+                  () -> antiDiplomacyRolls = 0));
       case "strategicNavalRangeBonus" ->
           Optional.of(
               MutableProperty.ofMapper(

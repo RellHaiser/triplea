@@ -612,7 +612,10 @@ public final class SupplyPaths {
     return TerritoryAttachment.get(t).map(TerritoryAttachment::getIsImpassable).orElse(false);
   }
 
-  /** The player's own, given its units by their owner (the Commonwealth), or an ally's. */
+  /**
+   * The player's own, given its units by their owner (the Commonwealth), an ally's, or a neutral's
+   * the player's diplomacy lets it trace Supply Paths through ({@link Diplomacy#supplies}).
+   */
   static boolean friendly(final GameState data, final GamePlayer owner, final GamePlayer player) {
     if (owner == null || owner.isNull()) {
       return false;
@@ -624,6 +627,7 @@ public final class SupplyPaths {
     if (pa != null && pa.getGiveUnitControl().contains(player)) {
       return true;
     }
-    return data.getRelationshipTracker().isAllied(owner, player);
+    return data.getRelationshipTracker().isAllied(owner, player)
+        || Diplomacy.supplies(data, owner, player);
   }
 }

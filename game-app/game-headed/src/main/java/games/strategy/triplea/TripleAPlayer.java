@@ -16,6 +16,7 @@ import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UserActionAttachment;
 import games.strategy.triplea.delegate.DiceRoll;
+import games.strategy.triplea.delegate.Diplomacy;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.LendLease;
 import games.strategy.triplea.delegate.Matches;
@@ -38,6 +39,7 @@ import games.strategy.triplea.delegate.remote.IUserActionDelegate;
 import games.strategy.triplea.formatter.MyFormatter;
 import games.strategy.triplea.player.AbstractBasePlayer;
 import games.strategy.triplea.settings.ClientSetting;
+import games.strategy.triplea.ui.DiplomacyDialog;
 import games.strategy.triplea.ui.LendLeaseDialog;
 import games.strategy.triplea.ui.PlaceData;
 import games.strategy.triplea.ui.StagedTechDialog;
@@ -543,6 +545,49 @@ public class TripleAPlayer extends AbstractBasePlayer {
     }
     if (!bid) {
       lendLease(purchaseDel, gamePlayer);
+      diplomacy(purchaseDel, gamePlayer);
+    }
+  }
+
+  /** Diplomacy (e.g. Global War 1936 rule 8.8): made after Lend-lease. */
+  private void diplomacy(final IPurchaseDelegate purchaseDel, final GamePlayer gamePlayer) {
+    final GameData data = getGameData();
+    final DiplomacyDialog.State state;
+    try (GameData.Unlocker ignored = data.acquireReadLock()) {
+      if (!Diplomacy.inUse(data)) {
+        return;
+      }
+      final Map<GamePlayer, Integer> targets = new LinkedHashMap<>();
+      for (final GamePlayer n : Diplomacy.targets(data, gamePlayer)) {
+        targets.put(n, Diplomacy.stage(data, gamePlayer, n));
+      }
+      state =
+          new DiplomacyDialog.State(
+              Diplomacy.relationships(data, gamePlayer),
+              Diplomacy.capacity(data, gamePlayer),
+              Diplomacy.rolls(data, gamePlayer),
+              Properties.getDiplomacyHit(data.getProperties()),
+              targets,
+              Diplomacy.antiTargets(data, gamePlayer));
+    }
+    final boolean mustRecall = state.relationships().size() > state.capacity();
+    if ((state.targets().isEmpty() || state.rolls() == 0)
+        && state.anti().isEmpty()
+        && !mustRecall) {
+      return;
+    }
+    final Optional<Diplomacy.Orders> chosen =
+        Interruptibles.awaitResult(
+                () -> SwingAction.invokeAndWaitResult(() -> DiplomacyDialog.choose(ui, state)))
+            .result
+            .flatMap(c -> c);
+    if (chosen.isEmpty() || chosen.get().isEmpty()) {
+      return;
+    }
+    final String error = purchaseDel.rollDiplomacy(chosen.get());
+    if (error != null) {
+      ui.notifyErrorOffEdt(error);
+      diplomacy(purchaseDel, gamePlayer);
     }
   }
 

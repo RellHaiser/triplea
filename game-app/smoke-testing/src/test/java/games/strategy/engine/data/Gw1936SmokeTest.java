@@ -20,6 +20,7 @@ import games.strategy.triplea.ResourceLoader;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
+import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
 import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
@@ -36,6 +37,7 @@ import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
+import games.strategy.triplea.delegate.Diplomacy;
 import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.Interdiction;
 import games.strategy.triplea.delegate.LendLease;
@@ -2842,6 +2844,188 @@ class Gw1936SmokeTest {
     assertThat(nationalists.getUnitCollection()).doesNotContain(airbase);
     assertThat(PlayerAttachment.get(nationalists).getHomeCountry())
         .anyMatch(t -> t.getUnitCollection().contains(airbase));
+  }
+
+  /**
+   * Rule 8.8: Great Britain, once at war with Germany, rolls once for each undamaged Major Factory
+   * (two), for neutral nations it has a Supply Path to, once a Calendar Turn each; a 2 or less
+   * moves Ireland a stage up. Stage 1 opens Ireland to British Supply Paths, stage 2 gives +1 IPP a
+   * turn. Relationships are limited to the Major Factories; a lost one forces a recall; war with
+   * Ireland ends the relationship. The warlords are part of KMT, not neutral.
+   */
+  @Test
+  void diplomacyRollsFollowRule88() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Diplomacy.inUse(data), "the full map only");
+    final Function<String, GamePlayer> player = n -> data.getPlayerList().getPlayerId(n);
+    final GamePlayer britain = player.apply("Great_Britain");
+    final GamePlayer germany = player.apply("Germany");
+    final GamePlayer ireland = player.apply("Ireland");
+    final Territory irish = territory(data, "Ireland");
+    final Function<List<GamePlayer>, Diplomacy.Orders> rollFor =
+        targets -> new Diplomacy.Orders(List.of(), targets, null, null);
+
+    assertThat(Diplomacy.mayRoll(data, britain)).as("not yet at war").isFalse();
+    assertThat(Diplomacy.roll(bridge(data, britain, 0), britain, rollFor.apply(List.of(ireland))))
+        .isPresent();
+    declareWar(data, britain, germany);
+    assertThat(Diplomacy.capacity(data, britain)).isEqualTo(2);
+    assertThat(Diplomacy.rolls(data, britain)).isEqualTo(2);
+    final List<GamePlayer> targets = Diplomacy.targets(data, britain);
+    assertThat(targets)
+        .contains(ireland)
+        .doesNotContain(
+            player.apply("Warlord_Tibet"), player.apply("France"), player.apply("KMT"), britain);
+    assertThat(SupplyPaths.of(data, britain).land()).doesNotContain(irish);
+
+    assertThat(Diplomacy.roll(bridge(data, britain, 11), britain, rollFor.apply(List.of(ireland))))
+        .isEmpty();
+    assertThat(Diplomacy.stage(data, britain, ireland)).as("a 12 misses").isZero();
+    assertThat(Diplomacy.roll(bridge(data, britain, 0), britain, rollFor.apply(List.of(ireland))))
+        .as("once a Calendar Turn")
+        .isPresent();
+    data.getSequence().setRoundAndStep(2, "Purchase", britain);
+    assertThat(Diplomacy.roll(bridge(data, britain, 1), britain, rollFor.apply(List.of(ireland))))
+        .isEmpty();
+    assertThat(Diplomacy.stage(data, britain, ireland)).as("a 2 hits").isEqualTo(1);
+    assertThat(SupplyPaths.of(data, britain).land()).as("stage 1: Supply Paths").contains(irish);
+    assertThat(Diplomacy.income(data, britain)).isZero();
+    final int income = income(data, "Great_Britain");
+    data.getSequence().setRoundAndStep(3, "Purchase", britain);
+    assertThat(Diplomacy.roll(bridge(data, britain, 0), britain, rollFor.apply(List.of(ireland))))
+        .isEmpty();
+    assertThat(Diplomacy.stage(data, britain, ireland)).isEqualTo(2);
+    assertThat(Diplomacy.income(data, britain)).isEqualTo(1);
+    assertThat(income(data, "Great_Britain")).as("stage 2: +1 IPP").isEqualTo(income + 1);
+    data.getSequence().setRoundAndStep(4, "Purchase", britain);
+    assertThat(Diplomacy.targets(data, britain)).as("the last stage").doesNotContain(ireland);
+
+    final List<GamePlayer> others = Diplomacy.targets(data, britain).stream().limit(3).toList();
+    Assumptions.assumeTrue(others.size() == 3);
+    assertThat(Diplomacy.roll(bridge(data, britain, 11), britain, rollFor.apply(others)))
+        .as("two rolls")
+        .hasValueSatisfying(s -> assertThat(s).contains("2 diplomacy rolls"));
+    assertThat(
+            Diplomacy.roll(bridge(data, britain, 11), britain, rollFor.apply(others.subList(0, 2))))
+        .as("Ireland and two more would be three relationships")
+        .hasValueSatisfying(s -> assertThat(s).contains("may have 2"));
+    assertThat(
+            Diplomacy.roll(
+                bridge(data, britain, 0),
+                britain,
+                new Diplomacy.Orders(List.of(), others.subList(0, 1), null, null)))
+        .isEmpty();
+    assertThat(Diplomacy.relationships(data, britain)).hasSize(2);
+
+    final Unit factory =
+        data.getMap().getTerritories().stream()
+            .flatMap(t -> t.getUnits().stream())
+            .filter(u -> u.isOwnedBy(britain) && u.getType().getName().equals("factory_major"))
+            .findFirst()
+            .orElseThrow();
+    final Territory at =
+        data.getMap().getTerritories().stream()
+            .filter(t -> t.getUnitCollection().contains(factory))
+            .findFirst()
+            .orElseThrow();
+    damage(data, factory, at, 1);
+    assertThat(Diplomacy.rolls(data, britain)).as("damaged: no roll").isEqualTo(1);
+    assertThat(Diplomacy.capacity(data, britain)).isEqualTo(2);
+    data.performChange(ChangeFactory.changeOwner(List.of(factory), germany, at));
+    assertThat(Diplomacy.mustRecall(data, britain)).isEqualTo(1);
+    Diplomacy.enforce(bridge(data, britain, 0), britain);
+    assertThat(Diplomacy.relationships(data, britain))
+        .as("the least developed is recalled")
+        .containsOnlyKeys(ireland);
+
+    declareWar(data, britain, ireland);
+    assertThat(Diplomacy.stage(data, britain, ireland)).isZero();
+    assertThat(SupplyPaths.of(data, britain).land()).doesNotContain(irish);
+    Diplomacy.enforce(bridge(data, britain, 0), britain);
+    assertThat(PlayerAttachment.get(britain).getDiplomacy()).isEmpty();
+  }
+
+  /**
+   * Rule 8.8's income at the end of the turn, and Improved Logistics' anti-diplomacy roll: Germany
+   * drops Britain's relationship with Ireland to stage 0, once a turn.
+   */
+  @Test
+  void diplomacyIncomeAndAntiDiplomacy() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Diplomacy.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer ireland = data.getPlayerList().getPlayerId("Ireland");
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(britain), List.of("Ireland:2"), "diplomacy"));
+    assertThat(Diplomacy.stage(data, britain, ireland)).isEqualTo(2);
+    data.getSequence().setRoundAndStep(1, "Collect Income", britain);
+    final IDelegateBridge bridge = bridge(data, britain, 0);
+    final EndTurnDelegate endTurn = new EndTurnDelegate();
+    endTurn.initialize("endTurn", "endTurn");
+    endTurn.setDelegateBridgeAndPlayer(bridge);
+    endTurn.start();
+    Mockito.verify(bridge.getHistoryWriter())
+        .startEvent(Mockito.argThat((String s) -> s.contains("collect 1 PU from diplomacy")));
+
+    assertThat(Diplomacy.antiTargets(data, germany)).as("no Improved Logistics").isEmpty();
+    final TechAdvance logistics =
+        TechAdvance.getTechAdvances(data.getTechnologyFrontier()).stream()
+            .filter(a -> a.getName().equals("Improved Logistics"))
+            .findFirst()
+            .orElseThrow();
+    TechTracker.addAdvance(germany, bridge(data, germany, 0), logistics);
+    assertThat(Diplomacy.antiTargets(data, germany))
+        .containsExactly(new Diplomacy.AntiTarget(britain, ireland, 2));
+    assertThat(
+            Diplomacy.roll(
+                bridge(data, germany, 0),
+                germany,
+                new Diplomacy.Orders(List.of(), List.of(), britain, ireland)))
+        .as("as written: Germany needs no war and no Supply Path")
+        .isEmpty();
+    assertThat(Diplomacy.stage(data, britain, ireland)).isZero();
+    assertThat(Diplomacy.antiTargets(data, germany)).as("once a turn").isEmpty();
+  }
+
+  /**
+   * The AI's diplomacy: at war, Great Britain rolls its two dice for the two most productive
+   * neutrals it can reach; with too many relationships it recalls the least developed.
+   */
+  @Test
+  void aiMakesDiplomacyRolls() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Diplomacy.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    assertThat(ProDiplomacy.choose(data, britain).isEmpty()).as("at peace").isTrue();
+    declareWar(data, britain, germany);
+    final Diplomacy.Orders orders = ProDiplomacy.choose(data, britain);
+    assertThat(orders.targets()).hasSize(2);
+    assertThat(Diplomacy.targets(data, britain)).containsAll(orders.targets());
+    final PurchaseDelegate purchase = new PurchaseDelegate();
+    purchase.initialize("purchase", "purchase");
+    purchase.setDelegateBridgeAndPlayer(bridge(data, britain, 0));
+    purchase.start();
+    assertThat(ProDiplomacy.roll(purchase, data, britain)).isTrue();
+    assertThat(Diplomacy.relationships(data, britain))
+        .containsOnlyKeys(orders.targets())
+        .allSatisfy((n, stage) -> assertThat(stage).isEqualTo(1));
+
+    final GamePlayer first = orders.targets().get(0);
+    final GamePlayer second = orders.targets().get(1);
+    final GamePlayer third =
+        Diplomacy.targets(data, britain).stream()
+            .filter(n -> !orders.targets().contains(n))
+            .findFirst()
+            .orElseThrow();
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(britain),
+            List.of(first.getName() + ":2", second.getName() + ":1", third.getName() + ":2"),
+            "diplomacy"));
+    assertThat(ProDiplomacy.choose(data, britain).recalls()).containsExactly(second);
   }
 
   /** Rule 1.8: canals join their sea zones for those who hold the canal's land zone. */

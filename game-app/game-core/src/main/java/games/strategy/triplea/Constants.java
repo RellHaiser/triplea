@@ -88,6 +88,10 @@ public interface Constants {
   String SUPPLY_PATHS = "Supply Paths";
   String INTERDICTION = "Interdiction";
   String LEND_LEASE = "Lend-lease";
+  String DIPLOMACY_HIT = "Diplomacy Hit";
+  String DIPLOMACY_SUPPLY_STAGE = "Diplomacy Supply Stage";
+  String DIPLOMACY_INCOME_STAGE = "Diplomacy Income Stage";
+  String DIPLOMACY_INCOME = "Diplomacy Income";
   String STRATEGIC_RAIL_CAPACITIES = "Strategic Rail Capacities";
   String STRATEGIC_NAVAL_RANGE = "Strategic Naval Movement Range";
   String NAVAL_UNITS_PLACED_AT_SHIPYARDS = "Naval Units Placed At Shipyards";

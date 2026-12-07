@@ -154,6 +154,11 @@ public class PurchaseDelegate extends BaseTripleADelegate
     return LendLease.declare(bridge, player, orders).orElse(null);
   }
 
+  @Override
+  public @Nullable String rollDiplomacy(final Diplomacy.Orders orders) {
+    return Diplomacy.roll(bridge, player, orders).orElse(null);
+  }
+
   /** Production limits set by last turn's repairs end when the player's next turn starts. */
   private void clearProductionLimits() {
     final CompositeChange change = new CompositeChange();
@@ -171,6 +176,9 @@ public class PurchaseDelegate extends BaseTripleADelegate
 
   @Override
   public void end() {
+    if (Diplomacy.inUse(getData())) {
+      Diplomacy.enforce(bridge, player);
+    }
     super.end();
     pendingProductionRules = null;
     needToInitialize = true;

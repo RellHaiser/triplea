@@ -218,6 +218,29 @@ public final class Properties implements Constants {
   }
 
   /**
+   * Diplomacy (e.g. Global War 1936 rule 8.8), with Supply Paths: the die roll that moves a Major
+   * Power's relationship with a neutral player a stage up; 0 for no diplomacy. See Diplomacy.
+   */
+  public static int getDiplomacyHit(final GameProperties properties) {
+    return properties.get(DIPLOMACY_HIT, 0);
+  }
+
+  /** Diplomacy: from this stage the Major Power traces Supply Paths through the neutral's land. */
+  public static int getDiplomacySupplyStage(final GameProperties properties) {
+    return properties.get(DIPLOMACY_SUPPLY_STAGE, 0);
+  }
+
+  /** Diplomacy: from this stage the Major Power collects {@link #getDiplomacyIncome}. */
+  public static int getDiplomacyIncomeStage(final GameProperties properties) {
+    return properties.get(DIPLOMACY_INCOME_STAGE, 0);
+  }
+
+  /** Diplomacy: the income a relationship at its income stage gives each turn. */
+  public static int getDiplomacyIncome(final GameProperties properties) {
+    return properties.get(DIPLOMACY_INCOME, 0);
+  }
+
+  /**
    * Strategic Rail Movement (e.g. Global War 1936 rule 11.2): each rail region's capacity, as
    * "region:capacity:region:capacity..."; empty for none. See StrategicRail.
    */

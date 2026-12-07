@@ -75,7 +75,9 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
           final int pusFromTerritories =
               (production - Math.min(PlayerAttachment.getIncomeShortfall(player), production))
                   * Properties.getPuMultiplier(data.getProperties());
-          resources.add(new Resource(Constants.PUS, data), pusFromTerritories);
+          resources.add(
+              new Resource(Constants.PUS, data),
+              pusFromTerritories + Diplomacy.income(data, player));
           resources.add(EndTurnDelegate.getResourceProduction(territories, data));
         }
       }
@@ -153,6 +155,22 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
       }
       bridge.getHistoryWriter().startEvent(transcriptText);
       endTurnReport.append(transcriptText).append("<br />");
+      // diplomacy (e.g. Global War 1936 rule 8.8): income from relationships with neutrals
+      final int diplomacy = Diplomacy.income(data, player);
+      if (diplomacy > 0) {
+        total += diplomacy;
+        toAdd += diplomacy;
+        final String diplomacyText =
+            player.getName()
+                + " collect "
+                + diplomacy
+                + MyFormatter.pluralize(" PU", diplomacy)
+                + " from diplomacy; end with "
+                + total
+                + MyFormatter.pluralize(" PU", total);
+        bridge.getHistoryWriter().startEvent(diplomacyText);
+        endTurnReport.append(diplomacyText).append("<br />");
+      }
       // do war bonds
       final int bonds = rollWarBonds(bridge, player, data.getTechnologyFrontier());
       if (bonds > 0) {

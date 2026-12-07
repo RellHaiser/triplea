@@ -22,6 +22,7 @@ import games.strategy.triplea.ai.pro.simulate.ProDummyDelegateBridge;
 import games.strategy.triplea.ai.pro.simulate.ProSimulateTurnUtils;
 import games.strategy.triplea.ai.pro.util.ProBattleUtils;
 import games.strategy.triplea.ai.pro.util.ProCasualtyUtils;
+import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
@@ -219,6 +220,9 @@ public abstract class AbstractProAi extends AbstractAi {
     ProLogUi.notifyStartOfRound(data.getSequence().getRound(), player.getName());
     initializeData();
     if (pusToSpend <= 0) {
+      if (!purchaseForBid) {
+        ProDiplomacy.roll(purchaseDelegate, data, player);
+      }
       return;
     }
     if (purchaseForBid) {
@@ -237,6 +241,9 @@ public abstract class AbstractProAi extends AbstractAi {
 
       // Lend-lease, from what is left
       ProLendLease.declare(purchaseDelegate, data, player);
+
+      // diplomacy rolls
+      ProDiplomacy.roll(purchaseDelegate, data, player);
 
       // Check if any place territories exist
       final Map<Territory, ProPurchaseTerritory> purchaseTerritories =

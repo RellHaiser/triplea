@@ -101,6 +101,15 @@ public class PlayerAttachment extends DefaultAttachment {
   private @Nullable List<GamePlayer> lendLeaseInterdictionAttempts = null;
   private @Nullable List<GamePlayer> lendLeaseInterdictions = null;
 
+  // Diplomacy (e.g. Global War 1936 rule 8.8; Diplomacy): a neutral Major Powers may develop
+  // relationships with
+  @Getter private boolean diplomacyTarget = false;
+  // recorded by the game: "player:stage" for each player this one has a relationship with
+  private @Nullable List<String> diplomacy = null;
+  // recorded by the game: "round:player" for each diplomacy roll ("round:*" for an
+  // anti-diplomacy roll)
+  private @Nullable List<String> diplomacyRolled = null;
+
   // the player's Home Country (e.g. Global War 1936): where units with UnitAttachment
   // homeCountryPlacement may (inside) or may not (outside) be placed
   private @Nullable Set<Territory> homeCountry = null;
@@ -258,6 +267,48 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetCivilWarWith() {
     civilWarWith = null;
+  }
+
+  private void setDiplomacyTarget(final Boolean value) {
+    diplomacyTarget = value;
+  }
+
+  private void setDiplomacy(final String value) {
+    if (diplomacy == null) {
+      diplomacy = new ArrayList<>();
+    }
+    diplomacy.add(value);
+  }
+
+  private void setDiplomacy(final List<String> value) {
+    diplomacy = value;
+  }
+
+  public List<String> getDiplomacy() {
+    return getListProperty(diplomacy);
+  }
+
+  private void resetDiplomacy() {
+    diplomacy = null;
+  }
+
+  private void setDiplomacyRolled(final String value) {
+    if (diplomacyRolled == null) {
+      diplomacyRolled = new ArrayList<>();
+    }
+    diplomacyRolled.add(value);
+  }
+
+  private void setDiplomacyRolled(final List<String> value) {
+    diplomacyRolled = value;
+  }
+
+  public List<String> getDiplomacyRolled() {
+    return getListProperty(diplomacyRolled);
+  }
+
+  private void resetDiplomacyRolled() {
+    diplomacyRolled = null;
   }
 
   private void setLendLeaseDeclared(final String value) {
@@ -820,6 +871,27 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setLendLeaseInterdictions,
                   this::getLendLeaseInterdictions,
                   this::resetLendLeaseInterdictions));
+      case "diplomacyTarget" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setDiplomacyTarget,
+                  this::isDiplomacyTarget,
+                  () -> false));
+      case "diplomacy" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setDiplomacy,
+                  this::setDiplomacy,
+                  this::getDiplomacy,
+                  this::resetDiplomacy));
+      case "diplomacyRolled" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setDiplomacyRolled,
+                  this::setDiplomacyRolled,
+                  this::getDiplomacyRolled,
+                  this::resetDiplomacyRolled));
       case "homeCountry" ->
           Optional.of(
               MutableProperty.of(

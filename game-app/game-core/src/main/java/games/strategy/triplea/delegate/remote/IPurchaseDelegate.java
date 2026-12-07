@@ -6,6 +6,7 @@ import games.strategy.engine.data.Unit;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.engine.message.IRemote;
 import games.strategy.engine.message.RemoteActionCode;
+import games.strategy.triplea.delegate.Diplomacy;
 import games.strategy.triplea.delegate.LendLease;
 import java.io.Serializable;
 import java.util.List;
@@ -39,6 +40,16 @@ public interface IPurchaseDelegate extends IAbstractForumPosterDelegate {
   @RemoteActionCode(16)
   @Nullable
   String declareLendLease(List<LendLease.Order> orders);
+
+  /**
+   * Makes the player's diplomacy for its turn (e.g. Global War 1936 rule 8.8): recalls, diplomacy
+   * rolls and an anti-diplomacy roll.
+   *
+   * @return null if made, otherwise an error message
+   */
+  @RemoteActionCode(17)
+  @Nullable
+  String rollDiplomacy(Diplomacy.Orders orders);
 
   @RemoteActionCode(14)
   @Override

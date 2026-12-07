@@ -180,6 +180,9 @@ public class UnitAttachment extends DefaultAttachment {
   // supplyRange: a naval facility's Supply Path range, the sea zones a Supply Path may cross from
   // it (e.g. Global War 1936 rule 1.11: 2 for minor ports, dockyards and shipyards, 4 for major)
   @Getter private int supplyRange = 0;
+  // diplomacyRolls: diplomacy rolls the unit gives its owner while undamaged, and relationships
+  // it allows (e.g. Global War 1936 rule 8.8's Major Factories); see Diplomacy
+  @Getter private int diplomacyRolls = 0;
   // isSurfaceWarship: a naval unit that is neither a submarine nor a transport; three or more of
   // one alliance blockade Supply Paths (e.g. Global War 1936 rule 9.4.6)
   @Getter private boolean isSurfaceWarship = false;
@@ -965,6 +968,10 @@ public class UnitAttachment extends DefaultAttachment {
 
   private void setMaxBuiltPerTurn(final String value) {
     maxBuiltPerTurn = getInt(value);
+  }
+
+  private void setDiplomacyRolls(final Integer value) {
+    diplomacyRolls = value;
   }
 
   @VisibleForTesting
@@ -4209,6 +4216,13 @@ public class UnitAttachment extends DefaultAttachment {
           Optional.of(
               MutableProperty.of(
                   this::setTechRolls, this::setTechRolls, this::getTechRolls, () -> techRolls = 0));
+      case "diplomacyRolls" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setDiplomacyRolls,
+                  this::getDiplomacyRolls,
+                  () -> diplomacyRolls = 0));
       case "supplyRange" ->
           Optional.of(
               MutableProperty.of(

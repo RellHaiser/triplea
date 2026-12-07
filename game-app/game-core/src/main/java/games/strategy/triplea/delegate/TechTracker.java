@@ -164,6 +164,15 @@ public class TechTracker {
         .sum();
   }
 
+  /** Anti-diplomacy rolls the player makes each turn (see Diplomacy). */
+  public int getAntiDiplomacyRolls(GamePlayer player) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(TechAbilityAttachment::getAntiDiplomacyRolls)
+        .sum();
+  }
+
   /** More sea zones the player's Supply Paths cross from each naval facility. */
   public int getSupplyRangeBonus(GamePlayer player) {
     return getCurrentTechAdvances(player).stream()
