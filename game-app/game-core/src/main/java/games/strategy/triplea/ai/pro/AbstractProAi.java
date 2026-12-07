@@ -22,7 +22,9 @@ import games.strategy.triplea.ai.pro.simulate.ProDummyDelegateBridge;
 import games.strategy.triplea.ai.pro.simulate.ProSimulateTurnUtils;
 import games.strategy.triplea.ai.pro.util.ProBattleUtils;
 import games.strategy.triplea.ai.pro.util.ProCasualtyUtils;
+import games.strategy.triplea.ai.pro.util.ProLendLease;
 import games.strategy.triplea.ai.pro.util.ProMatches;
+import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.ai.pro.util.ProPurchaseUtils;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
@@ -169,10 +171,11 @@ public abstract class AbstractProAi extends AbstractAi {
     boolean didCombatMove = false;
     boolean didNonCombatMove = false;
     if (nonCombat) {
-      // Strategic Rail and Naval Movement first, so that the moves are planned with the units in
-      // place
+      // Strategic Rail and Naval Movement, and narrow crossings, first, so that the moves are
+      // planned with the units in place
       final boolean byRail = ProStrategicRail.move(data, player, moveDel);
-      if (ProStrategicNaval.move(data, player, moveDel) || byRail) {
+      final boolean byNaval = ProStrategicNaval.move(data, player, moveDel);
+      if (ProNarrowCrossing.move(data, player, moveDel) || byNaval || byRail) {
         initializeData();
         prepareData(data);
       }
@@ -186,6 +189,8 @@ public abstract class AbstractProAi extends AbstractAi {
         combatMoveAi.doMove(storedCombatMoveMap, moveDel, data, player);
         storedCombatMoveMap = null;
       }
+      // then attacks across narrow crossings
+      ProNarrowCrossing.attack(proData, calc, data, player, moveDel);
       didCombatMove = true;
       // Some maps only have a single "combat" move phase. For these, do "non-combat" moves too,
       // after combat moves.
@@ -229,6 +234,9 @@ public abstract class AbstractProAi extends AbstractAi {
     } else {
       // Repair factories
       purchaseAi.repair(pusToSpend, purchaseDelegate, data, player);
+
+      // Lend-lease, from what is left
+      ProLendLease.declare(purchaseDelegate, data, player);
 
       // Check if any place territories exist
       final Map<Territory, ProPurchaseTerritory> purchaseTerritories =
@@ -358,6 +366,8 @@ public abstract class AbstractProAi extends AbstractAi {
     final long start = System.currentTimeMillis();
     ProLogUi.notifyStartOfRound(data.getSequence().getRound(), player.getName());
     initializeData();
+    // bases and upgrades received by Lend-lease
+    ProLendLease.place(placeDelegate, data, player);
     purchaseAi.place(storedPurchaseTerritories, placeDelegate);
     storedPurchaseTerritories = null;
     ProLogger.info(player.getName() + " time for place=" + (System.currentTimeMillis() - start));

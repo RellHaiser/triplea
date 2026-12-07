@@ -2,6 +2,7 @@ package games.strategy.engine.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -20,6 +21,8 @@ import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
+import games.strategy.triplea.ai.pro.util.ProLendLease;
+import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
 import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
@@ -34,8 +37,11 @@ import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.EndTurnDelegate;
+import games.strategy.triplea.delegate.Interdiction;
+import games.strategy.triplea.delegate.LendLease;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MoveDelegate;
+import games.strategy.triplea.delegate.NarrowCrossings;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
 import games.strategy.triplea.delegate.PlaceDelegate;
 import games.strategy.triplea.delegate.PlacementLimits;
@@ -50,6 +56,7 @@ import games.strategy.triplea.delegate.TechAdvance;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.UndoableMove;
+import games.strategy.triplea.delegate.UndoablePlacement;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.BattleTracker;
 import games.strategy.triplea.delegate.battle.MustFightBattle;
@@ -2272,6 +2279,569 @@ class Gw1936SmokeTest {
         .as("two infantry landed in Tanganyika")
         .isEqualTo(2);
     assertThat(StrategicNaval.left(data, britain, moves.getMovesMade())).isZero();
+  }
+
+  /**
+   * Rule 1.9 in non-combat movement: infantry-class units cross the North Channel (Northern Ireland
+   * - Scotland, capacity 2) as if the land zones were adjacent, as their whole move; armor may not;
+   * enemy surface warships or submarines in A17 close it; the capacity counts the turn's crossings,
+   * and undoing one gives its places back.
+   */
+  @Test
+  void infantryCrossNarrowCrossings() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(NarrowCrossings.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge(data, britain, 0));
+    final Territory ireland = territory(data, "Northern Ireland");
+    final Territory scotland = territory(data, "Scotland");
+    final Territory a17 = territory(data, "A17");
+    final List<Unit> infantry =
+        data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(3, britain);
+    final Unit armor = data.getUnitTypeList().getUnitTypeOrThrow("medium_armor").create(britain);
+    ireland.getUnitCollection().addAll(infantry);
+    ireland.getUnitCollection().add(armor);
+    final Route across = new Route(ireland, a17, scotland);
+
+    assertThat(moves.performMove(new MoveDescription(List.of(armor), across)))
+        .as("armor is not infantry-class")
+        .isPresent();
+    declareWar(data, britain, germany);
+    final Unit destroyer = data.getUnitTypeList().getUnitTypeOrThrow("destroyer").create(germany);
+    a17.getUnitCollection().add(destroyer);
+    assertThat(moves.performMove(new MoveDescription(infantry.subList(0, 2), across)))
+        .as("an enemy destroyer in A17")
+        .hasValueSatisfying(e -> assertThat(e).contains("close"));
+    a17.getUnitCollection().remove(destroyer);
+    final Unit submarine = data.getUnitTypeList().getUnitTypeOrThrow("submarine").create(germany);
+    a17.getUnitCollection().add(submarine);
+    assertThat(moves.performMove(new MoveDescription(infantry.subList(0, 2), across)))
+        .as("an enemy submarine in A17, not submerged")
+        .isPresent();
+    a17.getUnitCollection().remove(submarine);
+
+    assertThat(moves.performMove(new MoveDescription(infantry.subList(0, 2), across))).isEmpty();
+    final UndoableMove crossed = moves.getMovesMade().get(0);
+    assertThat(crossed.getNarrowCrossing()).isEqualTo("Northern Ireland|Scotland");
+    assertThat(crossed.getRoute().getAllTerritories()).containsExactly(ireland, scotland);
+    assertThat(scotland.getUnits()).contains(infantry.get(0), infantry.get(1));
+    assertThat(infantry.get(0).hasMovementLeft()).as("the crossing is the whole move").isFalse();
+    assertThat(moves.performMove(new MoveDescription(List.of(infantry.get(2)), across)))
+        .as("the capacity of 2 is used")
+        .hasValueSatisfying(e -> assertThat(e).contains("No more units"));
+    assertThat(moves.undoMove(0)).isNull();
+    assertThat(ireland.getUnits()).contains(infantry.get(0), infantry.get(1));
+    assertThat(moves.performMove(new MoveDescription(List.of(infantry.get(2)), across)))
+        .as("undone: its places are free again")
+        .isEmpty();
+    data.performChange(
+        ChangeFactory.unitPropertyChange(
+            infantry.get(0), BigDecimal.ONE, Unit.PropertyName.ALREADY_MOVED));
+    assertThat(moves.performMove(new MoveDescription(List.of(infantry.get(0)), across)))
+        .as("a unit that has moved")
+        .isPresent();
+  }
+
+  /**
+   * Rule 1.9 in combat movement: at war with the USSR, Japanese Marines (not infantry) attack
+   * Kamchatka from the Kurile Islands (capacity 1) in an amphibious assault, unless coastal
+   * artillery stands in Kamchatka; the crossing counts against the rest of the Player Turn.
+   */
+  @Test
+  void marinesAttackAcrossNarrowCrossings() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(NarrowCrossings.inUse(data), "the full map only");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    declareWar(data, japan, ussr);
+    data.getSequence().setRoundAndStep(1, "Combat Move", japan);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge(data, japan, 0));
+    final Territory kuriles = territory(data, "Kurile Islands");
+    final Territory kamchatka = territory(data, "Kamchatka");
+    final List<Unit> marines =
+        data.getUnitTypeList().getUnitTypeOrThrow("marines").create(2, japan);
+    final Unit infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(japan);
+    kuriles.getUnitCollection().addAll(marines);
+    kuriles.getUnitCollection().add(infantry);
+    kamchatka
+        .getUnitCollection()
+        .add(data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(ussr));
+    final Route across = new Route(kuriles, kamchatka);
+
+    assertThat(moves.performMove(new MoveDescription(List.of(infantry), across)))
+        .as("only Marines attack across")
+        .isPresent();
+    final Unit artillery =
+        data.getUnitTypeList().getUnitTypeOrThrow("coastal_artillery").create(ussr);
+    kamchatka.getUnitCollection().add(artillery);
+    assertThat(moves.performMove(new MoveDescription(marines.subList(0, 1), across)))
+        .hasValueSatisfying(e -> assertThat(e).contains("Coastal artillery"));
+    kamchatka.getUnitCollection().remove(artillery);
+    assertThat(moves.performMove(new MoveDescription(marines, across)))
+        .as("capacity 1")
+        .isPresent();
+    assertThat(moves.performMove(new MoveDescription(marines.subList(0, 1), across))).isEmpty();
+    assertThat(kamchatka.getUnits()).contains(marines.get(0));
+    assertThat(marines.get(0).getWasAmphibious()).as("an amphibious assault").isTrue();
+    assertThat(data.getBattleDelegate().getBattleTracker().hasPendingNonBombingBattle(kamchatka))
+        .isTrue();
+
+    moves.end();
+    final NarrowCrossings.Crossing crossing =
+        NarrowCrossings.between(kuriles, kamchatka).orElseThrow();
+    assertThat(moves.getNarrowCrossingsUsed()).containsEntry(crossing.key(), 1);
+    assertThat(NarrowCrossings.left(data, crossing.reversed(), List.of()))
+        .as("used for the rest of the Player Turn, both ways")
+        .isZero();
+  }
+
+  /**
+   * Rule 13.2.7's example: German coastal artillery in Picardy fires at British ships passing the
+   * Dover line (A22 to A23), one shot at 3 each, at most three a Player Turn.
+   */
+  @Test
+  void coastalArtilleryAtNarrowCrossingsFiresAtPassingShips() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(NarrowCrossings.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    declareWar(data, britain, germany);
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge(data, britain, 0)); // every shot hits
+    final Territory a22 = territory(data, "A22");
+    final Territory a23 = territory(data, "A23");
+    territory(data, "Picardy")
+        .getUnitCollection()
+        .add(data.getUnitTypeList().getUnitTypeOrThrow("coastal_artillery").create(germany));
+    final List<Unit> destroyers =
+        data.getUnitTypeList().getUnitTypeOrThrow("destroyer").create(4, britain);
+    a22.getUnitCollection().addAll(destroyers);
+
+    assertThat(moves.performMove(new MoveDescription(destroyers, new Route(a22, a23)))).isEmpty();
+    assertThat(a23.getUnits().stream().filter(destroyers::contains).count())
+        .as("three shots, three sunk")
+        .isEqualTo(1);
+    assertThat(moves.getMovesMade().get(0).getCanUndo()).isFalse();
+    final Unit survivor =
+        a23.getUnits().stream().filter(destroyers::contains).findFirst().orElseThrow();
+    final Unit another = data.getUnitTypeList().getUnitTypeOrThrow("destroyer").create(britain);
+    a22.getUnitCollection().add(another);
+    assertThat(moves.performMove(new MoveDescription(List.of(another), new Route(a22, a23))))
+        .isEmpty();
+    assertThat(a23.getUnits()).as("no shots left this turn").contains(survivor, another);
+  }
+
+  /**
+   * Rule 12.5's example: a German submarine on Great Britain's Supply Path to Cape Town's Minor
+   * Factory (the path of rule 1.11's example, by Gibraltar and St. Helena) eliminates a unit placed
+   * there for each hit; with Advanced Submarines it hits on 6. Placements reached by land alone are
+   * never interdicted.
+   */
+  @Test
+  void interdictionEliminatesUnitsPlacedBySea() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Interdiction.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final Territory a21 = territory(data, "A21");
+    final Territory gibraltar = territory(data, "Gibraltar");
+    final Territory capeTown = territory(data, "Cape Town");
+    for (final Territory t : data.getMap().getTerritories()) {
+      t.getUnitCollection()
+          .removeAll(
+              t.getMatches(
+                  u ->
+                      u.getUnitAttachment().getSupplyRange() > 0
+                          && !(t.getName().equals("Southern England")
+                              && u.getSeaFacing().equals(List.of(a21)))
+                          && !t.equals(gibraltar)
+                          && !t.equals(capeTown)));
+    }
+    final Unit port = data.getUnitTypeList().getUnitTypeOrThrow("port_minor").create(britain);
+    territory(data, "Saint Helena").getUnitCollection().add(port);
+    data.performChange(
+        ChangeFactory.unitPropertyChange(
+            port, List.of(territory(data, "A53")), Unit.PropertyName.SEA_FACING));
+    declareWar(data, britain, germany);
+    final Unit submarine = data.getUnitTypeList().getUnitTypeOrThrow("submarine").create(germany);
+    territory(data, "A54").getUnitCollection().add(submarine);
+
+    assertThat(Interdiction.along(data, britain, territory(data, "London")))
+        .as("by land from the Home Country")
+        .hasValue(List.of());
+    assertThat(Interdiction.along(data, britain, capeTown).orElseThrow())
+        .extracting(Interdiction.Interdictor::unit, Interdiction.Interdictor::hitOn)
+        .containsExactly(org.assertj.core.groups.Tuple.tuple(submarine, 3));
+    final TechAdvance advanced =
+        TechAdvance.getTechAdvances(data.getTechnologyFrontier()).stream()
+            .filter(a -> a.getName().equals("Advanced Submarines"))
+            .findFirst()
+            .orElseThrow();
+    TechTracker.addAdvance(germany, bridge(data, germany, 0), advanced);
+    assertThat(Interdiction.along(data, britain, capeTown).orElseThrow())
+        .extracting(Interdiction.Interdictor::hitOn)
+        .containsExactly(6);
+
+    final List<Unit> placed =
+        data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(2, britain);
+    capeTown.getUnitCollection().addAll(placed);
+    final UndoablePlacement placement =
+        new UndoablePlacement(new CompositeChange(), capeTown, capeTown, placed);
+    Interdiction.interdictPlacements(bridge(data, britain, 11), britain, List.of(placement));
+    assertThat(capeTown.getUnits()).as("a miss").containsAll(placed);
+    Interdiction.interdictPlacements(bridge(data, britain, 0), britain, List.of(placement));
+    assertThat(capeTown.getUnits().stream().filter(placed::contains).count())
+        .as("one hit, one unit")
+        .isEqualTo(1);
+  }
+
+  /**
+   * The AI and narrow crossings: at war with the USSR, Japan's Marines in the Kurile Islands take
+   * an empty Kamchatka across the strait; then it sends an infantry from Hokkaido across to South
+   * Sakhalin, which faces Soviet troops in North Sakhalin (capacity 1, Hokkaido keeps one).
+   */
+  @Test
+  void aiUsesNarrowCrossings() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(NarrowCrossings.inUse(data), "the full map only");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    declareWar(data, japan, ussr);
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final Territory southSakhalin = territory(data, "South Sakhalin");
+    territory(data, "North Sakhalin").getUnitCollection().addAll(infantry.create(5, ussr));
+    territory(data, "Hokkaido").getUnitCollection().addAll(infantry.create(3, japan));
+    final Territory kamchatka = territory(data, "Kamchatka");
+    kamchatka.getUnitCollection().removeAll(List.copyOf(kamchatka.getUnits()));
+    final List<Unit> marines =
+        data.getUnitTypeList().getUnitTypeOrThrow("marines").create(2, japan);
+    territory(data, "Kurile Islands").getUnitCollection().addAll(marines);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+
+    data.getSequence().setRoundAndStep(1, "Combat Move", japan);
+    moves.setDelegateBridgeAndPlayer(bridge(data, japan, 0));
+    assertThat(ProNarrowCrossing.attack(null, null, data, japan, moves)).isTrue();
+    assertThat(kamchatka.getUnits().stream().filter(marines::contains).count()).isEqualTo(1);
+    moves.end();
+
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", japan);
+    final long before = southSakhalin.getUnits().stream().filter(Matches.unitIsLand()).count();
+    assertThat(ProNarrowCrossing.move(data, japan, moves)).isTrue();
+    assertThat(southSakhalin.getUnits().stream().filter(Matches.unitIsLand()).count())
+        .isEqualTo(before + 1);
+  }
+
+  /**
+   * Rules 8.7 and 12.4, the senders' table: who may declare Lend-lease to whom. Germany may help
+   * the Spanish Nationalists but not Abyssinia (at war with Italy, of its alliance); France may
+   * help Abyssinia. Britain never sends to the FEC, the USSR never to an Allied nation, the USA
+   * only from 15 IPP income, Free France never. One Allied sender a Calendar Turn for both Spanish
+   * factions; one Lend-lease to a recipient a turn; none to a nation that attempted to interdict
+   * the sender's alliance.
+   */
+  @Test
+  void lendLeaseFollowsTheSendersTable() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(LendLease.inUse(data), "the full map only");
+    final Function<String, GamePlayer> player = n -> data.getPlayerList().getPlayerId(n);
+    final GamePlayer germany = player.apply("Germany");
+    final GamePlayer britain = player.apply("Great_Britain");
+    final GamePlayer france = player.apply("France");
+    final GamePlayer nationalists = player.apply("Spanish_Nationalists");
+    final GamePlayer republicans = player.apply("Spanish_Republicans");
+    final GamePlayer abyssinia = player.apply("Abyssinia");
+
+    assertThat(LendLease.refusal(data, germany, nationalists)).isEmpty();
+    assertThat(LendLease.refusal(data, germany, abyssinia))
+        .hasValueSatisfying(s -> assertThat(s).contains("at war with Italy"));
+    assertThat(LendLease.refusal(data, france, abyssinia)).isEmpty();
+    assertThat(LendLease.refusal(data, britain, player.apply("FEC"))).isPresent();
+    assertThat(LendLease.refusal(data, player.apply("USSR"), britain)).isPresent();
+    assertThat(LendLease.refusal(data, player.apply("USA"), nationalists))
+        .hasValueSatisfying(s -> assertThat(s).contains("15 IPP"));
+    assertThat(LendLease.refusal(data, player.apply("Free_France"), abyssinia)).isPresent();
+    assertThat(LendLease.refusal(data, germany, player.apply("Italy")))
+        .as("Italy is at war only with Abyssinia, not a Major Power")
+        .isPresent();
+    assertThat(LendLease.choices(data, germany, nationalists))
+        .extracting(LendLease.Choice::text)
+        .contains("Buy infantry", "Buy upgrade_militia")
+        .doesNotContain("Buy elite_airborne_infantry");
+
+    final LendLease.Choice infantry =
+        LendLease.choices(data, britain, republicans).stream()
+            .filter(c -> c.text().equals("Buy infantry"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(LendLease.declare(bridge(data, britain, 0), britain, List.of(infantry.order())))
+        .isEmpty();
+    assertThat(LendLease.refusal(data, britain, republicans))
+        .hasValueSatisfying(s -> assertThat(s).contains("a turn"));
+    assertThat(LendLease.refusal(data, france, republicans))
+        .hasValueSatisfying(s -> assertThat(s).contains("one sender of the alliance"));
+    assertThat(LendLease.refusal(data, france, nationalists))
+        .as("the group holds both Spanish factions")
+        .hasValueSatisfying(s -> assertThat(s).contains("one sender of the alliance"));
+
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(abyssinia), List.of(britain), "lendLeaseInterdictionAttempts"));
+    assertThat(LendLease.refusal(data, france, abyssinia))
+        .hasValueSatisfying(s -> assertThat(s).contains("attempted to interdict"));
+  }
+
+  /**
+   * Rule 8.7: Germany buys an infantry for the Spanish Nationalists. It waits in Germany's units,
+   * not placeable, until the end of Germany's place step, then arrives in the Nationalists' Home
+   * Country. A second one meets Republican submarines on every sea: the Republicans, at peace with
+   * Germany but in a civil war with the Nationalists, elect to interdict and sink it; their attempt
+   * is recorded, and Germany, at Full Production, gets no income increase.
+   */
+  @Test
+  void lendLeaseIsDeliveredOrInterdicted() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(LendLease.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer nationalists = data.getPlayerList().getPlayerId("Spanish_Nationalists");
+    final GamePlayer republicans = data.getPlayerList().getPlayerId("Spanish_Republicans");
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final Collection<Territory> home = PlayerAttachment.get(nationalists).getHomeCountry();
+    final Function<GameData, Long> received =
+        d ->
+            home.stream()
+                .mapToLong(t -> t.getUnitCollection().getUnitCount(infantry, nationalists))
+                .sum();
+    final Resource pus = data.getResourceList().getResourceOrThrow(Constants.PUS);
+    final int ipp = germany.getResources().getQuantity(pus);
+
+    assertThat(
+            LendLease.declare(
+                bridge(data, germany, 0),
+                germany,
+                List.of(LendLease.Order.buy(nationalists, infantry))))
+        .isEmpty();
+    assertThat(germany.getResources().getQuantity(pus)).isLessThan(ipp);
+    final Unit sent =
+        germany.getUnitCollection().stream()
+            .filter(u -> nationalists.equals(u.getLendLeaseTo()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(BuildStages.unitWaitsInBuildQueue().test(sent)).as("not placed by Germany").isTrue();
+    assertThat(
+            SupplyPaths.lendLeaseRoute(
+                data,
+                germany,
+                nationalists,
+                false,
+                1,
+                Interdiction.seaCost(data, germany, nationalists),
+                Interdiction.stepCost(data, germany)))
+        .as("Germany reaches Spain by sea")
+        .isPresent();
+    final long before = received.apply(data);
+    LendLease.deliver(bridge(data, germany, 11), germany);
+    assertThat(germany.getUnitCollection()).doesNotContain(sent);
+    assertThat(received.apply(data)).isEqualTo(before + 1);
+    assertThat(LendLease.pending(data, germany)).isEmpty();
+
+    data.getSequence().setRoundAndStep(2, "Purchase", germany);
+    assertThat(
+            LendLease.declare(
+                bridge(data, germany, 0),
+                germany,
+                List.of(LendLease.Order.buy(nationalists, infantry))))
+        .isEmpty();
+    final UnitType submarine = data.getUnitTypeList().getUnitTypeOrThrow("submarine");
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (t.isWater()) {
+        t.getUnitCollection().addAll(submarine.create(1, republicans));
+      }
+    }
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    when(bridge.getRemotePlayer(any()).acceptAction(any(), anyString(), anyBoolean()))
+        .thenReturn(true);
+    LendLease.deliver(bridge, germany);
+    assertThat(received.apply(data)).as("sunk").isEqualTo(before + 1);
+    assertThat(LendLease.pending(data, germany)).isEmpty();
+    assertThat(PlayerAttachment.get(republicans).getLendLeaseInterdictionAttempts())
+        .contains(germany);
+    assertThat(PlayerAttachment.get(republicans).getLendLeaseInterdictions()).contains(germany);
+    assertThat(PlayerAttachment.get(germany).getIncomeShortfall()).isZero();
+  }
+
+  /**
+   * Rule 8.7: bases, upgrades and repairs. Germany sends an airbase it holds: it goes to the
+   * Nationalists' units to place, placeable without a factory in their Home Country only. Germany
+   * pays the full repair of the Nationalists' damaged shipyard; it is made at the start of their
+   * next purchase step.
+   */
+  @Test
+  void lendLeaseSendsBasesAndRepairs() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(LendLease.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer nationalists = data.getPlayerList().getPlayerId("Spanish_Nationalists");
+    final Collection<Territory> home = PlayerAttachment.get(nationalists).getHomeCountry();
+    final Unit airbase = data.getUnitTypeList().getUnitTypeOrThrow("airbase").create(germany);
+    data.performChange(ChangeFactory.addUnits(germany, List.of(airbase)));
+    assertThat(
+            LendLease.declare(
+                bridge(data, germany, 0),
+                germany,
+                List.of(LendLease.Order.held(nationalists, airbase))))
+        .isEmpty();
+    LendLease.deliver(bridge(data, germany, 11), germany);
+    final List<Unit> base =
+        nationalists.getUnitCollection().getMatches(u -> u.getType().equals(airbase.getType()));
+    assertThat(base).hasSize(1);
+    assertThat(base.get(0).isLendLeased()).isTrue();
+
+    final PlaceDelegate place = new PlaceDelegate();
+    place.initialize("place", "place");
+    place.setDelegateBridgeAndPlayer(bridge(data, nationalists, 0));
+    place.start();
+    data.getMap().getTerritories().stream()
+        .filter(t -> !t.isWater() && t.isOwnedBy(nationalists) && !home.contains(t))
+        .forEach(
+            t ->
+                assertThat(place.getPlaceableUnits(base, t).getUnits())
+                    .as("outside the Home Country: " + t.getName())
+                    .isEmpty());
+    final Territory at =
+        home.stream()
+            .filter(t -> !place.getPlaceableUnits(base, t).getUnits().isEmpty())
+            .findFirst()
+            .orElseThrow();
+    assertThat(place.placeUnits(base, at)).isEmpty();
+    assertThat(at.getUnitCollection()).containsAll(base);
+
+    data.getSequence().setRoundAndStep(2, "Purchase", germany);
+    final Territory galicia = territory(data, "Galicia and León");
+    final Unit shipyard =
+        galicia.getUnitCollection().stream()
+            .filter(u -> u.getType().getName().equals("shipyard_major"))
+            .findFirst()
+            .orElseThrow();
+    damage(data, shipyard, galicia, 2);
+    final LendLease.Choice repair =
+        LendLease.choices(data, germany, nationalists).stream()
+            .filter(c -> c.order().kind() == LendLease.Kind.REPAIR)
+            .findFirst()
+            .orElseThrow();
+    final Resource pus = data.getResourceList().getResourceOrThrow(Constants.PUS);
+    final int ipp = germany.getResources().getQuantity(pus);
+    assertThat(LendLease.declare(bridge(data, germany, 0), germany, List.of(repair.order())))
+        .isEmpty();
+    assertThat(germany.getResources().getQuantity(pus)).isEqualTo(ipp - repair.cost());
+    LendLease.deliver(bridge(data, germany, 11), germany);
+    assertThat(shipyard.isLendLeaseRepairDelivered()).isTrue();
+    assertThat(shipyard.getUnitDamage()).as("not before their turn").isEqualTo(2);
+    final PurchaseDelegate purchase = new PurchaseDelegate();
+    purchase.initialize("purchase", "purchase");
+    purchase.setDelegateBridgeAndPlayer(bridge(data, nationalists, 0));
+    purchase.start();
+    assertThat(shipyard.getUnitDamage()).isZero();
+    assertThat(shipyard.getLendLeaseRepair()).isNull();
+  }
+
+  /**
+   * Rule 12.5: an at-peace nation at Full Production may elect to interdict placements. Italy's
+   * submarine off Saint Helena does, and sinks a British infantry for Cape Town; Britain gets a 1D6
+   * income increase.
+   */
+  @Test
+  void atPeaceNationsMayElectToInterdict() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Interdiction.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer italy = data.getPlayerList().getPlayerId("Italy");
+    final Territory a21 = territory(data, "A21");
+    final Territory gibraltar = territory(data, "Gibraltar");
+    final Territory capeTown = territory(data, "Cape Town");
+    for (final Territory t : data.getMap().getTerritories()) {
+      t.getUnitCollection()
+          .removeAll(
+              t.getMatches(
+                  u ->
+                      u.getUnitAttachment().getSupplyRange() > 0
+                          && !(t.getName().equals("Southern England")
+                              && u.getSeaFacing().equals(List.of(a21)))
+                          && !t.equals(gibraltar)
+                          && !t.equals(capeTown)));
+    }
+    final Unit port = data.getUnitTypeList().getUnitTypeOrThrow("port_minor").create(britain);
+    territory(data, "Saint Helena").getUnitCollection().add(port);
+    data.performChange(
+        ChangeFactory.unitPropertyChange(
+            port, List.of(territory(data, "A53")), Unit.PropertyName.SEA_FACING));
+    territory(data, "A54")
+        .getUnitCollection()
+        .add(data.getUnitTypeList().getUnitTypeOrThrow("submarine").create(italy));
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(PlayerAttachment.get(italy), 0, "incomeShortfall"));
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(britain), 5, "incomeShortfall"));
+    assertThat(Interdiction.mayElect(data, italy, britain, britain)).isTrue();
+
+    final List<Unit> placed =
+        data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(2, britain);
+    capeTown.getUnitCollection().addAll(placed);
+    final UndoablePlacement placement =
+        new UndoablePlacement(new CompositeChange(), capeTown, capeTown, placed);
+    Interdiction.interdictPlacements(bridge(data, britain, 0), britain, List.of(placement));
+    assertThat(capeTown.getUnits()).as("Italy declines").containsAll(placed);
+    final IDelegateBridge bridge = bridge(data, britain, 0);
+    when(bridge.getRemotePlayer(any()).acceptAction(any(), anyString(), anyBoolean()))
+        .thenReturn(true);
+    Interdiction.interdictPlacements(bridge, britain, List.of(placement));
+    assertThat(capeTown.getUnits().stream().filter(placed::contains).count()).isEqualTo(1);
+    assertThat(PlayerAttachment.get(britain).getIncomeShortfall()).isEqualTo(4);
+  }
+
+  /**
+   * The AI and Lend-lease: Germany sends the Spanish Nationalists, its allies at war, a cheap land
+   * unit; the Nationalists place the airbase they received in their Home Country.
+   */
+  @Test
+  void aiSendsAndPlacesLendLease() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(LendLease.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer nationalists = data.getPlayerList().getPlayerId("Spanish_Nationalists");
+    final PurchaseDelegate purchase = new PurchaseDelegate();
+    purchase.initialize("purchase", "purchase");
+    purchase.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+    purchase.start();
+    assertThat(ProLendLease.declare(purchase, data, germany)).isTrue();
+    assertThat(germany.getUnitCollection().getMatches(u -> nationalists.equals(u.getLendLeaseTo())))
+        .hasSize(1)
+        .allMatch(Matches.unitIsLand());
+    assertThat(
+            germany
+                .getUnitCollection()
+                .getMatches(
+                    u -> u.getLendLeaseTo() != null && !nationalists.equals(u.getLendLeaseTo())))
+        .as("no other recipient at war in Germany's alliance or against its enemies")
+        .isEmpty();
+
+    final Unit airbase = data.getUnitTypeList().getUnitTypeOrThrow("airbase").create(nationalists);
+    data.performChange(ChangeFactory.addUnits(nationalists, List.of(airbase)));
+    data.performChange(
+        ChangeFactory.unitPropertyChange(airbase, true, Unit.PropertyName.LEND_LEASED));
+    final PlaceDelegate place = new PlaceDelegate();
+    place.initialize("place", "place");
+    place.setDelegateBridgeAndPlayer(bridge(data, nationalists, 0));
+    place.start();
+    ProLendLease.place(place, data, nationalists);
+    assertThat(nationalists.getUnitCollection()).doesNotContain(airbase);
+    assertThat(PlayerAttachment.get(nationalists).getHomeCountry())
+        .anyMatch(t -> t.getUnitCollection().contains(airbase));
   }
 
   /** Rule 1.8: canals join their sea zones for those who hold the canal's land zone. */

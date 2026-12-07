@@ -86,6 +86,8 @@ public interface Constants {
   String PRODUCTION_FIXED_AT_START_OF_TURN = "Production Capacity Fixed At Start Of Turn";
   String STAGED_TECHNOLOGY = "Staged Technology";
   String SUPPLY_PATHS = "Supply Paths";
+  String INTERDICTION = "Interdiction";
+  String LEND_LEASE = "Lend-lease";
   String STRATEGIC_RAIL_CAPACITIES = "Strategic Rail Capacities";
   String STRATEGIC_NAVAL_RANGE = "Strategic Naval Movement Range";
   String NAVAL_UNITS_PLACED_AT_SHIPYARDS = "Naval Units Placed At Shipyards";

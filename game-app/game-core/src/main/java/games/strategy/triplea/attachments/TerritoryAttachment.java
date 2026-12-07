@@ -87,6 +87,12 @@ public class TerritoryAttachment extends DefaultAttachment {
   // the region of the map this territory's Strategic Rail Movement counts against (e.g. Global War
   // 1936 rule 11.2); see StrategicRail
   @Getter private @Nullable String railRegion = null;
+  // Narrow crossings (e.g. Global War 1936 rule 1.9), one entry each: "Picardy:3:A22:A23", the
+  // land territory across, the units that may cross a Player Turn and the sea zones the crossing
+  // line touches. Passages: "Picardy:A22:A23", moving between those two sea zones passes the line
+  // of the crossing towards Picardy. Kept by name. See NarrowCrossings.
+  private @Nullable List<String> narrowCrossings = null;
+  private @Nullable List<String> narrowCrossingPassages = null;
   private @Nullable List<String> whenCapturedByGoesTo = null;
   private @Nullable ResourceCollection resources = null;
 
@@ -767,6 +773,90 @@ public class TerritoryAttachment extends DefaultAttachment {
     broadGauge = value;
   }
 
+  public List<String> getNarrowCrossings() {
+    return narrowCrossings == null ? List.of() : narrowCrossings;
+  }
+
+  public List<String> getNarrowCrossingPassages() {
+    return narrowCrossingPassages == null ? List.of() : narrowCrossingPassages;
+  }
+
+  /** "Picardy:3:A22:A23": adds a narrow crossing; may be given once per crossing. */
+  private void addNarrowCrossing(final String value) throws GameParseException {
+    final String[] s = splitOnColon(value);
+    if (s.length < 3) {
+      throw new GameParseException(
+          "narrowCrossing needs a land territory, a capacity and a sea zone" + thisErrorMsg());
+    }
+    landTerritory(s[0]);
+    if (getInt(s[1]) < 1) {
+      throw new GameParseException("narrowCrossing capacity must be 1 or more" + thisErrorMsg());
+    }
+    for (int i = 2; i < s.length; i++) {
+      seaZone(s[i]);
+    }
+    if (narrowCrossings == null) {
+      narrowCrossings = new ArrayList<>();
+    }
+    narrowCrossings.add(value.intern());
+  }
+
+  /** "Picardy:A22:A23": adds a passage of the narrow crossing towards Picardy. */
+  private void addNarrowCrossingPassage(final String value) throws GameParseException {
+    final String[] s = splitOnColon(value);
+    if (s.length != 3) {
+      throw new GameParseException(
+          "narrowCrossingPassage needs a land territory and two sea zones" + thisErrorMsg());
+    }
+    landTerritory(s[0]);
+    final Territory a = seaZone(s[1]);
+    final Territory b = seaZone(s[2]);
+    if (!getData().getMap().getNeighbors(a).contains(b)) {
+      throw new GameParseException(
+          "narrowCrossingPassage: " + a + " and " + b + " are not neighbours" + thisErrorMsg());
+    }
+    if (narrowCrossingPassages == null) {
+      narrowCrossingPassages = new ArrayList<>();
+    }
+    narrowCrossingPassages.add(value.intern());
+  }
+
+  private Territory landTerritory(final String name) throws GameParseException {
+    final Territory t =
+        getTerritory(name)
+            .orElseThrow(
+                () -> new GameParseException("No territory named: " + name + thisErrorMsg()));
+    if (t.isWater()) {
+      throw new GameParseException(name + " is not a land territory" + thisErrorMsg());
+    }
+    return t;
+  }
+
+  private Territory seaZone(final String name) throws GameParseException {
+    final Territory t =
+        getTerritory(name)
+            .orElseThrow(
+                () -> new GameParseException("No territory named: " + name + thisErrorMsg()));
+    if (!t.isWater()) {
+      throw new GameParseException(name + " is not a sea zone" + thisErrorMsg());
+    }
+    return t;
+  }
+
+  @VisibleForTesting
+  public TerritoryAttachment addNarrowCrossingForTesting(final String value)
+      throws GameParseException {
+    addNarrowCrossing(value);
+    return this;
+  }
+
+  @VisibleForTesting
+  public TerritoryAttachment addNarrowCrossingPassageForTesting(final String value)
+      throws GameParseException {
+    addNarrowCrossingPassage(value);
+    return this;
+  }
+
   @VisibleForTesting
   public void setRailRegion(final @Nullable String value) {
     railRegion = value;
@@ -1190,6 +1280,20 @@ public class TerritoryAttachment extends DefaultAttachment {
                   this::setBroadGauge,
                   this::isBroadGauge,
                   () -> broadGauge = false));
+      case "narrowCrossing" ->
+          Optional.of(
+              MutableProperty.<List<String>>of(
+                  value -> narrowCrossings = value,
+                  this::addNarrowCrossing,
+                  this::getNarrowCrossings,
+                  () -> narrowCrossings = null));
+      case "narrowCrossingPassage" ->
+          Optional.of(
+              MutableProperty.<List<String>>of(
+                  value -> narrowCrossingPassages = value,
+                  this::addNarrowCrossingPassage,
+                  this::getNarrowCrossingPassages,
+                  () -> narrowCrossingPassages = null));
       case "borderDefense" ->
           Optional.of(
               MutableProperty.of(

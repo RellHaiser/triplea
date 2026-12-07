@@ -14,14 +14,21 @@ import games.strategy.triplea.delegate.battle.BattleTracker;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.ToDoubleBiFunction;
+import java.util.function.ToDoubleFunction;
+import javax.annotation.Nullable;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -139,6 +146,275 @@ public final class SupplyPaths {
     }
     land.addAll(byLand(landed, held));
     return new Supply(Set.copyOf(land), Set.copyOf(range.keySet()), Set.copyOf(blockaded));
+  }
+
+  /**
+   * Where a delivery along a Supply Path arrives (e.g. Global War 1936 rule 12.4's Lend-lease): its
+   * destination land zone, the sea zones it crosses in order (empty by land) and, after a sea
+   * crossing, the sea zone it lands from.
+   */
+  public record Delivery(Territory destination, List<Territory> seas) {
+    public Optional<Territory> lastSea() {
+      return seas.isEmpty() ? Optional.empty() : Optional.of(seas.get(seas.size() - 1));
+    }
+  }
+
+  /**
+   * The sea zones, in order, of {@code player}'s cheapest Supply Path to land zone {@code target}
+   * (e.g. the one least exposed to interdiction, Global War 1936 rule 12.5): entering a sea zone
+   * costs {@code seaCost}, moving from one sea zone to the next {@code stepCost} as well. An empty
+   * list when the path needs no sea; empty when no Supply Path reaches {@code target}.
+   */
+  public static Optional<List<Territory>> cheapestSeaRoute(
+      final GameData data,
+      final GamePlayer player,
+      final Territory target,
+      final ToDoubleFunction<Territory> seaCost,
+      final ToDoubleBiFunction<Territory, Territory> stepCost) {
+    final Predicate<Territory> held = held(data, player);
+    final Set<Territory> land = byLand(homeCountry(data, player, held), held);
+    if (land.contains(target)) {
+      return Optional.of(List.of());
+    }
+    final Set<Territory> blockaded = blockaded(data, player);
+    final List<Facility> facilities = facilities(data, player, held, blockaded);
+    final Map<Territory, List<Facility>> facing = facing(facilities);
+    // the sea zones from which landing at a facility leads on by land to the target
+    final Map<Territory, Optional<Territory>> landsAtTarget = new HashMap<>();
+    final Function<Territory, Optional<Territory>> landing =
+        sea ->
+            landsAtTarget.computeIfAbsent(
+                sea,
+                k ->
+                    facing.getOrDefault(k, List.of()).stream()
+                            .anyMatch(f -> byLand(List.of(f.zone()), held).contains(target))
+                        ? Optional.of(target)
+                        : Optional.empty());
+    return cheapest(data, land, facilities, facing, blockaded, held, landing, seaCost, stepCost)
+        .map(Delivery::seas);
+  }
+
+  /**
+   * Lend-lease (e.g. Global War 1936 rule 12.4): {@code sender}'s cheapest Supply Path from its
+   * Home Country to the first land zone of {@code recipient}'s Home Country that the recipient
+   * possesses, priced as in {@link #cheapestSeaRoute}; empty when there is none.
+   *
+   * <ul>
+   *   <li>The path crosses no land zone of the recipient's Home Country before its destination.
+   *   <li>Its last naval facility, beside the sea zone it lands from, may be the recipient's (in
+   *       the recipient's Home Country, held since the start of the turn, undamaged, and not
+   *       blockaded against the recipient); every other facility is held as for any Supply Path.
+   *   <li>{@code naval}: naval units are not delivered by land, so the path must land straight at a
+   *       facility in the recipient's Home Country, from the sea zone the unit is delivered to.
+   *   <li>{@code rangeBonus}: extra range for every facility (e.g. Germany's Condor Legion).
+   * </ul>
+   */
+  public static Optional<Delivery> lendLeaseRoute(
+      final GameData data,
+      final GamePlayer sender,
+      final GamePlayer recipient,
+      final boolean naval,
+      final int rangeBonus,
+      final ToDoubleFunction<Territory> seaCost,
+      final ToDoubleBiFunction<Territory, Territory> stepCost) {
+    final BattleTracker tracker = data.getBattleDelegate().getBattleTracker();
+    final PlayerAttachment recipientAttachment = PlayerAttachment.get(recipient);
+    final Set<Territory> destinations = new LinkedHashSet<>();
+    if (recipientAttachment != null) {
+      for (final Territory t : recipientAttachment.getHomeCountry()) {
+        if (!t.isWater() && t.isOwnedBy(recipient) && !impassable(t) && !tracker.wasConquered(t)) {
+          destinations.add(t);
+        }
+      }
+    }
+    if (destinations.isEmpty()) {
+      return Optional.empty();
+    }
+    final Predicate<Territory> held = held(data, sender);
+    final Predicate<Territory> transit = held.and(t -> !destinations.contains(t));
+    final Set<Territory> land = byLand(homeCountry(data, sender, transit), transit);
+    if (!naval) {
+      for (final Territory t : land) {
+        final Optional<Territory> next = nextByLand(t, destinations);
+        if (next.isPresent()) {
+          return Optional.of(new Delivery(next.get(), List.of()));
+        }
+      }
+    }
+    final Set<Territory> blockaded = blockaded(data, sender);
+    final List<Facility> facilities = new ArrayList<>();
+    for (final Facility f : facilities(data, sender, transit, blockaded)) {
+      facilities.add(new Facility(f.unit(), f.zone(), f.seas(), f.rangeBonus() + rangeBonus));
+    }
+    final Map<Territory, List<Facility>> facing = facing(facilities);
+    // the recipient's facilities in its Home Country, by the sea zones they face
+    final Map<Territory, Territory> receiving = new HashMap<>();
+    for (final Territory t : destinations) {
+      for (final Unit u : t.getUnits()) {
+        if (u.getUnitAttachment().getSupplyRange() <= 0
+            || u.getUnitDamage() > 0
+            || !Matches.unitIsNotDisabled().test(u)
+            || !(u.isOwnedBy(recipient) || friendly(data, u.getOwner(), sender))) {
+          continue;
+        }
+        final List<Territory> seas =
+            u.getSeaFacing().isEmpty()
+                ? List.copyOf(data.getMap().getNeighbors(t, Matches.territoryIsWater()))
+                : u.getSeaFacing();
+        if (seas.stream().allMatch(sea -> isBlockaded(data, sea, recipient))) {
+          continue;
+        }
+        seas.forEach(sea -> receiving.putIfAbsent(sea, t));
+      }
+    }
+    final Map<Territory, Optional<Territory>> known = new HashMap<>();
+    final Function<Territory, Optional<Territory>> landing =
+        sea ->
+            known.computeIfAbsent(
+                sea,
+                k -> {
+                  if (receiving.containsKey(k)) {
+                    return Optional.of(receiving.get(k));
+                  }
+                  if (naval) {
+                    return Optional.empty();
+                  }
+                  for (final Facility f : facing.getOrDefault(k, List.of())) {
+                    for (final Territory t : byLand(List.of(f.zone()), transit)) {
+                      final Optional<Territory> next = nextByLand(t, destinations);
+                      if (next.isPresent()) {
+                        return next;
+                      }
+                    }
+                  }
+                  return Optional.empty();
+                });
+    return cheapest(data, land, facilities, facing, blockaded, held, landing, seaCost, stepCost);
+  }
+
+  /** A land zone of {@code destinations} a railroad or river joins to {@code t}. */
+  private static Optional<Territory> nextByLand(
+      final Territory t, final Set<Territory> destinations) {
+    final TerritoryAttachment ta = TerritoryAttachment.get(t).orElse(null);
+    if (ta == null) {
+      return Optional.empty();
+    }
+    for (final Territory n : ta.getRailroads()) {
+      if (destinations.contains(n)) {
+        return Optional.of(n);
+      }
+    }
+    for (final Territory n : ta.getRivers()) {
+      if (destinations.contains(n)) {
+        return Optional.of(n);
+      }
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * The cheapest path by sea from the facilities in {@code land} to a sea zone where {@code
+   * landing} gives a destination (Dijkstra over sea zones and the range left in each).
+   */
+  private static Optional<Delivery> cheapest(
+      final GameData data,
+      final Set<Territory> land,
+      final List<Facility> facilities,
+      final Map<Territory, List<Facility>> facing,
+      final Set<Territory> blockaded,
+      final Predicate<Territory> held,
+      final Function<Territory, Optional<Territory>> landing,
+      final ToDoubleFunction<Territory> seaCost,
+      final ToDoubleBiFunction<Territory, Territory> stepCost) {
+    record Node(Territory sea, int left, double cost, @Nullable Node previous) {}
+    final PriorityQueue<Node> queue = new PriorityQueue<>(Comparator.comparingDouble(Node::cost));
+    for (final Facility f : facilities) {
+      if (land.contains(f.zone())) {
+        for (final Territory sea : f.seas()) {
+          if (!blockaded.contains(sea)) {
+            queue.add(
+                new Node(sea, refreshed(sea, f.range(), facing), seaCost.applyAsDouble(sea), null));
+          }
+        }
+      }
+    }
+    final Map<Territory, Map<Integer, Double>> best = new HashMap<>();
+    final Map<String, List<Territory>> canals = canals(data);
+    while (!queue.isEmpty()) {
+      final Node n = queue.poll();
+      final Map<Integer, Double> known = best.computeIfAbsent(n.sea(), k -> new HashMap<>());
+      if (known.containsKey(n.left())) {
+        continue;
+      }
+      known.put(n.left(), n.cost());
+      final Optional<Territory> destination = landing.apply(n.sea());
+      if (destination.isPresent()) {
+        final Deque<Territory> route = new ArrayDeque<>();
+        for (Node at = n; at != null; at = at.previous()) {
+          route.addFirst(at.sea());
+        }
+        return Optional.of(new Delivery(destination.get(), List.copyOf(route)));
+      }
+      if (n.left() < 1) {
+        continue;
+      }
+      for (final Territory next : seaNeighbours(data, n.sea(), canals, held)) {
+        if (blockaded.contains(next)) {
+          continue;
+        }
+        final int left = refreshed(next, n.left() - 1, facing);
+        if (best.getOrDefault(next, Map.of()).containsKey(left)) {
+          continue;
+        }
+        queue.add(
+            new Node(
+                next,
+                left,
+                n.cost() + seaCost.applyAsDouble(next) + stepCost.applyAsDouble(n.sea(), next),
+                n));
+      }
+    }
+    return Optional.empty();
+  }
+
+  /** Land zones {@code player}'s Supply Paths may cross: held since the start of the turn. */
+  private static Predicate<Territory> held(final GameData data, final GamePlayer player) {
+    final BattleTracker tracker = data.getBattleDelegate().getBattleTracker();
+    return t ->
+        !t.isWater()
+            && !impassable(t)
+            && friendly(data, t.getOwner(), player)
+            && !tracker.wasConquered(t);
+  }
+
+  private static Set<Territory> blockaded(final GameData data, final GamePlayer player) {
+    final Set<Territory> blockaded = new HashSet<>();
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (t.isWater() && isBlockaded(data, t, player)) {
+        blockaded.add(t);
+      }
+    }
+    return blockaded;
+  }
+
+  private static Map<Territory, List<Facility>> facing(final List<Facility> facilities) {
+    final Map<Territory, List<Facility>> facing = new HashMap<>();
+    for (final Facility f : facilities) {
+      for (final Territory sea : f.seas()) {
+        facing.computeIfAbsent(sea, k -> new ArrayList<>()).add(f);
+      }
+    }
+    return facing;
+  }
+
+  /** The range left in {@code sea}: {@code left}, or more where a facility faces it. */
+  private static int refreshed(
+      final Territory sea, final int left, final Map<Territory, List<Facility>> facing) {
+    int best = left;
+    for (final Facility f : facing.getOrDefault(sea, List.of())) {
+      best = Math.max(best, f.range());
+    }
+    return best;
   }
 
   /**

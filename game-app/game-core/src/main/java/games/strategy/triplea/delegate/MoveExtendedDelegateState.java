@@ -2,6 +2,7 @@ package games.strategy.triplea.delegate;
 
 import games.strategy.engine.data.Territory;
 import java.io.Serializable;
+import java.util.Map;
 import org.triplea.java.collections.IntegerMap;
 
 class MoveExtendedDelegateState implements Serializable {
@@ -12,4 +13,8 @@ class MoveExtendedDelegateState implements Serializable {
   boolean needToInitialize;
   boolean needToDoRockets;
   IntegerMap<Territory> pusLost;
+  // narrow crossings (NarrowCrossings): units across each this Player Turn in earlier phases, and
+  // coastal artillery shots fired this Player Turn, by unit id (null in older saves)
+  Map<String, Integer> narrowCrossingsUsed;
+  Map<String, Integer> coastalShots;
 }

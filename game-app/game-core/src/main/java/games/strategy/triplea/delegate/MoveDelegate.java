@@ -58,12 +58,21 @@ public class MoveDelegate extends AbstractMoveDelegate {
   private boolean needToInitialize = true;
   private boolean needToDoRockets = true;
   private IntegerMap<Territory> pusLost = new IntegerMap<>();
+  // narrow crossings (NarrowCrossings): the units across each in earlier phases of this Player
+  // Turn, by key, and the coastal artillery shots fired at passing ships, by unit id
+  private Map<String, Integer> narrowCrossingsUsed = new HashMap<>();
+  private Map<String, Integer> coastalShots = new HashMap<>();
 
   @Override
   public void start() {
     super.start();
     final GameData data = getData();
     if (needToInitialize) {
+      if (GameStepPropertiesHelper.isCombatMove(data)) {
+        // a new Player Turn
+        narrowCrossingsUsed = new HashMap<>();
+        coastalShots = new HashMap<>();
+      }
 
       // territory property changes triggered at beginning of combat move
       // TODO create new delegate called "start of turn" and move them there.
@@ -208,6 +217,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
 
   @Override
   public void end() {
+    // this phase's narrow crossings count against the rest of the Player Turn
+    NarrowCrossings.used(Map.of(), movesToUndo)
+        .entrySet()
+        .forEach(e -> narrowCrossingsUsed.merge(e.getKey(), e.getValue(), Integer::sum));
     super.end();
     final GameData data = getData();
     if (GameStepPropertiesHelper.isRemoveAirThatCanNotLand(data)) {
@@ -252,6 +265,8 @@ public class MoveDelegate extends AbstractMoveDelegate {
     state.needToInitialize = needToInitialize;
     state.needToDoRockets = needToDoRockets;
     state.pusLost = pusLost;
+    state.narrowCrossingsUsed = narrowCrossingsUsed;
+    state.coastalShots = coastalShots;
     return state;
   }
 
@@ -262,6 +277,13 @@ public class MoveDelegate extends AbstractMoveDelegate {
     needToInitialize = s.needToInitialize;
     needToDoRockets = s.needToDoRockets;
     pusLost = s.pusLost;
+    narrowCrossingsUsed = s.narrowCrossingsUsed == null ? new HashMap<>() : s.narrowCrossingsUsed;
+    coastalShots = s.coastalShots == null ? new HashMap<>() : s.coastalShots;
+  }
+
+  /** The units across each narrow crossing in earlier phases of this Player Turn, by key. */
+  public Map<String, Integer> getNarrowCrossingsUsed() {
+    return Collections.unmodifiableMap(narrowCrossingsUsed);
   }
 
   @Override
@@ -635,9 +657,15 @@ public class MoveDelegate extends AbstractMoveDelegate {
         railRoute.isPresent()
             ? Optional.empty()
             : validator.strategicNavalRoute(requested, player, movesToUndo);
+    // and one across a narrow crossing straight from side to side
+    final Optional<NarrowCrossings.Crossing> crossing =
+        railRoute.isPresent() || navalRoute.isPresent()
+            ? Optional.empty()
+            : validator.narrowCrossing(requested, player, movesToUndo);
     final MoveDescription move =
         railRoute
             .or(() -> navalRoute)
+            .or(() -> crossing.map(NarrowCrossings::route))
             .map(r -> new MoveDescription(requested.getUnits(), r))
             .orElse(requested);
     final MoveValidationResult result = validator.validateMove(move, player, movesToUndo);
@@ -694,13 +722,14 @@ public class MoveDelegate extends AbstractMoveDelegate {
     final UndoableMove currentMove = new UndoableMove(move.getUnits(), move.getRoute());
     currentMove.setStrategicRail(railRoute.isPresent());
     currentMove.setStrategicNaval(navalRoute.isPresent());
+    currentMove.setNarrowCrossing(crossing.map(NarrowCrossings.Crossing::key).orElse(null));
     final String transcriptText =
         MyFormatter.unitsToTextNoOwner(move.getUnits())
             + (railRoute.isPresent()
                 ? " moved by rail from "
                 : navalRoute.isPresent()
                     ? " moved by Strategic Naval Movement from "
-                    : " moved from ")
+                    : crossing.isPresent() ? " crossed the narrow crossing from " : " moved from ")
             + route.getStart().getName()
             + " to "
             + route.getEnd().getName();
@@ -715,6 +744,12 @@ public class MoveDelegate extends AbstractMoveDelegate {
     tempMovePerformer.initialize(this);
     tempMovePerformer.moveUnits(move, player, currentMove);
     tempMovePerformer = null;
+    // coastal artillery at narrow crossings fires at ships passing their lines
+    if (route.hasWater()
+        && NarrowCrossings.fireAtPassingShips(
+            bridge, player, route, move.getUnits(), coastalShots)) {
+      currentMove.setCantUndo("Coastal artillery fired at the ships");
+    }
     return Optional.empty();
   }
 

@@ -26,6 +26,7 @@ import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MoveDelegate;
+import games.strategy.triplea.delegate.NarrowCrossings;
 import games.strategy.triplea.delegate.StrategicNaval;
 import games.strategy.triplea.delegate.StrategicRail;
 import games.strategy.triplea.delegate.TechTracker;
@@ -123,17 +124,76 @@ public class MoveValidator {
   /**
    * Validates the specified move: an ordinary move, or in non-combat movement one the units may
    * make by Strategic Rail Movement ({@link StrategicRail}) or Strategic Naval Movement ({@link
-   * StrategicNaval}) within this turn's capacity, counted from {@code undoableMoves}.
+   * StrategicNaval}) within this turn's capacity, counted from {@code undoableMoves}, or one across
+   * a narrow crossing ({@link NarrowCrossings}).
    */
   public MoveValidationResult validateMove(
       final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
     final MoveValidationResult result = validateOrdinaryMove(move, player, undoableMoves);
     if (!result.isMoveValid()
         && (railRoute(move, player, undoableMoves).isPresent()
-            || navalRoute(move, player, undoableMoves).isPresent())) {
+            || navalRoute(move, player, undoableMoves).isPresent()
+            || crossing(move, player, undoableMoves).isPresent())) {
       return new MoveValidationResult();
     }
+    if (!result.isMoveValid()) {
+      // say why a move between the two sides of a narrow crossing may not cross it
+      final String why = crossingError(move, player, undoableMoves);
+      if (why != null) {
+        return new MoveValidationResult().setErrorReturnResult(why);
+      }
+    }
     return result;
+  }
+
+  /**
+   * The narrow crossing ({@link NarrowCrossings}) the units cross when the move is not an ordinary
+   * one but they may make it that way; empty otherwise.
+   */
+  public Optional<NarrowCrossings.Crossing> narrowCrossing(
+      final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    if (validateOrdinaryMove(move, player, undoableMoves).isMoveValid()) {
+      return Optional.empty();
+    }
+    return crossing(move, player, undoableMoves);
+  }
+
+  private Optional<NarrowCrossings.Crossing> crossing(
+      final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    if (!move.getUnitsToSeaTransports().isEmpty() || !move.getAirTransportsDependents().isEmpty()) {
+      return Optional.empty();
+    }
+    return NarrowCrossings.crossed(move.getRoute())
+        .filter(
+            c ->
+                NarrowCrossings.error(
+                        data,
+                        player,
+                        move.getUnits(),
+                        c,
+                        !isNonCombat,
+                        NarrowCrossings.left(data, c, undoableMoves))
+                    == null);
+  }
+
+  private @Nullable String crossingError(
+      final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    if (!move.getUnitsToSeaTransports().isEmpty()
+        || !move.getAirTransportsDependents().isEmpty()
+        || move.getUnits().stream().noneMatch(u -> NarrowCrossings.canCross(u, false))) {
+      return null;
+    }
+    return NarrowCrossings.crossed(move.getRoute())
+        .map(
+            c ->
+                NarrowCrossings.error(
+                    data,
+                    player,
+                    move.getUnits(),
+                    c,
+                    !isNonCombat,
+                    NarrowCrossings.left(data, c, undoableMoves)))
+        .orElse(null);
   }
 
   /**

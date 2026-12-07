@@ -12,6 +12,7 @@ import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.UnitType;
 import games.strategy.engine.data.gameparser.GameParseException;
 import java.io.Serial;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -81,6 +82,25 @@ public class PlayerAttachment extends DefaultAttachment {
   // players this player has declared war on through a political action (recorded by the game)
   private @Nullable List<GamePlayer> declaredWarOn = null;
 
+  // Lend-lease (e.g. Global War 1936 rules 8.7, 12.4; LendLease): a Major Power sends it
+  @Getter private boolean majorPower = false;
+  // to whom the player may send Lend-lease: "recipient:condition", recipient "*" for any other
+  // player; condition yes, no, atWar (the recipient is at war with a Major Power) or group:<name>
+  // (one sender of the player's alliance per round for the group's recipients)
+  private @Nullable List<String> lendLease = null;
+  // no Lend-lease while the player's income is below this
+  @Getter private int lendLeaseMinimumIncome = 0;
+  // "recipient:n": +n Supply Path range when delivering Lend-lease to the recipient
+  private @Nullable List<String> lendLeaseRangeBonus = null;
+  // players in a civil war with this one (rule 12.5's prerequisite for electing to interdict)
+  private @Nullable List<GamePlayer> civilWarWith = null;
+  // recorded by the game: "round:recipient" for each Lend-lease the player declared
+  private @Nullable List<String> lendLeaseDeclared = null;
+  // recorded by the game: the senders whose Lend-lease this player attempted to interdict, and
+  // those whose Lend-lease it destroyed
+  private @Nullable List<GamePlayer> lendLeaseInterdictionAttempts = null;
+  private @Nullable List<GamePlayer> lendLeaseInterdictions = null;
+
   // the player's Home Country (e.g. Global War 1936): where units with UnitAttachment
   // homeCountryPlacement may (inside) or may not (outside) be placed
   private @Nullable Set<Territory> homeCountry = null;
@@ -148,6 +168,147 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetDeclaredWarOn() {
     declaredWarOn = null;
+  }
+
+  private void setMajorPower(final Boolean value) {
+    majorPower = value;
+  }
+
+  private void setLendLease(final String value) throws GameParseException {
+    final String[] parts = splitOnColon(value);
+    if (parts.length < 2
+        || (!parts[0].equals("*") && getData().getPlayerList().getPlayerId(parts[0]) == null)
+        || !(parts[1].equals("yes")
+            || parts[1].equals("no")
+            || parts[1].equals("atWar")
+            || (parts[1].equals("group") && parts.length == 3))) {
+      throw new GameParseException(
+          "lendLease must be recipient:yes|no|atWar|group:name, not " + value + thisErrorMsg());
+    }
+    if (lendLease == null) {
+      lendLease = new ArrayList<>();
+    }
+    lendLease.add(value);
+  }
+
+  private void setLendLease(final List<String> value) {
+    lendLease = value;
+  }
+
+  public List<String> getLendLease() {
+    return getListProperty(lendLease);
+  }
+
+  private void resetLendLease() {
+    lendLease = null;
+  }
+
+  private void setLendLeaseMinimumIncome(final int value) {
+    lendLeaseMinimumIncome = Math.max(0, value);
+  }
+
+  private void setLendLeaseRangeBonus(final String value) throws GameParseException {
+    final String[] parts = splitOnColon(value);
+    if (parts.length != 2 || getData().getPlayerList().getPlayerId(parts[0]) == null) {
+      throw new GameParseException(
+          "lendLeaseRangeBonus must be recipient:n, not " + value + thisErrorMsg());
+    }
+    getInt(parts[1]);
+    if (lendLeaseRangeBonus == null) {
+      lendLeaseRangeBonus = new ArrayList<>();
+    }
+    lendLeaseRangeBonus.add(value);
+  }
+
+  private void setLendLeaseRangeBonus(final List<String> value) {
+    lendLeaseRangeBonus = value;
+  }
+
+  public List<String> getLendLeaseRangeBonus() {
+    return getListProperty(lendLeaseRangeBonus);
+  }
+
+  private void resetLendLeaseRangeBonus() {
+    lendLeaseRangeBonus = null;
+  }
+
+  /** The extra Supply Path range when delivering Lend-lease to {@code recipient}. */
+  public int getLendLeaseRangeBonus(final GamePlayer recipient) {
+    int bonus = 0;
+    for (final String entry : getLendLeaseRangeBonus()) {
+      final String[] parts = splitOnColon(entry);
+      if (parts[0].equals(recipient.getName())) {
+        bonus += Integer.parseInt(parts[1]);
+      }
+    }
+    return bonus;
+  }
+
+  private void setCivilWarWith(final String value) throws GameParseException {
+    civilWarWith = parsePlayerList(value, civilWarWith);
+  }
+
+  private void setCivilWarWith(final List<GamePlayer> value) {
+    civilWarWith = value;
+  }
+
+  public List<GamePlayer> getCivilWarWith() {
+    return getListProperty(civilWarWith);
+  }
+
+  private void resetCivilWarWith() {
+    civilWarWith = null;
+  }
+
+  private void setLendLeaseDeclared(final String value) {
+    if (lendLeaseDeclared == null) {
+      lendLeaseDeclared = new ArrayList<>();
+    }
+    lendLeaseDeclared.add(value);
+  }
+
+  private void setLendLeaseDeclared(final List<String> value) {
+    lendLeaseDeclared = value;
+  }
+
+  public List<String> getLendLeaseDeclared() {
+    return getListProperty(lendLeaseDeclared);
+  }
+
+  private void resetLendLeaseDeclared() {
+    lendLeaseDeclared = null;
+  }
+
+  private void setLendLeaseInterdictionAttempts(final String value) throws GameParseException {
+    lendLeaseInterdictionAttempts = parsePlayerList(value, lendLeaseInterdictionAttempts);
+  }
+
+  private void setLendLeaseInterdictionAttempts(final List<GamePlayer> value) {
+    lendLeaseInterdictionAttempts = value;
+  }
+
+  public List<GamePlayer> getLendLeaseInterdictionAttempts() {
+    return getListProperty(lendLeaseInterdictionAttempts);
+  }
+
+  private void resetLendLeaseInterdictionAttempts() {
+    lendLeaseInterdictionAttempts = null;
+  }
+
+  private void setLendLeaseInterdictions(final String value) throws GameParseException {
+    lendLeaseInterdictions = parsePlayerList(value, lendLeaseInterdictions);
+  }
+
+  private void setLendLeaseInterdictions(final List<GamePlayer> value) {
+    lendLeaseInterdictions = value;
+  }
+
+  public List<GamePlayer> getLendLeaseInterdictions() {
+    return getListProperty(lendLeaseInterdictions);
+  }
+
+  private void resetLendLeaseInterdictions() {
+    lendLeaseInterdictions = null;
   }
 
   /** Whether {@code t} is in {@code p}'s Home Country; false without a player attachment. */
@@ -603,6 +764,62 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setDeclaredWarOn,
                   this::getDeclaredWarOn,
                   this::resetDeclaredWarOn));
+      case "majorPower" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setMajorPower,
+                  this::isMajorPower,
+                  () -> false));
+      case "lendLease" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setLendLease,
+                  this::setLendLease,
+                  this::getLendLease,
+                  this::resetLendLease));
+      case "lendLeaseMinimumIncome" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setLendLeaseMinimumIncome,
+                  this::getLendLeaseMinimumIncome,
+                  () -> 0));
+      case "lendLeaseRangeBonus" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setLendLeaseRangeBonus,
+                  this::setLendLeaseRangeBonus,
+                  this::getLendLeaseRangeBonus,
+                  this::resetLendLeaseRangeBonus));
+      case "civilWarWith" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCivilWarWith,
+                  this::setCivilWarWith,
+                  this::getCivilWarWith,
+                  this::resetCivilWarWith));
+      case "lendLeaseDeclared" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setLendLeaseDeclared,
+                  this::setLendLeaseDeclared,
+                  this::getLendLeaseDeclared,
+                  this::resetLendLeaseDeclared));
+      case "lendLeaseInterdictionAttempts" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setLendLeaseInterdictionAttempts,
+                  this::setLendLeaseInterdictionAttempts,
+                  this::getLendLeaseInterdictionAttempts,
+                  this::resetLendLeaseInterdictionAttempts));
+      case "lendLeaseInterdictions" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setLendLeaseInterdictions,
+                  this::setLendLeaseInterdictions,
+                  this::getLendLeaseInterdictions,
+                  this::resetLendLeaseInterdictions));
       case "homeCountry" ->
           Optional.of(
               MutableProperty.of(

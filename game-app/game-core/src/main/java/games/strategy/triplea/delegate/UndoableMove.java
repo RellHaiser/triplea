@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import javax.annotation.Nullable;
 import lombok.Getter;
 import lombok.Setter;
 import org.triplea.java.collections.CollectionUtils;
@@ -49,6 +50,8 @@ public class UndoableMove extends AbstractUndoableMove {
   @Getter @Setter private boolean strategicRail;
   // made by Strategic Naval Movement (StrategicNaval)
   @Getter @Setter private boolean strategicNaval;
+  // across a narrow crossing (NarrowCrossings): the crossing's key; null for any other move
+  @Getter @Setter private @Nullable String narrowCrossing;
 
   public UndoableMove(final Collection<Unit> units, final Route route) {
     super(new CompositeChange(), units);

@@ -173,9 +173,17 @@ public class MovePerformer implements Serializable {
             final CompositeChange change = new CompositeChange();
 
             // markFuelCostResourceChange must be done before we load/unload units
-            // Strategic Rail and Naval Movement use no fuel and all the units' movement
+            // Strategic Rail and Naval Movement, and a narrow crossing, use no fuel and all the
+            // units' movement
             final boolean strategic =
-                currentMove.isStrategicRail() || currentMove.isStrategicNaval();
+                currentMove.isStrategicRail()
+                    || currentMove.isStrategicNaval()
+                    || currentMove.getNarrowCrossing() != null;
+            if (currentMove.getNarrowCrossing() != null
+                && GameStepPropertiesHelper.isCombatMove(data)) {
+              // an attack across a narrow crossing is an amphibious assault
+              change.add(NarrowCrossings.markAmphibious(arrived));
+            }
             if (!strategic) {
               change.add(Route.getFuelChanges(units, route, gamePlayer, data));
             }
@@ -325,7 +333,9 @@ public class MovePerformer implements Serializable {
                         ? " moved by rail from "
                         : currentMove.isStrategicNaval()
                             ? " moved by Strategic Naval Movement from "
-                            : " moved from ")
+                            : currentMove.getNarrowCrossing() != null
+                                ? " crossed the narrow crossing from "
+                                : " moved from ")
                     + route.getStart().getName()
                     + " to "
                     + route.getEnd().getName());

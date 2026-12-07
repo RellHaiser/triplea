@@ -79,6 +79,15 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
 
   @Override
   public void end() {
+    // what this turn's placements came by sea may have been interdicted (e.g. Global War 1936
+    // rule 12.5)
+    if (Interdiction.inUse(getData())) {
+      Interdiction.interdictPlacements(bridge, bridge.getGamePlayer(), placements);
+    }
+    // then its declared Lend-lease is delivered (e.g. Global War 1936 rule 12.4)
+    if (LendLease.inUse(getData())) {
+      LendLease.deliver(bridge, bridge.getGamePlayer());
+    }
     super.end();
     doAfterEnd();
   }
@@ -107,7 +116,9 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
   @Override
   public boolean delegateCurrentlyRequiresUserInput() {
     // nothing to place
-    return !(player == null || (player.getUnitCollection().isEmpty() && getPlacementsMade() == 0));
+    return !(player == null
+        || (player.getUnitCollection().allMatch(BuildStages.unitWaitsInBuildQueue())
+            && getPlacementsMade() == 0));
   }
 
   protected void removeAirThatCantLand() {
@@ -1340,6 +1351,23 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     final Collection<Unit> candidates =
         CollectionUtils.getMatches(units, PlacementLimits.unitIsPlacedWithoutFactory());
     final Collection<Unit> result = new ArrayList<>();
+    // received by Lend-lease (e.g. Global War 1936 rule 12.4): bases anywhere in the Home Country,
+    // held since the start of the turn; upgrades on units there
+    final Collection<Unit> lendLeased = CollectionUtils.getMatches(candidates, Unit::isLendLeased);
+    candidates.removeAll(lendLeased);
+    if (!lendLeased.isEmpty()
+        && PlayerAttachment.isHomeCountry(player, to)
+        && to.isOwnedBy(player)
+        && !wasConquered(to)) {
+      for (final UnitType type : UnitUtils.getUnitTypesFromUnitList(lendLeased)) {
+        final int capacity =
+            type.getUnitAttachment().getUpgradesTo() != null
+                ? upgradeCapacity(type, to, player)
+                : Integer.MAX_VALUE;
+        result.addAll(
+            CollectionUtils.getNMatches(lendLeased, capacity, Matches.unitIsOfType(type)));
+      }
+    }
     for (final UnitType type : UnitUtils.getUnitTypesFromUnitList(candidates)) {
       final int capacity =
           type.getUnitAttachment().getUpgradesTo() != null

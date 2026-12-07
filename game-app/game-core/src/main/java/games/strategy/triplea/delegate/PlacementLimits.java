@@ -23,13 +23,14 @@ import org.triplea.java.collections.CollectionUtils;
 public final class PlacementLimits {
 
   /**
-   * Land units placed without a factory, which use no factory capacity, and upgrades, which are
-   * never placed themselves.
+   * Land units placed without a factory, which use no factory capacity, upgrades, which are never
+   * placed themselves, and bases received by Lend-lease (Unit lendLeased).
    */
   public static Predicate<Unit> unitIsPlacedWithoutFactory() {
     return u -> {
       final UnitAttachment ua = u.getUnitAttachment();
       return ua.getUpgradesTo() != null
+          || u.isLendLeased()
           || (ua.isPlacedWithoutFactory() && !ua.isSea() && !ua.isConstruction());
     };
   }

@@ -6,7 +6,9 @@ import games.strategy.engine.data.Unit;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.engine.message.IRemote;
 import games.strategy.engine.message.RemoteActionCode;
+import games.strategy.triplea.delegate.LendLease;
 import java.io.Serializable;
+import java.util.List;
 import java.util.Map;
 import javax.annotation.Nullable;
 import org.triplea.java.collections.IntegerMap;
@@ -27,6 +29,16 @@ public interface IPurchaseDelegate extends IAbstractForumPosterDelegate {
   @RemoteActionCode(11)
   @Nullable
   String purchaseRepair(Map<Unit, IntegerMap<RepairRule>> productionRules);
+
+  /**
+   * Declares Lend-lease (e.g. Global War 1936 rule 8.7): pays for it and marks it for delivery in
+   * the place step.
+   *
+   * @return null if declared, otherwise an error message
+   */
+  @RemoteActionCode(16)
+  @Nullable
+  String declareLendLease(List<LendLease.Order> orders);
 
   @RemoteActionCode(14)
   @Override

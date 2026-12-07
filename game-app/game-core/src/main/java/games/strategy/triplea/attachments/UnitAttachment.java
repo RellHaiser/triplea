@@ -190,6 +190,18 @@ public class UnitAttachment extends DefaultAttachment {
   // a major naval facility (e.g. Global War 1936's Major Ports, Dockyards and Shipyards): Strategic
   // Naval Movement starts beside one (rule 11.4.2)
   @Getter private boolean isMajorNavalFacility = false;
+  // Narrow crossings (e.g. Global War 1936 rule 1.9, see NarrowCrossings): "move", the unit may
+  // cross one in non-combat movement; "assault", also in combat movement, in an amphibious assault.
+  // null: never.
+  @Getter private @Nullable String narrowCrossing = null;
+  // Interdiction (e.g. Global War 1936 rule 12.5, see Interdiction): the unit, not submerged and
+  // at war with the player, may destroy what that player's Supply Paths carry through its sea zone,
+  // rolling at its attack value.
+  @Getter private boolean canInterdict = false;
+  // Lend-lease (e.g. Global War 1936 rule 8.7, see LendLease): a unit of this type may be sent to
+  // another player, as the lendLeasedAs type if set
+  @Getter private boolean canBeLendLeased = false;
+  private @Nullable UnitType lendLeasedAs = null;
   @Getter private boolean buildsCapitalShips = false;
   @Getter private boolean isCapitalShip = false;
   // placedWithoutFactory: placed in any owned land territory held since the start of the turn,
@@ -984,6 +996,37 @@ public class UnitAttachment extends DefaultAttachment {
   public UnitAttachment setIsMajorNavalFacility(final Boolean value) {
     isMajorNavalFacility = value;
     return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setNarrowCrossing(final @Nullable String value) {
+    if (value != null && !value.equals("move") && !value.equals("assault")) {
+      throw new IllegalArgumentException(
+          "narrowCrossing must be move or assault, not " + value + thisErrorMsg());
+    }
+    narrowCrossing = value == null ? null : value.intern();
+    return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setCanInterdict(final Boolean value) {
+    canInterdict = value;
+    return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setCanBeLendLeased(final Boolean value) {
+    canBeLendLeased = value;
+    return this;
+  }
+
+  private void setLendLeasedAs(final String value) throws GameParseException {
+    lendLeasedAs = getUnitTypeOrThrow(value);
+  }
+
+  /** The type a unit of this type is Lend-leased as: lendLeasedAs, else this type. */
+  public @Nullable UnitType getLendLeasedAs() {
+    return lendLeasedAs;
   }
 
   @VisibleForTesting
@@ -4187,6 +4230,33 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setIsMajorNavalFacility,
                   this::isMajorNavalFacility,
                   () -> isMajorNavalFacility = false));
+      case "narrowCrossing" ->
+          Optional.of(
+              MutableProperty.<String>of(
+                  this::setNarrowCrossing,
+                  this::setNarrowCrossing,
+                  this::getNarrowCrossing,
+                  () -> narrowCrossing = null));
+      case "canInterdict" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setCanInterdict,
+                  this::isCanInterdict,
+                  () -> canInterdict = false));
+      case "canBeLendLeased" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setCanBeLendLeased,
+                  this::isCanBeLendLeased,
+                  () -> canBeLendLeased = false));
+      case "lendLeasedAs" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setLendLeasedAs,
+                  () -> lendLeasedAs == null ? null : lendLeasedAs.getName(),
+                  () -> lendLeasedAs = null));
       case "buildsCapitalShips" ->
           Optional.of(
               MutableProperty.ofMapper(

@@ -60,6 +60,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
     PRODUCTION_LIMIT("productionLimit"),
     SEA_FACING("seaFacing"),
     REPAIR_SLOTS_USED("repairSlotsUsed"),
+    LEND_LEASE_TO("lendLeaseTo"),
+    LEND_LEASED("lendLeased"),
+    LEND_LEASE_REPAIR("lendLeaseRepair"),
+    LEND_LEASE_REPAIR_DELIVERED("lendLeaseRepairDelivered"),
     ;
 
     private final String value;
@@ -134,6 +138,16 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
   // the repair slots this facility used this turn (rules like Global War 1936 13.2.5, where a
   // shipyard's slots are shared between repairs and production); set by ShipRepairs
   @Getter private int repairSlotsUsed = 0;
+  // Lend-lease (e.g. Global War 1936 rules 8.7, 12.4; LendLease): the player this unit, waiting
+  // in its owner's units to place, is sent to; null when it is not Lend-lease
+  @Getter private @Nullable GamePlayer lendLeaseTo = null;
+  // a base or upgrade its owner received by Lend-lease: placed only in the owner's Home Country,
+  // without a factory
+  private boolean lendLeased = false;
+  // a facility whose full repair the player lendLeaseRepair sends by Lend-lease; once delivered,
+  // it is repaired at the start of its owner's next turn
+  @Getter private @Nullable GamePlayer lendLeaseRepair = null;
+  private boolean lendLeaseRepairDelivered = false;
 
   /**
    * Replaces where new units get their ids; null restores random ids. Ids decide the iteration
@@ -345,6 +359,17 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
                         case REPAIR_SLOTS_USED ->
                             MutableProperty.ofSimple(
                                 this::setRepairSlotsUsed, this::getRepairSlotsUsed);
+                        case LEND_LEASE_TO ->
+                            MutableProperty.ofSimple(this::setLendLeaseTo, this::getLendLeaseTo);
+                        case LEND_LEASED ->
+                            MutableProperty.ofSimple(this::setLendLeased, this::isLendLeased);
+                        case LEND_LEASE_REPAIR ->
+                            MutableProperty.ofSimple(
+                                this::setLendLeaseRepair, this::getLendLeaseRepair);
+                        case LEND_LEASE_REPAIR_DELIVERED ->
+                            MutableProperty.ofSimple(
+                                this::setLendLeaseRepairDelivered,
+                                this::isLendLeaseRepairDelivered);
                       });
     };
   }
@@ -428,6 +453,30 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
 
   private void setRepairSlotsUsed(final int value) {
     repairSlotsUsed = value;
+  }
+
+  private void setLendLeaseTo(final @Nullable GamePlayer value) {
+    lendLeaseTo = value;
+  }
+
+  public boolean isLendLeased() {
+    return lendLeased;
+  }
+
+  private void setLendLeased(final boolean value) {
+    lendLeased = value;
+  }
+
+  private void setLendLeaseRepair(final @Nullable GamePlayer value) {
+    lendLeaseRepair = value;
+  }
+
+  public boolean isLendLeaseRepairDelivered() {
+    return lendLeaseRepairDelivered;
+  }
+
+  private void setLendLeaseRepairDelivered(final boolean value) {
+    lendLeaseRepairDelivered = value;
   }
 
   private void setProductionLimit(final int value) {

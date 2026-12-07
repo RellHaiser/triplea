@@ -37,11 +37,15 @@ public final class BuildStages {
     return u -> u.getUnitAttachment().getNextBuildStage() != null;
   }
 
-  /** Units under construction that wait in the player's hand (ships): never placed. */
+  /**
+   * Units that wait in the player's hand, never placed: units under construction there (ships), and
+   * Lend-lease waiting to be delivered (Unit lendLeaseTo, see LendLease).
+   */
   public static Predicate<Unit> unitWaitsInBuildQueue() {
     return u -> {
       final UnitAttachment ua = u.getUnitAttachment();
-      return ua.getNextBuildStage() != null && !ua.isInfrastructure();
+      return (ua.getNextBuildStage() != null && !ua.isInfrastructure())
+          || u.getLendLeaseTo() != null;
     };
   }
 

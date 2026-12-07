@@ -104,8 +104,54 @@ public class PurchaseDelegate extends BaseTripleADelegate
         }
       }
       clearProductionLimits();
+      if (LendLease.inUse(data)) {
+        repairLendLeased();
+      }
       needToInitialize = false;
     }
+  }
+
+  /**
+   * Full repairs sent to the player by Lend-lease and delivered (e.g. Global War 1936 rule 8.7:
+   * "performed in the receiving nation's Player Turn").
+   */
+  private void repairLendLeased() {
+    final Collection<Unit> repaired = LendLease.delivered(getData(), player);
+    if (repaired.isEmpty()) {
+      return;
+    }
+    final CompositeChange change = new CompositeChange();
+    final IntegerMap<Unit> damage = new IntegerMap<>();
+    repaired.forEach(u -> damage.put(u, 0));
+    if (Properties.getProductionFixedAtStartOfTurn(getData().getProperties())) {
+      change.add(productionLimitsForRepairs(repaired));
+    }
+    change.add(
+        ChangeFactory.bombingUnitDamage(
+            damage,
+            getData().getMap().getTerritories().stream()
+                .filter(t -> !Collections.disjoint(t.getUnits(), repaired))
+                .collect(Collectors.toList())));
+    for (final Unit u : repaired) {
+      change.add(ChangeFactory.unitPropertyChange(u, null, Unit.PropertyName.LEND_LEASE_REPAIR));
+      change.add(
+          ChangeFactory.unitPropertyChange(
+              u, false, Unit.PropertyName.LEND_LEASE_REPAIR_DELIVERED));
+    }
+    bridge
+        .getHistoryWriter()
+        .startEvent(
+            player.getName()
+                + " repairs "
+                + MyFormatter.unitsToTextNoOwner(repaired)
+                + " with Lend-lease",
+            new HashSet<>(repaired));
+    bridge.addChange(change);
+  }
+
+  @Override
+  public @Nullable String declareLendLease(final List<LendLease.Order> orders) {
+    return LendLease.declare(bridge, player, orders).orElse(null);
   }
 
   /** Production limits set by last turn's repairs end when the player's next turn starts. */

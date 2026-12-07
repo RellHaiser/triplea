@@ -141,6 +141,20 @@ public class TechTracker {
         .sum();
   }
 
+  /**
+   * What the player's units of {@code type} multiply their attack value by when they interdict
+   * (e.g. Global War 1936 rule 12.5): the largest of its technologies', 1 without any.
+   */
+  public int getInterdictionMultiplier(GamePlayer player, UnitType type) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(taa -> taa.getInterdictionMultiplier().getInt(type))
+        .filter(m -> m > 1)
+        .max()
+        .orElse(1);
+  }
+
   /** More sea zones the player's Strategic Naval Movement crosses. */
   public int getStrategicNavalRangeBonus(GamePlayer player) {
     return getCurrentTechAdvances(player).stream()

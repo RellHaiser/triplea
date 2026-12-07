@@ -48,6 +48,9 @@ public class TechAbilityAttachment extends DefaultAttachment {
   private @Nullable IntegerMap<UnitType> attackBonus = null;
   private @Nullable IntegerMap<UnitType> defenseBonus = null;
   private @Nullable IntegerMap<UnitType> movementBonus = null;
+  // e.g. Global War 1936 rule 12.5 (Advanced Submarines): units of these types interdict at their
+  // attack value times this (see Interdiction)
+  private @Nullable IntegerMap<UnitType> interdictionMultiplier = null;
   private @Nullable IntegerMap<UnitType> radarBonus = null;
   private @Nullable IntegerMap<UnitType> airAttackBonus = null;
   private @Nullable IntegerMap<UnitType> airDefenseBonus = null;
@@ -200,6 +203,21 @@ public class TechAbilityAttachment extends DefaultAttachment {
 
   private void resetMovementBonus() {
     movementBonus = null;
+  }
+
+  private void setInterdictionMultiplier(final String value) throws GameParseException {
+    if (interdictionMultiplier == null) {
+      interdictionMultiplier = new IntegerMap<>();
+    }
+    applyCheckedValue("interdictionMultiplier", value, interdictionMultiplier::put);
+  }
+
+  private void setInterdictionMultiplier(final IntegerMap<UnitType> value) {
+    interdictionMultiplier = value;
+  }
+
+  public IntegerMap<UnitType> getInterdictionMultiplier() {
+    return getIntegerMapProperty(interdictionMultiplier);
   }
 
   private void setRadarBonus(final String value) throws GameParseException {
@@ -980,6 +998,13 @@ public class TechAbilityAttachment extends DefaultAttachment {
                   this::setDefenseBonus,
                   this::getDefenseBonus,
                   this::resetDefenseBonus));
+      case "interdictionMultiplier" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setInterdictionMultiplier,
+                  this::setInterdictionMultiplier,
+                  this::getInterdictionMultiplier,
+                  () -> interdictionMultiplier = null));
       case "movementBonus" ->
           Optional.of(
               MutableProperty.of(

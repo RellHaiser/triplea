@@ -17,6 +17,7 @@ import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UserActionAttachment;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
+import games.strategy.triplea.delegate.LendLease;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.StagedTechnology;
 import games.strategy.triplea.delegate.data.BattleListing;
@@ -37,6 +38,7 @@ import games.strategy.triplea.delegate.remote.IUserActionDelegate;
 import games.strategy.triplea.formatter.MyFormatter;
 import games.strategy.triplea.player.AbstractBasePlayer;
 import games.strategy.triplea.settings.ClientSetting;
+import games.strategy.triplea.ui.LendLeaseDialog;
 import games.strategy.triplea.ui.PlaceData;
 import games.strategy.triplea.ui.StagedTechDialog;
 import games.strategy.triplea.ui.TripleAFrame;
@@ -45,6 +47,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -536,6 +539,46 @@ public class TripleAPlayer extends AbstractBasePlayer {
       ui.notifyErrorOffEdt(purchaseError);
       // don't give up, keep going
       purchase(bid, true);
+      return;
+    }
+    if (!bid) {
+      lendLease(purchaseDel, gamePlayer);
+    }
+  }
+
+  /** Lend-lease (e.g. Global War 1936 rule 8.7): declared after purchasing. */
+  private void lendLease(final IPurchaseDelegate purchaseDel, final GamePlayer gamePlayer) {
+    final GameData data = getGameData();
+    final Map<GamePlayer, List<LendLease.Choice>> choices = new LinkedHashMap<>();
+    final int ipp;
+    try (GameData.Unlocker ignored = data.acquireReadLock()) {
+      if (!LendLease.inUse(data)) {
+        return;
+      }
+      for (final GamePlayer recipient : LendLease.recipients(data, gamePlayer)) {
+        choices.put(recipient, LendLease.choices(data, gamePlayer, recipient));
+      }
+      ipp =
+          gamePlayer
+              .getResources()
+              .getQuantity(data.getResourceList().getResourceOrThrow(Constants.PUS));
+    }
+    if (choices.isEmpty()) {
+      return;
+    }
+    final Optional<List<LendLease.Order>> chosen =
+        Interruptibles.awaitResult(
+                () ->
+                    SwingAction.invokeAndWaitResult(() -> LendLeaseDialog.choose(ui, choices, ipp)))
+            .result
+            .flatMap(c -> c);
+    if (chosen.isEmpty() || chosen.get().isEmpty()) {
+      return;
+    }
+    final String error = purchaseDel.declareLendLease(chosen.get());
+    if (error != null) {
+      ui.notifyErrorOffEdt(error);
+      lendLease(purchaseDel, gamePlayer);
     }
   }
 

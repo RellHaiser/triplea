@@ -326,7 +326,9 @@ class ProPurchaseAi {
         player.getMatches(
             Matches.unitIsNotConstruction()
                 .and(PlacementLimits.unitIsUpgrade().negate())
-                .and(BuildStages.unitWaitsInBuildQueue().negate()));
+                .and(BuildStages.unitWaitsInBuildQueue().negate())
+                // received by Lend-lease: placed without a factory
+                .and(u -> !u.isLendLeased()));
     if (held.isEmpty() && shipsFinished == 0) {
       return;
     }

@@ -201,6 +201,23 @@ public final class Properties implements Constants {
   }
 
   /**
+   * Interdiction (e.g. Global War 1936 rule 12.5), with Supply Paths: units placed at a factory or
+   * shipyard reached only by sea may be destroyed by enemy units (UnitAttachment canInterdict) on
+   * the way, and by coastal artillery at narrow crossings; see Interdiction.
+   */
+  public static boolean getInterdiction(final GameProperties properties) {
+    return properties.get(INTERDICTION, false);
+  }
+
+  /**
+   * Lend-lease (e.g. Global War 1936 rules 8.7, 12.4), with Supply Paths: Major Powers send units,
+   * facility repairs and upgrades to other players along Supply Paths; see LendLease.
+   */
+  public static boolean getLendLease(final GameProperties properties) {
+    return properties.get(LEND_LEASE, false);
+  }
+
+  /**
    * Strategic Rail Movement (e.g. Global War 1936 rule 11.2): each rail region's capacity, as
    * "region:capacity:region:capacity..."; empty for none. See StrategicRail.
    */
