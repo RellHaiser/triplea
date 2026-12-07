@@ -6,6 +6,7 @@ import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.Territory;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.delegate.ConvoyLines;
 import games.strategy.triplea.odds.calculator.BattleCalculatorDialog;
 import games.strategy.triplea.util.UnitCategory;
 import games.strategy.triplea.util.UnitSeparator;
@@ -138,7 +139,8 @@ public class TerritoryDetailPanel extends JPanel {
     setElementsVisible(true);
     final String labelText;
     final String additionalText =
-        frame.getAdditionalTerritoryDetails().computeAdditionalText(territory);
+        convoyLines(territory)
+            + frame.getAdditionalTerritoryDetails().computeAdditionalText(territory);
     final Optional<TerritoryAttachment> optionalTerritoryAttachment =
         TerritoryAttachment.get(territory);
     labelText =
@@ -176,6 +178,26 @@ public class TerritoryDetailPanel extends JPanel {
 
     unitInfo.setText(unitsLabel);
     units.setViewportView(unitsInTerritoryPanel(unitsList, uiContext));
+  }
+
+  /** The convoy lines through a sea zone, e.g. "Tokyo Line (Japan): 5". */
+  private String convoyLines(final Territory territory) {
+    if (!territory.isWater()) {
+      return "";
+    }
+    final StringBuilder text = new StringBuilder();
+    try (GameData.Unlocker ignored = gameData.acquireReadLock()) {
+      for (final ConvoyLines.Line line : ConvoyLines.in(gameData, territory)) {
+        text.append(line.name())
+            .append(" (")
+            .append(line.owner().getName())
+            .append("): ")
+            .append(line.value())
+            .append(line.isOpen() ? "" : ", closed")
+            .append("<br>");
+      }
+    }
+    return text.toString();
   }
 
   private static JPanel unitsInTerritoryPanel(

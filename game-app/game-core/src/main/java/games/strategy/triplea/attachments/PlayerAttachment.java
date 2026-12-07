@@ -110,6 +110,10 @@ public class PlayerAttachment extends DefaultAttachment {
   // anti-diplomacy roll)
   private @Nullable List<String> diplomacyRolled = null;
 
+  // Convoy lines (e.g. Global War 1936 rule 1.5; ConvoyLines): "name:value:sea=sea=...", then
+  // ":land=land" for the land territories the line starts or ends in. Territories by name.
+  private @Nullable List<String> convoyLines = null;
+
   // the player's Home Country (e.g. Global War 1936): where units with UnitAttachment
   // homeCountryPlacement may (inside) or may not (outside) be placed
   private @Nullable Set<Territory> homeCountry = null;
@@ -309,6 +313,44 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetDiplomacyRolled() {
     diplomacyRolled = null;
+  }
+
+  private void setConvoyLines(final String value) throws GameParseException {
+    final String[] s = splitOnColon(value);
+    if (s.length < 3 || s.length > 4) {
+      throw new GameParseException(
+          "convoyLine must be name:value:seas or name:value:seas:ends, not "
+              + value
+              + thisErrorMsg());
+    }
+    if (getInt(s[1]) < 0) {
+      throw new GameParseException("convoyLine value must not be negative" + thisErrorMsg());
+    }
+    for (int i = 2; i < s.length; i++) {
+      for (final String name : s[i].split("=")) {
+        final Territory t = getData().getMap().getTerritoryOrNull(name);
+        if (t == null || t.isWater() != (i == 2)) {
+          throw new GameParseException(
+              "convoyLine: no such " + (i == 2 ? "sea zone: " : "land: ") + name + thisErrorMsg());
+        }
+      }
+    }
+    if (convoyLines == null) {
+      convoyLines = new ArrayList<>();
+    }
+    convoyLines.add(value);
+  }
+
+  private void setConvoyLines(final List<String> value) {
+    convoyLines = value;
+  }
+
+  public List<String> getConvoyLines() {
+    return getListProperty(convoyLines);
+  }
+
+  private void resetConvoyLines() {
+    convoyLines = null;
   }
 
   private void setLendLeaseDeclared(final String value) {
@@ -892,6 +934,13 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setDiplomacyRolled,
                   this::getDiplomacyRolled,
                   this::resetDiplomacyRolled));
+      case "convoyLine" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setConvoyLines,
+                  this::setConvoyLines,
+                  this::getConvoyLines,
+                  this::resetConvoyLines));
       case "homeCountry" ->
           Optional.of(
               MutableProperty.of(

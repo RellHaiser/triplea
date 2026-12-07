@@ -37,6 +37,7 @@ import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
+import games.strategy.triplea.delegate.ConvoyLines;
 import games.strategy.triplea.delegate.Diplomacy;
 import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.Interdiction;
@@ -82,6 +83,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import javax.swing.tree.DefaultMutableTreeNode;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Assumptions;
@@ -3030,6 +3032,53 @@ class Gw1936SmokeTest {
 
   /** Rule 1.8: canals join their sea zones for those who hold the canal's land zone. */
   @Test
+  void convoyLinesCloseWhenAnEnemyHoldsAnEnd() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeFalse(ConvoyLines.all(data).isEmpty(), "the full map only");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+
+    assertThat(ConvoyLines.all(data)).hasSize(18).allMatch(ConvoyLines.Line::isOpen);
+    assertThat(ConvoyLines.in(data, territory(data, "A44")))
+        .as("rule 10.9's example")
+        .extracting(ConvoyLines.Line::value)
+        .containsExactlyInAnyOrder(6, 6, 3);
+
+    final Supplier<ConvoyLines.Line> nagasaki =
+        () ->
+            ConvoyLines.of(data, japan).stream()
+                .filter(l -> l.name().equals("Nagasaki Line"))
+                .findAny()
+                .orElseThrow();
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Rehe"), ussr));
+    assertThat(nagasaki.get().isOpen()).as("a nation at peace holds an end").isTrue();
+    declareWar(data, japan, ussr);
+    assertThat(nagasaki.get().isOpen()).isFalse();
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Rehe"), japan));
+    assertThat(nagasaki.get().isOpen()).isTrue();
+
+    // the USSR's Arctic Lend-lease bonus: no enemy submarines on the line, Kola held, no war with
+    // an Allies' Major Power
+    final UnitType submarine = data.getUnitTypeList().getUnitTypeOrThrow("submarine");
+    final Territory a17 = territory(data, "A17");
+    final int base = bonus(data, ussr);
+    a17.getUnitCollection().addAll(submarine.create(1, germany));
+    assertThat(bonus(data, ussr)).as("a submarine at peace with the USSR").isEqualTo(base);
+    declareWar(data, germany, ussr);
+    assertThat(bonus(data, ussr)).as("an enemy submarine").isEqualTo(base - 2);
+    a17.getUnitCollection()
+        .removeAll(a17.getUnitCollection().getMatches(u -> u.isOwnedBy(germany)));
+    assertThat(bonus(data, ussr)).isEqualTo(base);
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Kola"), germany));
+    assertThat(bonus(data, ussr)).as("Kola lost").isEqualTo(base - 2);
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Kola"), ussr));
+    declareWar(data, usa, ussr);
+    assertThat(bonus(data, ussr)).as("at war with the USA").isEqualTo(base - 2);
+  }
+
+  @Test
   void canalsAreOpenToTheirHolders() {
     final GameData data = GameParser.parse(xml, false).orElseThrow();
     final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
@@ -3302,8 +3351,10 @@ class Gw1936SmokeTest {
         .as("+5 for the USSR, +2D12 for Poland")
         .isEqualTo(12 - 5 - 2);
     assertThat(income(data, "USSR"))
-        .as("Full Production, and +3 Wartime Bonus Income for Moscow, Leningrad and Stalingrad")
-        .isEqualTo(46 + 3);
+        .as(
+            "Full Production, +3 Wartime Bonus Income for Moscow, Leningrad and Stalingrad, and"
+                + " +2 for Arctic Lend-lease")
+        .isEqualTo(46 + 3 + 2);
     fireBeforePurchase(data, bridge, britain);
     assertThat(PlayerAttachment.getIncomeShortfall(britain)).as("each only once").isEqualTo(11);
   }
