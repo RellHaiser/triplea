@@ -26,6 +26,7 @@ import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MoveDelegate;
+import games.strategy.triplea.delegate.StrategicNaval;
 import games.strategy.triplea.delegate.StrategicRail;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
@@ -114,23 +115,51 @@ public class MoveValidator {
     this.assumedControlledCanalTerritories = assumedControlledCanalTerritories;
   }
 
-  /** Validates the specified move as an ordinary move (not by Strategic Rail Movement). */
+  /** Validates the specified move as an ordinary move (not by Strategic Rail or Naval Movement). */
   public MoveValidationResult validateMove(final MoveDescription move, final GamePlayer player) {
     return validateOrdinaryMove(move, player, List.of());
   }
 
   /**
    * Validates the specified move: an ordinary move, or in non-combat movement one the units may
-   * make by Strategic Rail Movement ({@link StrategicRail}) within this turn's capacity, counted
-   * from {@code undoableMoves}.
+   * make by Strategic Rail Movement ({@link StrategicRail}) or Strategic Naval Movement ({@link
+   * StrategicNaval}) within this turn's capacity, counted from {@code undoableMoves}.
    */
   public MoveValidationResult validateMove(
       final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
     final MoveValidationResult result = validateOrdinaryMove(move, player, undoableMoves);
-    if (!result.isMoveValid() && railRoute(move, player, undoableMoves).isPresent()) {
+    if (!result.isMoveValid()
+        && (railRoute(move, player, undoableMoves).isPresent()
+            || navalRoute(move, player, undoableMoves).isPresent())) {
       return new MoveValidationResult();
     }
     return result;
+  }
+
+  /**
+   * The route the units take by Strategic Naval Movement ({@link StrategicNaval}) when the move is
+   * not an ordinary one but they may make it that way; empty otherwise.
+   */
+  public Optional<Route> strategicNavalRoute(
+      final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    if (!isNonCombat
+        || !StrategicNaval.inUse(data)
+        || validateOrdinaryMove(move, player, undoableMoves).isMoveValid()) {
+      return Optional.empty();
+    }
+    return navalRoute(move, player, undoableMoves);
+  }
+
+  private Optional<Route> navalRoute(
+      final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    if (!isNonCombat
+        || !StrategicNaval.inUse(data)
+        || !move.getUnitsToSeaTransports().isEmpty()
+        || !move.getAirTransportsDependents().isEmpty()) {
+      return Optional.empty();
+    }
+    return StrategicNaval.route(data, player, move.getUnits(), move.getRoute(), undoableMoves)
+        .filter(r -> validateCanal(r, move.getUnits(), Map.of(), player) == null);
   }
 
   /**
@@ -192,6 +221,11 @@ public class MoveValidator {
     if (validateTransport(undoableMoves, units, route, player, unitsToSeaTransports, result)
         .hasError()) {
       return result;
+    }
+    final String navalUnload =
+        StrategicNaval.unloadError(data, player, units, route, undoableMoves);
+    if (navalUnload != null) {
+      return result.setErrorReturnResult(navalUnload);
     }
     if (validateParatroops(units, airTransportDependents, route, player, result).hasError()) {
       return result;

@@ -337,8 +337,7 @@ public final class SupplyPaths {
   }
 
   /** The player's own, given its units by their owner (the Commonwealth), or an ally's. */
-  private static boolean friendly(
-      final GameState data, final GamePlayer owner, final GamePlayer player) {
+  static boolean friendly(final GameState data, final GamePlayer owner, final GamePlayer player) {
     if (owner == null || owner.isNull()) {
       return false;
     }

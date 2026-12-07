@@ -173,8 +173,10 @@ public class MovePerformer implements Serializable {
             final CompositeChange change = new CompositeChange();
 
             // markFuelCostResourceChange must be done before we load/unload units
-            final boolean byRail = currentMove.isStrategicRail();
-            if (!byRail) {
+            // Strategic Rail and Naval Movement use no fuel and all the units' movement
+            final boolean strategic =
+                currentMove.isStrategicRail() || currentMove.isStrategicNaval();
+            if (!strategic) {
               change.add(Route.getFuelChanges(units, route, gamePlayer, data));
             }
 
@@ -305,9 +307,9 @@ public class MovePerformer implements Serializable {
               }
             }
             // mark movement
-            // a move by rail uses all the units' movement
+            // a move by Strategic Rail or Naval Movement uses all the units' movement
             final Change moveChange =
-                byRail
+                strategic
                     ? ChangeFactory.markNoMovementChange(arrived)
                     : markMovementChange(arrived, route, gamePlayer);
             change.add(moveChange);
@@ -319,7 +321,11 @@ public class MovePerformer implements Serializable {
             currentMove.addChange(change);
             currentMove.setDescription(
                 MyFormatter.unitsToTextNoOwner(arrived)
-                    + (byRail ? " moved by rail from " : " moved from ")
+                    + (currentMove.isStrategicRail()
+                        ? " moved by rail from "
+                        : currentMove.isStrategicNaval()
+                            ? " moved by Strategic Naval Movement from "
+                            : " moved from ")
                     + route.getStart().getName()
                     + " to "
                     + route.getEnd().getName());

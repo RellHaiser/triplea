@@ -21,6 +21,7 @@ import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
 import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
+import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProUpgradeUtils;
 import games.strategy.triplea.attachments.PlayerAttachment;
@@ -42,6 +43,7 @@ import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.PurchaseDelegate;
 import games.strategy.triplea.delegate.ShipRepairs;
 import games.strategy.triplea.delegate.StagedTechnology;
+import games.strategy.triplea.delegate.StrategicNaval;
 import games.strategy.triplea.delegate.StrategicRail;
 import games.strategy.triplea.delegate.SupplyPaths;
 import games.strategy.triplea.delegate.TechAdvance;
@@ -2073,6 +2075,203 @@ class Gw1936SmokeTest {
               data.getMap().getDistance(move.getStart(), move.getEnd(), Matches.territoryIsLand()))
           .isGreaterThanOrEqualTo(2);
     }
+  }
+
+  /**
+   * Rule 11.4.2 and its example: a British naval transport leaves Gibraltar's sea zone (A44) with
+   * an infantry, takes on another at Sierra Leone (A48) and goes on through A51 to A53, four sea
+   * zones in all; it may unload at Saint Helena's port (added: the board has none) but not in
+   * Southwest Africa, which has no Naval Facility.
+   */
+  @Test
+  void strategicNavalMovementFollowsTheRulesExample() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(StrategicNaval.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    assertThat(StrategicNaval.capacity(data, britain)).isEqualTo(3);
+    assertThat(StrategicNaval.capacity(data, data.getPlayerList().getPlayerId("USA"))).isEqualTo(4);
+    assertThat(StrategicNaval.capacity(data, data.getPlayerList().getPlayerId("FEC")))
+        .as("shared with Great Britain, which moves the Commonwealth's units")
+        .isZero();
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge(data, britain, 0));
+    final UnitType transportType = data.getUnitTypeList().getUnitTypeOrThrow("naval_transport");
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final Territory gibraltar = territory(data, "Gibraltar");
+    final Territory sierraLeone = territory(data, "Sierra Leone");
+    final Territory saintHelena = territory(data, "Saint Helena");
+    final Territory a44 = territory(data, "A44");
+    final Territory a48 = territory(data, "A48");
+    final Territory a53 = territory(data, "A53");
+    saintHelena
+        .getUnitCollection()
+        .addAll(data.getUnitTypeList().getUnitTypeOrThrow("port_minor").create(1, britain));
+    final Unit transport = transportType.create(britain);
+    a44.getUnitCollection().add(transport);
+    final Unit first = infantry.create(britain);
+    final Unit second = infantry.create(britain);
+    gibraltar.getUnitCollection().add(first);
+    sierraLeone.getUnitCollection().add(second);
+
+    assertThat(
+            moves.performMove(
+                new MoveDescription(
+                    List.of(first), new Route(gibraltar, a44), Map.of(first, transport))))
+        .isEmpty();
+    // to Sierra Leone: within the transport's own movement, an ordinary move
+    assertThat(
+            moves.performMove(
+                new MoveDescription(
+                    List.of(transport, first), new Route(a44, territory(data, "A46"), a48))))
+        .isEmpty();
+    assertThat(moves.getMovesMade().get(1).isStrategicNaval()).isFalse();
+    assertThat(
+            moves.performMove(
+                new MoveDescription(
+                    List.of(second), new Route(sierraLeone, a48), Map.of(second, transport))))
+        .isEmpty();
+    // on through A51 to A53: beyond its movement, by Strategic Naval Movement
+    assertThat(
+            moves.performMove(
+                new MoveDescription(
+                    List.of(transport, first, second),
+                    new Route(a48, territory(data, "A51"), a53))))
+        .isEmpty();
+    assertThat(moves.getMovesMade().get(3).isStrategicNaval()).isTrue();
+    assertThat(a53.getUnits()).contains(transport, first, second);
+    assertThat(StrategicNaval.left(data, britain, moves.getMovesMade()))
+        .as("the transport and its two infantry")
+        .isZero();
+    assertThat(
+            moves.performMove(
+                new MoveDescription(
+                    List.of(first), new Route(a53, territory(data, "Southwest Africa")))))
+        .as("no Naval Facility in Southwest Africa")
+        .isPresent();
+    assertThat(
+            moves.performMove(
+                new MoveDescription(List.of(first, second), new Route(a53, saintHelena))))
+        .isEmpty();
+    assertThat(saintHelena.getUnits()).contains(first, second);
+  }
+
+  /**
+   * Rule 11.4.2's limits: the start beside a major Naval Facility, transports that have not moved,
+   * the four sea zones, enemy warships on the way, the capacity, and Improved Logistics' +2
+   * capacity and +1 range.
+   */
+  @Test
+  void strategicNavalMovementLimits() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(StrategicNaval.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge(data, britain, 0));
+    final UnitType transportType = data.getUnitTypeList().getUnitTypeOrThrow("naval_transport");
+    final Territory a44 = territory(data, "A44");
+    final Territory a46 = territory(data, "A46");
+    final Territory a48 = territory(data, "A48");
+    final Territory a50 = territory(data, "A50");
+    final Territory a51 = territory(data, "A51");
+    final Territory a53 = territory(data, "A53");
+    territory(data, "Saint Helena")
+        .getUnitCollection()
+        .addAll(data.getUnitTypeList().getUnitTypeOrThrow("port_minor").create(1, britain));
+    final List<Unit> transports = transportType.create(6, britain);
+    a44.getUnitCollection().addAll(transports.subList(0, 5));
+    a46.getUnitCollection().add(transports.get(5));
+    final Route toSaintHelena = new Route(a44, a46, a48, a51, a53);
+
+    assertThat(
+            moves.performMove(
+                new MoveDescription(List.of(transports.get(5)), new Route(a46, a48, a51, a53))))
+        .as("A46 has no major Naval Facility")
+        .isPresent();
+    data.performChange(
+        ChangeFactory.unitPropertyChange(
+            transports.get(0), BigDecimal.ONE, Unit.PropertyName.ALREADY_MOVED));
+    assertThat(moves.performMove(new MoveDescription(List.of(transports.get(0)), toSaintHelena)))
+        .as("a transport that has moved")
+        .isPresent();
+    assertThat(
+            moves.performMove(
+                new MoveDescription(
+                    List.of(transports.get(1)), new Route(a44, a46, a48, a51, a53, a50))))
+        .as("five sea zones, and A50 has no facility")
+        .isPresent();
+
+    // enemy warships in A51 and A50 close both ways to A53
+    declareWar(data, britain, germany);
+    final UnitType destroyer = data.getUnitTypeList().getUnitTypeOrThrow("destroyer");
+    final Unit inA51 = destroyer.create(germany);
+    final Unit inA50 = destroyer.create(germany);
+    a51.getUnitCollection().add(inA51);
+    a50.getUnitCollection().add(inA50);
+    assertThat(moves.performMove(new MoveDescription(List.of(transports.get(1)), toSaintHelena)))
+        .as("enemy warships in A50 and A51")
+        .isPresent();
+    a50.getUnitCollection().remove(inA50);
+    assertThat(moves.performMove(new MoveDescription(List.of(transports.get(1)), toSaintHelena)))
+        .as("round A51 by A50")
+        .isEmpty();
+    assertThat(moves.getMovesMade().get(0).getRoute().getAllTerritories()).contains(a50);
+    a51.getUnitCollection().remove(inA51);
+
+    // capacity 3: two more transports, not three
+    assertThat(moves.performMove(new MoveDescription(transports.subList(2, 4), toSaintHelena)))
+        .isEmpty();
+    assertThat(moves.performMove(new MoveDescription(List.of(transports.get(4)), toSaintHelena)))
+        .as("the capacity of 3 is used")
+        .isPresent();
+    final TechAdvance logistics =
+        TechAdvance.getTechAdvances(data.getTechnologyFrontier()).stream()
+            .filter(a -> a.getName().equals("Improved Logistics"))
+            .findFirst()
+            .orElseThrow();
+    TechTracker.addAdvance(britain, bridge(data, britain, 0), logistics);
+    assertThat(StrategicNaval.capacity(data, britain)).isEqualTo(5);
+    assertThat(StrategicNaval.range(data, britain)).isEqualTo(5);
+    assertThat(moves.performMove(new MoveDescription(List.of(transports.get(4)), toSaintHelena)))
+        .isEmpty();
+  }
+
+  /**
+   * The AI's Strategic Naval Movement: at war with Italy, Great Britain ships idle infantry from
+   * Kuwait's Major Port (sea zone I6), far behind the front, to Tanganyika, which faces Italy's
+   * army in Italian Somaliland, and unloads them there.
+   */
+  @Test
+  void aiShipsRearUnitsByStrategicNavalMovement() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(StrategicNaval.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer italy = data.getPlayerList().getPlayerId("Italy");
+    declareWar(data, britain, italy);
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge(data, britain, 0));
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    territory(data, "Italian Somaliland").getUnitCollection().addAll(infantry.create(10, italy));
+    final Territory kuwait = territory(data, "Kuwait");
+    final Territory tanganyika = territory(data, "Tanganyika");
+    final List<Unit> troops = infantry.create(3, britain);
+    kuwait.getUnitCollection().addAll(troops);
+    final Unit transport =
+        data.getUnitTypeList().getUnitTypeOrThrow("naval_transport").create(britain);
+    territory(data, "I6").getUnitCollection().add(transport);
+
+    assertThat(ProStrategicNaval.move(data, britain, moves)).isTrue();
+    final List<UndoableMove> naval =
+        moves.getMovesMade().stream().filter(UndoableMove::isStrategicNaval).toList();
+    assertThat(naval).hasSize(1);
+    assertThat(naval.get(0).getUnits()).contains(transport).hasSize(3);
+    assertThat(tanganyika.getUnits().stream().filter(troops::contains).count())
+        .as("two infantry landed in Tanganyika")
+        .isEqualTo(2);
+    assertThat(StrategicNaval.left(data, britain, moves.getMovesMade())).isZero();
   }
 
   /** Rule 1.8: canals join their sea zones for those who hold the canal's land zone. */

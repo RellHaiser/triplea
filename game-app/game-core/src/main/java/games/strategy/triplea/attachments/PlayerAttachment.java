@@ -74,6 +74,10 @@ public class PlayerAttachment extends DefaultAttachment {
   // War 1936 rule 11.4: Major Powers)
   @Getter private boolean navalSupply = false;
 
+  // Strategic Naval Movement (e.g. Global War 1936 rule 11.4.2): how many units the player may
+  // move by it each turn
+  @Getter private int strategicNavalMoves = 0;
+
   // players this player has declared war on through a political action (recorded by the game)
   private @Nullable List<GamePlayer> declaredWarOn = null;
 
@@ -123,6 +127,11 @@ public class PlayerAttachment extends DefaultAttachment {
   @VisibleForTesting
   public void setNavalSupply(final Boolean value) {
     navalSupply = value;
+  }
+
+  @VisibleForTesting
+  public void setStrategicNavalMoves(final Integer value) {
+    strategicNavalMoves = Math.max(0, value);
   }
 
   private void setDeclaredWarOn(final String value) throws GameParseException {
@@ -580,6 +589,13 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setNavalSupply,
                   this::isNavalSupply,
                   () -> false));
+      case "strategicNavalMoves" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setStrategicNavalMoves,
+                  this::getStrategicNavalMoves,
+                  () -> 0));
       case "declaredWarOn" ->
           Optional.of(
               MutableProperty.of(

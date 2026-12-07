@@ -84,6 +84,10 @@ public class TechAbilityAttachment extends DefaultAttachment {
   @Getter private int railCapacityBonus = 0;
   @Getter private boolean crossesRailGauges = false;
   @Getter private int supplyRangeBonus = 0;
+  // Strategic Naval Movement (e.g. Global War 1936's Improved Logistics): more units moved, and
+  // more sea zones crossed, each turn
+  @Getter private int strategicNavalBonus = 0;
+  @Getter private int strategicNavalRangeBonus = 0;
   // when the advance is gained, the player's units of a type become another type ("from:to")
   private @Nullable Map<UnitType, UnitType> unitsBecome = null;
 
@@ -721,6 +725,16 @@ public class TechAbilityAttachment extends DefaultAttachment {
     supplyRangeBonus = value;
   }
 
+  @VisibleForTesting
+  public void setStrategicNavalBonus(final Integer value) {
+    strategicNavalBonus = value;
+  }
+
+  @VisibleForTesting
+  public void setStrategicNavalRangeBonus(final Integer value) {
+    strategicNavalRangeBonus = value;
+  }
+
   private void setRepairSlotsBonus(final String value) throws GameParseException {
     if (repairSlotsBonus == null) {
       repairSlotsBonus = new IntegerMap<>();
@@ -1155,6 +1169,20 @@ public class TechAbilityAttachment extends DefaultAttachment {
                   this::setSupplyRangeBonus,
                   this::getSupplyRangeBonus,
                   () -> supplyRangeBonus = 0));
+      case "strategicNavalBonus" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setStrategicNavalBonus,
+                  this::getStrategicNavalBonus,
+                  () -> strategicNavalBonus = 0));
+      case "strategicNavalRangeBonus" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setStrategicNavalRangeBonus,
+                  this::getStrategicNavalRangeBonus,
+                  () -> strategicNavalRangeBonus = 0));
       case "repairSlotsBonus" ->
           Optional.of(
               MutableProperty.of(

@@ -132,6 +132,24 @@ public class TechTracker {
         .anyMatch(TechAbilityAttachment::isCrossesRailGauges);
   }
 
+  /** More units the player may move by Strategic Naval Movement each turn. */
+  public int getStrategicNavalBonus(GamePlayer player) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(TechAbilityAttachment::getStrategicNavalBonus)
+        .sum();
+  }
+
+  /** More sea zones the player's Strategic Naval Movement crosses. */
+  public int getStrategicNavalRangeBonus(GamePlayer player) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(TechAbilityAttachment::getStrategicNavalRangeBonus)
+        .sum();
+  }
+
   /** More sea zones the player's Supply Paths cross from each naval facility. */
   public int getSupplyRangeBonus(GamePlayer player) {
     return getCurrentTechAdvances(player).stream()

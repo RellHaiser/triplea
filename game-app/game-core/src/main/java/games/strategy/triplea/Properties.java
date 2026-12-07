@@ -209,6 +209,14 @@ public final class Properties implements Constants {
   }
 
   /**
+   * Strategic Naval Movement (e.g. Global War 1936 rule 11.4.2): how many sea zones it crosses; 0
+   * for none. See StrategicNaval.
+   */
+  public static int getStrategicNavalRange(final GameProperties properties) {
+    return properties.get(STRATEGIC_NAVAL_RANGE, 0);
+  }
+
+  /**
    * Naval units are placed at shipyards (UnitAttachment isShipyard) into the sea zones they face,
    * using the repair slots the shipyard has left this turn; factories place no naval units (e.g.
    * Global War 1936 rules 12.1, 13.2.5). See ShipyardProduction.

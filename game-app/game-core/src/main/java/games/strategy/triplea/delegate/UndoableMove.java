@@ -47,6 +47,8 @@ public class UndoableMove extends AbstractUndoableMove {
   @Getter private final Route route;
   // made by Strategic Rail Movement (StrategicRail)
   @Getter @Setter private boolean strategicRail;
+  // made by Strategic Naval Movement (StrategicNaval)
+  @Getter @Setter private boolean strategicNaval;
 
   public UndoableMove(final Collection<Unit> units, final Route route) {
     super(new CompositeChange(), units);

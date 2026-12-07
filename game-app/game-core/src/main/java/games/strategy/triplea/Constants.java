@@ -87,6 +87,7 @@ public interface Constants {
   String STAGED_TECHNOLOGY = "Staged Technology";
   String SUPPLY_PATHS = "Supply Paths";
   String STRATEGIC_RAIL_CAPACITIES = "Strategic Rail Capacities";
+  String STRATEGIC_NAVAL_RANGE = "Strategic Naval Movement Range";
   String NAVAL_UNITS_PLACED_AT_SHIPYARDS = "Naval Units Placed At Shipyards";
   String ATTACKER_RETREAT_PLANES = "Attacker Retreat Planes";
   String NAVAL_BOMBARD_CASUALTIES_RETURN_FIRE = "Naval Bombard Casualties Return Fire";

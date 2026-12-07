@@ -33,7 +33,7 @@ import lombok.experimental.UtilityClass;
 public final class ProStrategicRail {
 
   /** Land zones at least this many land steps from an enemy's are behind the front. */
-  private static final int REAR = 3;
+  static final int REAR = 3;
 
   /** Makes the rail moves; returns whether any unit moved. */
   public static boolean move(
@@ -94,13 +94,12 @@ public final class ProStrategicRail {
     return moved;
   }
 
-  private static Predicate<Unit> fighting() {
+  static Predicate<Unit> fighting() {
     return Matches.unitIsLand().and(Matches.unitIsNotInfrastructure());
   }
 
   /** Land steps from each land zone to the nearest land zone of a player at war with us. */
-  private static Map<Territory, Integer> enemyDistances(
-      final GameData data, final GamePlayer player) {
+  static Map<Territory, Integer> enemyDistances(final GameData data, final GamePlayer player) {
     final Map<Territory, Integer> out = new HashMap<>();
     final Deque<Territory> queue = new ArrayDeque<>();
     for (final Territory t : data.getMap().getTerritories()) {
@@ -125,7 +124,7 @@ public final class ProStrategicRail {
    * The player's land zones beside an enemy's, and how many more defenders each needs: the enemy
    * land units beside it, less the allied land units in it.
    */
-  private static Map<Territory, Integer> frontNeeds(
+  static Map<Territory, Integer> frontNeeds(
       final GameData data, final GamePlayer player, final Map<Territory, Integer> distance) {
     final Map<Territory, Integer> out = new LinkedHashMap<>();
     for (final Territory t : data.getMap().getTerritories()) {
@@ -164,15 +163,18 @@ public final class ProStrategicRail {
               fighting()
                   .and(Matches.unitIsOwnedBy(player))
                   .and(u -> StrategicRail.canMoveByRail(u, player)));
-      final boolean keepOne =
-          t.getUnitCollection().anyMatch(Matches.unitCanProduceUnits())
-              || TerritoryAttachment.get(t).map(ta -> ta.getCapital() != null).orElse(false);
-      units.stream().skip(keepOne ? 1 : 0).forEach(u -> out.put(u, t));
+      units.stream().skip(keepsOne(t) ? 1 : 0).forEach(u -> out.put(u, t));
     }
     return out;
   }
 
-  private static int production(final Territory t) {
+  /** A zone with a capital or a factory keeps one defender. */
+  static boolean keepsOne(final Territory t) {
+    return t.getUnitCollection().anyMatch(Matches.unitCanProduceUnits())
+        || TerritoryAttachment.get(t).map(ta -> ta.getCapital() != null).orElse(false);
+  }
+
+  static int production(final Territory t) {
     return TerritoryAttachment.get(t).map(TerritoryAttachment::getProduction).orElse(0);
   }
 }

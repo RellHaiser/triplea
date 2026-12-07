@@ -187,6 +187,9 @@ public class UnitAttachment extends DefaultAttachment {
   // units are placed at a shipyard, one per repair slot it has left; Capital Ships (isCapitalShip)
   // only at one that buildsCapitalShips
   @Getter private boolean isShipyard = false;
+  // a major naval facility (e.g. Global War 1936's Major Ports, Dockyards and Shipyards): Strategic
+  // Naval Movement starts beside one (rule 11.4.2)
+  @Getter private boolean isMajorNavalFacility = false;
   @Getter private boolean buildsCapitalShips = false;
   @Getter private boolean isCapitalShip = false;
   // placedWithoutFactory: placed in any owned land territory held since the start of the turn,
@@ -974,6 +977,12 @@ public class UnitAttachment extends DefaultAttachment {
   @VisibleForTesting
   public UnitAttachment setIsShipyard(final Boolean value) {
     isShipyard = value;
+    return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setIsMajorNavalFacility(final Boolean value) {
+    isMajorNavalFacility = value;
     return this;
   }
 
@@ -4171,6 +4180,13 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setIsShipyard,
                   this::isShipyard,
                   () -> isShipyard = false));
+      case "isMajorNavalFacility" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setIsMajorNavalFacility,
+                  this::isMajorNavalFacility,
+                  () -> isMajorNavalFacility = false));
       case "buildsCapitalShips" ->
           Optional.of(
               MutableProperty.ofMapper(

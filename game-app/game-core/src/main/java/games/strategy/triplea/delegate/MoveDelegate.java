@@ -630,8 +630,16 @@ public class MoveDelegate extends AbstractMoveDelegate {
         new MoveValidator(data, GameStepPropertiesHelper.isNonCombatMove(data, false));
     // a move by Strategic Rail Movement goes along the rail route
     final Optional<Route> railRoute = validator.strategicRailRoute(requested, player, movesToUndo);
+    // and one by Strategic Naval Movement along its naval route
+    final Optional<Route> navalRoute =
+        railRoute.isPresent()
+            ? Optional.empty()
+            : validator.strategicNavalRoute(requested, player, movesToUndo);
     final MoveDescription move =
-        railRoute.map(r -> new MoveDescription(requested.getUnits(), r)).orElse(requested);
+        railRoute
+            .or(() -> navalRoute)
+            .map(r -> new MoveDescription(requested.getUnits(), r))
+            .orElse(requested);
     final MoveValidationResult result = validator.validateMove(move, player, movesToUndo);
     final StringBuilder errorMsg = new StringBuilder(100);
     final int numProblems = result.getTotalWarningCount() - (result.hasError() ? 0 : 1);
@@ -685,9 +693,14 @@ public class MoveDelegate extends AbstractMoveDelegate {
     final Route route = move.getRoute();
     final UndoableMove currentMove = new UndoableMove(move.getUnits(), move.getRoute());
     currentMove.setStrategicRail(railRoute.isPresent());
+    currentMove.setStrategicNaval(navalRoute.isPresent());
     final String transcriptText =
         MyFormatter.unitsToTextNoOwner(move.getUnits())
-            + (railRoute.isPresent() ? " moved by rail from " : " moved from ")
+            + (railRoute.isPresent()
+                ? " moved by rail from "
+                : navalRoute.isPresent()
+                    ? " moved by Strategic Naval Movement from "
+                    : " moved from ")
             + route.getStart().getName()
             + " to "
             + route.getEnd().getName();
