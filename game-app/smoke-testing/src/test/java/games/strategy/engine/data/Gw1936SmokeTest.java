@@ -72,6 +72,7 @@ import games.strategy.triplea.delegate.Alignment;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.Campaign;
+import games.strategy.triplea.delegate.Capitals;
 import games.strategy.triplea.delegate.ChineseConquests;
 import games.strategy.triplea.delegate.ChineseWarlords;
 import games.strategy.triplea.delegate.CivilWar;
@@ -6670,12 +6671,11 @@ class Gw1936SmokeTest {
         .extracting(GamePlayer::getName)
         .isEqualTo("Great_Britain");
     assertThat(liberate.apply("Calcutta")).isEqualTo(fec);
-    // France has surrendered without Paris, and is back with it
+    // without Paris France has not surrendered yet: that comes at the end of the Combat Phase
     final Territory paris = territory(data, "Paris");
     data.performChange(ChangeFactory.changeOwner(paris, germany));
-    assertThat(liberate.apply("Picardy")).isEqualTo(usa);
+    assertThat(liberate.apply("Picardy")).isEqualTo(france);
     assertThat(liberate.apply("Paris")).isEqualTo(france);
-    assertThat(territory(data, "Picardy").getOwner()).isEqualTo(france);
   }
 
   /** Rule 5.1: war on a Minor Power comes only from a land unit's combat move. */
@@ -7295,6 +7295,10 @@ class Gw1936SmokeTest {
             });
     relate(after, germany2, player(germany2, "France"), "War");
     after.performChange(ChangeFactory.changeOwner(territory(after, "Paris"), germany2));
+    // France surrenders at the end of the Combat Phase in which Paris fell (rule 10.10.1)
+    final PlayerAttachment french = PlayerAttachment.get(player(germany2, "France"));
+    after.performChange(ChangeFactory.attachmentPropertyChange(french, true, "surrendered"));
+    after.performChange(ChangeFactory.attachmentPropertyChange(french, 1, "fallenRound"));
     after.getSequence().setRoundAndStep(1, "Place Units", germany2);
     for (int i = 0; i < 4; i++) {
       MinorAlignments.atStepStart(bridge2);
@@ -10066,6 +10070,273 @@ class Gw1936SmokeTest {
       assertThat(unitsOf(data, france)).isZero();
       assertThat(unitsOf(data, player(germany, "Vichy"))).isPositive();
       assertThat(data.getMap().getTerritoriesOwnedBy(player(germany, "Free_France"))).isNotEmpty();
+    } finally {
+      game.stopGame();
+    }
+  }
+
+  /**
+   * Rule 10.10.2: "If a nation loses its Capital, the conquered player loses all possessed IPPs to
+   * the bank. The first time in the game France surrenders to an Axis Power, the conquering player
+   * gets to keep all French-possessed IPPs as spoils of war."
+   */
+  @Test
+  void capturedCapitalsLoseTheirIpp() {
+    final GameData data = fallData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer france = player(germany, "France");
+    final GamePlayer italy = player(germany, "Italy");
+    declareWar(data, germany, britain);
+    declareWar(data, germany, france);
+    declareWar(data, britain, italy);
+    setPus(data, germany, 10);
+    setPus(data, britain, 30);
+    setPus(data, france, 20);
+    setPus(data, italy, 15);
+    final BattleTracker tracker = AbstractMoveDelegate.getBattleTracker(data);
+    final IDelegateBridge bridge = bridge(data, germany, 7);
+    remote(bridge);
+    tracker.takeOver(territory(data, "London"), germany, bridge, null, List.of());
+    assertThat(britain.getResources().getQuantity("PUs")).isZero();
+    assertThat(germany.getResources().getQuantity("PUs")).isEqualTo(10);
+    tracker.takeOver(territory(data, "Paris"), germany, bridge, null, List.of());
+    assertThat(france.getResources().getQuantity("PUs")).as("until it surrenders").isEqualTo(20);
+    data.getSequence().setRoundAndStep(4, "Combat", germany);
+    NationFall.afterCombat(bridge);
+    assertThat(NationFall.hasFallen(france)).isTrue();
+    assertThat(germany.getResources().getQuantity("PUs")).isEqualTo(30);
+    final IDelegateBridge british = bridge(data, britain, 0);
+    remote(british);
+    tracker.takeOver(territory(data, "Rome"), britain, british, null, List.of());
+    assertThat(italy.getResources().getQuantity("PUs")).isZero();
+    assertThat(britain.getResources().getQuantity("PUs")).isZero();
+  }
+
+  /**
+   * Rule 10.10.3: Great Britain moves its Capital when London is captured, here to ANZAC's Sydney
+   * beside ANZAC's (the user's reading), which is then Home Country; on to Cape Town when Sydney is
+   * captured, with both nations' IPP lost; back to London once it is liberated.
+   */
+  @Test
+  void capitalsMove() {
+    final GameData data = fallData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer japan = player(germany, "Japan");
+    final GamePlayer usa = player(germany, "USA");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer anzac = player(germany, "ANZAC");
+    final Territory london = territory(data, "London");
+    final Territory sydney = territory(data, "Sydney");
+    final Territory capeTown = territory(data, "Cape Town");
+    final boolean capeTownHome = PlayerAttachment.isHomeCountry(britain, capeTown);
+    assertThat(PlayerAttachment.isHomeCountry(britain, sydney)).isFalse();
+    for (final GamePlayer p : List.of(britain, anzac, usa)) {
+      declareWar(data, germany, p);
+      declareWar(data, japan, p);
+    }
+    final BattleTracker tracker = AbstractMoveDelegate.getBattleTracker(data);
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    when(remote(bridge)
+            .chooseCivilWarZone(eq(britain), eq(CivilWarChoice.CAPITAL), anyString(), any()))
+        .thenReturn(sydney);
+    tracker.takeOver(london, germany, bridge, null, List.of());
+    assertThat(TerritoryAttachment.doWeHaveEnoughCapitalsToProduce(britain, data.getMap()))
+        .isFalse();
+    assertThat(Capitals.options(data, britain))
+        .contains(sydney, capeTown, territory(data, "Ottawa"), territory(data, "Calcutta"))
+        .doesNotContain(london);
+    Capitals.afterCombat(bridge);
+    assertThat(TerritoryAttachment.getAllCapitals(britain, data.getMap())).containsExactly(sydney);
+    assertThat(TerritoryAttachment.getAllCapitals(anzac, data.getMap())).containsExactly(sydney);
+    assertThat(TerritoryAttachment.get(london).orElseThrow().isCapital()).isFalse();
+    assertThat(TerritoryAttachment.doWeHaveEnoughCapitalsToProduce(britain, data.getMap()))
+        .isTrue();
+    assertThat(PlayerAttachment.isHomeCountry(britain, sydney)).isTrue();
+    assertThat(PlayerAttachment.get(britain).getCapitalOriginally()).isEqualTo("London");
+
+    // Japan takes Sydney: both lose their IPP, and Great Britain moves on
+    setPus(data, britain, 30);
+    setPus(data, anzac, 8);
+    setPus(data, japan, 5);
+    final IDelegateBridge japanese = bridge(data, japan, 0);
+    when(remote(japanese)
+            .chooseCivilWarZone(eq(britain), eq(CivilWarChoice.CAPITAL), anyString(), any()))
+        .thenReturn(capeTown);
+    tracker.takeOver(sydney, japan, japanese, null, List.of());
+    assertThat(britain.getResources().getQuantity("PUs")).isZero();
+    assertThat(anzac.getResources().getQuantity("PUs")).isZero();
+    assertThat(japan.getResources().getQuantity("PUs")).isEqualTo(5);
+    Capitals.afterCombat(japanese);
+    assertThat(TerritoryAttachment.getAllCapitals(britain, data.getMap()))
+        .containsExactly(capeTown);
+    assertThat(TerritoryAttachment.getAllCapitals(anzac, data.getMap())).containsExactly(sydney);
+    assertThat(PlayerAttachment.isHomeCountry(britain, sydney)).isFalse();
+    assertThat(PlayerAttachment.isHomeCountry(britain, capeTown)).isTrue();
+
+    // the USA liberates London, which is returned to Great Britain; it moves its Capital back
+    tracker.takeOver(london, usa, bridge(data, usa, 0), null, List.of());
+    assertThat(london.getOwner()).isEqualTo(britain);
+    final IDelegateBridge british = bridge(data, britain, 0);
+    when(remote(british)
+            .chooseCivilWarZone(eq(britain), eq(CivilWarChoice.CAPITAL_BACK), anyString(), any()))
+        .thenReturn(london);
+    Capitals.moveBack(british, britain);
+    assertThat(TerritoryAttachment.getAllCapitals(britain, data.getMap())).containsExactly(london);
+    assertThat(TerritoryAttachment.get(capeTown).orElseThrow().isCapital()).isFalse();
+    assertThat(PlayerAttachment.isHomeCountry(britain, capeTown)).isEqualTo(capeTownHome);
+    assertThat(PlayerAttachment.get(britain).getCapitalOriginally()).isNull();
+    assertThat(PlayerAttachment.get(britain).getCapitalHomeAdded()).isNull();
+  }
+
+  /** The AI moves its Capital back unless the original location is more threatened. */
+  @Test
+  void theAiMovesItsCapitalBack() {
+    final GameData data = fallData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final Territory london = territory(data, "London");
+    final Territory capeTown = territory(data, "Cape Town");
+    declareWar(data, germany, britain);
+    assertThat(
+            ProCivilWar.choose(
+                data, britain, CivilWarChoice.CAPITAL_BACK, List.of(london, capeTown)))
+        .isEqualTo(london);
+    final Territory beside =
+        data.getMap().getNeighbors(london, Matches.territoryIsLand()).iterator().next();
+    seize(data, germany, beside.getName());
+    create(data, beside, germany, "infantry", 5);
+    assertThat(
+            ProCivilWar.choose(
+                data, britain, CivilWarChoice.CAPITAL_BACK, List.of(london, capeTown)))
+        .isEqualTo(capeTown);
+  }
+
+  /**
+   * Rule 4.11: with Paris liberated France is resurrected at the end of the Combat Phase. Free
+   * France and Vichy join it, but Vichy's IPP are lost (the user's reading); its allies return its
+   * land zones (rule 10.10.1); units at war with where they are leave. Paris captured again, it
+   * loses its IPP (rule 10.10.2) but does not surrender, nor move its Capital (the user's reading).
+   */
+  @Test
+  void franceIsResurrectedWhenParisIsLiberated() {
+    final GameData data = vichyData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = player(germany, "France");
+    final GamePlayer vichy = player(germany, "Vichy");
+    final GamePlayer freeFrance = player(germany, "Free_France");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer usa = player(germany, "USA");
+    declareWar(data, germany, britain);
+    declareWar(data, germany, usa);
+    final Territory paris = territory(data, "Paris");
+    final Territory south = territory(data, "Southern France");
+    final Territory normandy = territory(data, "Normandy");
+    seize(data, usa, "Aquitaine");
+    final List<Unit> germans = create(data, south, germany, "infantry", 2);
+    final Unit vichyInfantry = create(data, normandy, vichy, "infantry", 1).get(0);
+    setPus(data, freeFrance, 6);
+    setPus(data, vichy, 4);
+    final int queued = vichy.getUnits().size();
+    assertThat(TerritoryAttachment.getAllCapitals(freeFrance, data.getMap())).hasSize(1);
+    final BattleTracker tracker = AbstractMoveDelegate.getBattleTracker(data);
+    final IDelegateBridge bridge = bridge(data, britain, 0);
+    remote(bridge);
+    tracker.takeOver(paris, britain, bridge, null, List.of());
+    assertThat(paris.getOwner()).as("France has surrendered").isEqualTo(britain);
+    assertThat(territory(data, "Aquitaine").getOwner()).isEqualTo(usa);
+    assertThat(NationFall.isLiberated(data, france)).isTrue();
+
+    data.getSequence().setRoundAndStep(5, "Combat", britain);
+    NationFall.afterCombat(bridge);
+    assertThat(Surrender.hasSurrendered(france)).isFalse();
+    assertThat(NationFall.hasFallen(france)).isTrue();
+    assertThat(NationFall.isLiberated(data, france)).isFalse();
+    for (final String zone :
+        List.of("Paris", "Aquitaine", "Southern France", "Corsica", "French Guiana", "Syria")) {
+      assertThat(territory(data, zone).getOwner()).as(zone).isEqualTo(france);
+    }
+    assertThat(normandy.getOwner()).isEqualTo(germany);
+    assertThat(data.getMap().getTerritoriesOwnedBy(freeFrance)).isEmpty();
+    assertThat(data.getMap().getTerritoriesOwnedBy(vichy)).isEmpty();
+    assertThat(unitsOf(data, freeFrance)).isZero();
+    assertThat(unitsOf(data, vichy)).isZero();
+    assertThat(vichy.getUnits()).isEmpty();
+    assertThat(france.getUnits()).hasSizeGreaterThanOrEqualTo(queued);
+    assertThat(france.getResources().getQuantity("PUs")).isEqualTo(6);
+    assertThat(vichy.getResources().getQuantity("PUs")).isZero();
+    assertThat(freeFrance.getResources().getQuantity("PUs")).isZero();
+    assertThat(france.isAtWar(germany)).isTrue();
+    assertThat(france.isAtWar(britain)).isFalse();
+    assertThat(south.getUnits()).doesNotContainAnyElementsOf(germans);
+    assertThat(vichyInfantry.getOwner()).isEqualTo(france);
+    assertThat(normandy.getUnits()).doesNotContain(vichyInfantry);
+    assertThat(TerritoryAttachment.getAllCapitals(freeFrance, data.getMap())).isEmpty();
+    assertThat(TerritoryAttachment.doWeHaveEnoughCapitalsToProduce(france, data.getMap())).isTrue();
+
+    // Germany takes Paris again
+    setPus(data, france, 9);
+    final IDelegateBridge german = bridge(data, germany, 7);
+    remote(german);
+    tracker.takeOver(paris, germany, german, null, List.of());
+    assertThat(france.getResources().getQuantity("PUs")).isZero();
+    data.getSequence().setRoundAndStep(6, "Combat", germany);
+    NationFall.afterCombat(german);
+    Capitals.afterCombat(german);
+    assertThat(Surrender.hasSurrendered(france)).isFalse();
+    assertThat(TerritoryAttachment.getAllCapitals(france, data.getMap())).containsExactly(paris);
+    assertThat(TerritoryAttachment.doWeHaveEnoughCapitalsToProduce(france, data.getMap()))
+        .isFalse();
+    // liberated again, Paris is France's at once (rule 10.10.1)
+    tracker.takeOver(paris, britain, bridge, null, List.of());
+    assertThat(paris.getOwner()).isEqualTo(france);
+  }
+
+  /**
+   * Rule 4.11 with the AIs: France falls in Germany's Combat Phase, Great Britain liberates Paris
+   * in its own and France, resurrected, plays its turn.
+   */
+  @Test
+  void theAisPlayOnWhenFranceIsResurrected() {
+    final ServerGame game = GameTestUtils.setUpGameWithAis(xml, PlayerTypes.PRO_AI);
+    game.setStopGameOnDelegateExecutionStop(true);
+    try {
+      final GameData data = game.getData();
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      final GamePlayer france = player(germany, "France");
+      final GamePlayer britain = player(germany, "Great_Britain");
+      Assumptions.assumeFalse(
+          PlayerAttachment.get(france).getFall().isEmpty(), "France's surrender only");
+      declareWar(data, germany, france);
+      declareWar(data, germany, britain);
+      final Territory paris = territory(data, "Paris");
+      seize(data, germany, "Paris");
+      create(data, paris, germany, "infantry", 4);
+      boolean liberated = false;
+      boolean played = false;
+      while (!game.isGameOver() && !played) {
+        final GameStep step = data.getSequence().getStep();
+        if (step.getName().equals("greatBritainBattle") && !liberated) {
+          assertThat(NationFall.hasFallen(france)).isTrue();
+          seize(data, britain, "Paris");
+          create(data, paris, britain, "infantry", 3);
+          liberated = true;
+        }
+        game.runNextStep();
+        if (step.getName().equals("greatBritainBattle")) {
+          assertThat(Surrender.hasSurrendered(france)).isFalse();
+          assertThat(paris.getOwner()).isEqualTo(france);
+        }
+        played = liberated && step.getName().equals("franceEndTurn");
+      }
+      log.info(
+          "GW1936 rise: France has {} land zones, {} units, {} PUs",
+          data.getMap().getTerritoriesOwnedBy(france).size(),
+          unitsOf(data, france),
+          france.getResources().getQuantity("PUs"));
+      assertThat(played).isTrue();
+      assertThat(unitsOf(data, france)).isPositive();
+      assertThat(data.getMap().getTerritoriesOwnedBy(player(germany, "Free_France"))).isEmpty();
     } finally {
       game.stopGame();
     }

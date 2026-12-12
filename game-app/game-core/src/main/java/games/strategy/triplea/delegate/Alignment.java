@@ -55,8 +55,7 @@ public final class Alignment {
     return pa != null && pa.isMajorPower();
   }
 
-  private static boolean sameAlliance(
-      final GameState data, final GamePlayer a, final GamePlayer b) {
+  static boolean sameAlliance(final GameState data, final GamePlayer a, final GamePlayer b) {
     return data.getAllianceTracker().getAllies(a).contains(b);
   }
 
@@ -145,6 +144,10 @@ public final class Alignment {
   private static boolean hasSurrendered(final GamePlayer player, @Nullable final Territory freed) {
     if (PlayerAttachment.get(player).isSurrendered()) {
       return true;
+    }
+    if (NationFall.hasFallRules(player)) {
+      // it surrenders once, at the end of a Combat Phase, and may be resurrected (rule 4.11)
+      return false;
     }
     final Set<Territory> cities = PlayerAttachment.get(player).getSurrendersWithout();
     return !cities.isEmpty()

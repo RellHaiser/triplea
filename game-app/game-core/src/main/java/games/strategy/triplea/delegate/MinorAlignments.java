@@ -187,7 +187,7 @@ public final class MinorAlignments {
         yield when == When.AT_ONCE
             && p.size() == 2
             && major.isAtWar(p.get(0))
-            && Alignment.hasSurrendered(p.get(1));
+            && (Alignment.hasSurrendered(p.get(1)) || NationFall.hasFallen(p.get(1)));
       }
       case "controlledAtWarWith" -> {
         final List<GamePlayer> p = players(data, rule.args());
@@ -381,7 +381,7 @@ public final class MinorAlignments {
           final GamePlayer surrendered = data.getPlayerList().getPlayerId(args.get(0));
           final int phases = pa.getAlignmentPhases();
           if (surrendered == null
-              || !Alignment.hasSurrendered(surrendered)
+              || !(Alignment.hasSurrendered(surrendered) || NationFall.hasFallen(surrendered))
               || phases >= Integer.parseInt(args.get(1))) {
             return;
           }
@@ -459,6 +459,18 @@ public final class MinorAlignments {
    */
   private static void absorb(
       final IDelegateBridge bridge, final GamePlayer nation, final GamePlayer major) {
+    absorb(bridge, nation, major, true);
+  }
+
+  /**
+   * {@code nation}'s units in hand become {@code major}'s, and its PUs, unless {@code keepPus} is
+   * false: then they are lost to the bank. Lend-lease to it is cancelled.
+   */
+  static void absorb(
+      final IDelegateBridge bridge,
+      final GamePlayer nation,
+      final GamePlayer major,
+      final boolean keepPus) {
     final GameData data = bridge.getData();
     final CompositeChange change = new CompositeChange();
     final List<Unit> inHand = new ArrayList<>(nation.getUnits());
@@ -477,11 +489,15 @@ public final class MinorAlignments {
     final int amount = nation.getResources().getQuantity(pus);
     if (amount > 0) {
       change.add(ChangeFactory.changeResourcesChange(nation, pus, -amount));
-      change.add(ChangeFactory.changeResourcesChange(major, pus, amount));
+      if (keepPus) {
+        change.add(ChangeFactory.changeResourcesChange(major, pus, amount));
+      }
       bridge
           .getHistoryWriter()
           .addChildToEvent(
-              major.getName() + " gets its " + amount + MyFormatter.pluralize(" PU", amount));
+              keepPus
+                  ? major.getName() + " gets its " + amount + MyFormatter.pluralize(" PU", amount)
+                  : "Its " + amount + MyFormatter.pluralize(" PU", amount) + " are lost");
     }
     for (final Unit u : major.getUnitCollection()) {
       if (nation.equals(u.getLendLeaseTo()) && !CivilWar.isWaitingCondorLegion(major, u)) {

@@ -63,6 +63,12 @@ public final class ProCivilWar {
                       .thenComparingInt(t -> -TerritoryAttachment.getProduction(t))
                       .thenComparing(Territory::getName))
               .orElseThrow();
+      // rule 10.10.3: back to the original location, unless it is more threatened
+      case CAPITAL_BACK ->
+          ProRecruitment.threat(data, player, options.get(0))
+                  <= ProRecruitment.threat(data, player, options.get(1))
+              ? options.get(0)
+              : options.get(1);
       // rule 4.11.2: in port, safe from an attack by anyone but the successor
       case PUPPET_FLEET ->
           options.stream().filter(t -> !t.isWater()).findFirst().orElse(options.get(0));

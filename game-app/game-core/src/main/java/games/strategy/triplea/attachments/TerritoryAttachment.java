@@ -98,11 +98,57 @@ public class TerritoryAttachment extends DefaultAttachment {
   private @Nullable List<String> narrowCrossings = null;
   private @Nullable List<String> narrowCrossingPassages = null;
   private @Nullable List<String> whenCapturedByGoesTo = null;
+  // rule 10.10.3: other players whose Capital is also here, moved to an ally's Capital (Great
+  // Britain's to Sydney or Calcutta); see Capitals
+  private @Nullable List<String> capitalsAlso = null;
   private @Nullable ResourceCollection resources = null;
 
   public TerritoryAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
     super(name, attachable, gameData);
+  }
+
+  private void setCapitalsAlso(final String value) {
+    if (capitalsAlso == null) {
+      capitalsAlso = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      capitalsAlso.add(s.intern());
+    }
+  }
+
+  private void setCapitalsAlso(final List<String> value) {
+    capitalsAlso = value;
+  }
+
+  public List<String> getCapitalsAlso() {
+    return getListProperty(capitalsAlso);
+  }
+
+  private void resetCapitalsAlso() {
+    capitalsAlso = null;
+  }
+
+  /** Whether this is {@code player}'s Capital: its capital, or one of capitalsAlso. */
+  public boolean isCapitalOf(final GamePlayer player) {
+    return player.getName().equals(capital) || getCapitalsAlso().contains(player.getName());
+  }
+
+  /**
+   * Whether {@code player} holds its Capital {@code t}: it possesses it, or it moved its Capital to
+   * {@code t} and an ally possesses it (e.g. Global War 1936 rule 10.10.3, Great Britain's Capital
+   * in Sydney; PlayerAttachment capitalOriginally).
+   */
+  public static boolean holdsCapital(final GamePlayer player, final Territory t) {
+    if (player.equals(t.getOwner())) {
+      return true;
+    }
+    final PlayerAttachment pa = PlayerAttachment.get(player);
+    return pa != null
+        && pa.getCapitalOriginally() != null
+        && !t.getName().equals(pa.getCapitalOriginally())
+        && !t.getOwner().isNull()
+        && player.isAllied(t.getOwner());
   }
 
   public static boolean doWeHaveEnoughCapitalsToProduce(
@@ -141,9 +187,8 @@ public class TerritoryAttachment extends DefaultAttachment {
       final Optional<TerritoryAttachment> optionalTerritoryAttachment =
           TerritoryAttachment.get(current);
       if (optionalTerritoryAttachment.isPresent()) {
-        final Optional<String> optionalCapital = optionalTerritoryAttachment.get().getCapital();
-        if (optionalCapital.isPresent() && player.getName().equals(optionalCapital.get())) {
-          if (player.equals(current.getOwner())) {
+        if (optionalTerritoryAttachment.get().isCapitalOf(player)) {
+          if (holdsCapital(player, current)) {
             if (!gameMap.getNeighbors(current).isEmpty()) {
               return Optional.of(current);
             }
@@ -168,13 +213,8 @@ public class TerritoryAttachment extends DefaultAttachment {
     final List<Territory> capitals = new ArrayList<>();
     for (final Territory current : gameMap.getTerritories()) {
       TerritoryAttachment.get(current)
-          .flatMap(TerritoryAttachment::getCapital)
-          .ifPresent(
-              capital -> {
-                if (player.getName().equals(capital)) {
-                  capitals.add(current);
-                }
-              });
+          .filter(ta -> ta.isCapitalOf(player))
+          .ifPresent(ta -> capitals.add(current));
     }
     if (!capitals.isEmpty()) {
       return capitals;
@@ -192,13 +232,8 @@ public class TerritoryAttachment extends DefaultAttachment {
     final List<Territory> capitals = new ArrayList<>();
     for (final Territory current : gameMap.getTerritories()) {
       TerritoryAttachment.get(current)
-          .flatMap(TerritoryAttachment::getCapital)
-          .ifPresent(
-              capital -> {
-                if (player.getName().equals(capital) && player.equals(current.getOwner())) {
-                  capitals.add(current);
-                }
-              });
+          .filter(ta -> ta.isCapitalOf(player) && holdsCapital(player, current))
+          .ifPresent(ta -> capitals.add(current));
     }
     return capitals;
   }
@@ -1165,6 +1200,13 @@ public class TerritoryAttachment extends DefaultAttachment {
   @Override
   public Optional<MutableProperty<?>> getPropertyOrEmpty(final @NonNls String propertyName) {
     return switch (propertyName) {
+      case "capitalsAlso" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCapitalsAlso,
+                  this::setCapitalsAlso,
+                  this::getCapitalsAlso,
+                  this::resetCapitalsAlso));
       case "capital" ->
           Optional.of(
               MutableProperty.ofString(

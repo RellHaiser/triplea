@@ -26,7 +26,9 @@ import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.Alignment;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.NationFall;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
+import games.strategy.triplea.delegate.Surrender;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.UndoableMove;
 import games.strategy.triplea.delegate.battle.IBattle.BattleType;
@@ -668,6 +670,9 @@ public class BattleTracker implements Serializable {
       addChangesOnTakeOverCapitol(
           territory, territoryAttachment, gamePlayer, bridge, changeTracker);
     }
+    if (isTerritoryOwnerAnEnemy) {
+      addChangesOnTakeOverMovedCapitals(territory, gamePlayer, bridge, changeTracker);
+    }
     // is this an allied territory? Revert to original owner if it is,
     // unless they don't own their capital
     final Optional<GamePlayer> optionalTerrOrigOwner =
@@ -731,8 +736,11 @@ public class BattleTracker implements Serializable {
     }
     // is this territory our capitol or a capitol of our ally
     // Also check to make sure playerAttachment even HAS a capital to fix abend
+    // a nation that has surrendered "may not have land zones liberated" (rule 10.10.1); one that
+    // fell may be resurrected instead (NationFall)
     if (isTerritoryOwnerAnEnemy
         && isTerritoryOrigOwnerAllied
+        && !Surrender.hasSurrendered(optionalTerrOrigOwner.get())
         && territoryAttachment.getCapital().isPresent()
         && TerritoryAttachment.getAllCapitals(optionalTerrOrigOwner.get(), data.getMap())
             .contains(territory)) {
@@ -770,6 +778,45 @@ public class BattleTracker implements Serializable {
     return newOwner;
   }
 
+  /**
+   * The Capitals others moved here, to an ally's land zone (e.g. Global War 1936 rule 10.10.3):
+   * their PUs are lost too (rule 10.10.2) or, without destroysPUs, taken.
+   */
+  private static void addChangesOnTakeOverMovedCapitals(
+      final Territory territory,
+      final GamePlayer gamePlayer,
+      final IDelegateBridge bridge,
+      @Nullable final UndoableMove changeTracker) {
+    final GameData data = bridge.getData();
+    final Resource pus = data.getResourceList().getResourceOrThrow(Constants.PUS);
+    for (final GamePlayer p : data.getPlayerList().getPlayers()) {
+      if (p.equals(territory.getOwner())
+          || !TerritoryAttachment.get(territory).map(ta -> ta.isCapitalOf(p)).orElse(false)
+          || !TerritoryAttachment.holdsCapital(p, territory)
+          || NationFall.keepsPusUntilItFalls(p)) {
+        continue;
+      }
+      final int amount = p.getResources().getQuantity(pus);
+      final PlayerAttachment pa = PlayerAttachment.get(p);
+      final boolean destroyed = pa != null && pa.getDestroysPUs();
+      addChange(bridge, changeTracker, ChangeFactory.changeResourcesChange(p, pus, -amount));
+      if (!destroyed) {
+        addChange(
+            bridge, changeTracker, ChangeFactory.changeResourcesChange(gamePlayer, pus, amount));
+      }
+      bridge
+          .getHistoryWriter()
+          .addChildToEvent(
+              gamePlayer.getName()
+                  + (destroyed ? " destroys " : " captures ")
+                  + amount
+                  + MyFormatter.pluralize("PU", amount)
+                  + " while taking "
+                  + p.getName()
+                  + " capital");
+    }
+  }
+
   private static void addChangesOnTakeOverCapitol(
       Territory territory,
       TerritoryAttachment territoryAttachment,
@@ -786,6 +833,11 @@ public class BattleTracker implements Serializable {
     final List<Territory> capitalsList =
         TerritoryAttachment.getAllCurrentlyOwnedCapitals(whoseCapital, data.getMap());
     // we are losing one right now, so it is < not <=
+    if (NationFall.keepsPusUntilItFalls(whoseCapital)) {
+      // e.g. Global War 1936 rule 10.10.2: "The first time in the game France surrenders to an
+      // Axis Power, the conquering player gets to keep all French-possessed IPPs" (NationFall)
+      return;
+    }
     if (paWhoseCapital != null && paWhoseCapital.getRetainCapitalNumber() < capitalsList.size()) {
       // do nothing, we keep our money since we still control enough capitals
       historyWriter.addChildToEvent(

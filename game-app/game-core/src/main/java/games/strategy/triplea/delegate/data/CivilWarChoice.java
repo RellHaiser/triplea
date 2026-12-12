@@ -12,8 +12,13 @@ public enum CivilWarChoice {
   CONDOR_LEGION_TRANSFER,
   /** Where in Home Country the Condor Legion is recalled to; none: not now. */
   CONDOR_LEGION_RECALL,
-  /** Rules 14.3.1, 4.11: the Capital of a nation that evolves to a Major Power, or is created. */
+  /**
+   * Rules 14.3.1, 4.11, 10.10.3: the Capital of a nation that evolves to a Major Power, or is
+   * created, or has lost its Capital.
+   */
   CAPITAL,
+  /** Rule 10.10.3: whether a Capital moves back to its original location (offered first). */
+  CAPITAL_BACK,
   /** Rule 4.11.2: whether the ships of a nation just created go in port. */
   PUPPET_FLEET,
   /** Rule 4.11.2: where a ship acquired from a nation that surrendered goes. */

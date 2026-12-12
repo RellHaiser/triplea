@@ -884,7 +884,7 @@ public class TripleAPlayer extends AbstractBasePlayer {
         switch (choice) {
           case VOLUNTEERS -> "Volunteers";
           case CONDOR_LEGION, CONDOR_LEGION_TRANSFER, CONDOR_LEGION_RECALL -> "Condor Legion";
-          case CAPITAL -> "Capital";
+          case CAPITAL, CAPITAL_BACK -> "Capital";
           case PUPPET_FLEET, ACQUIRED_SHIP -> "Ships";
           case EVACUATION -> "Units Must Leave";
         };

@@ -109,6 +109,8 @@ public class PurchaseDelegate extends BaseTripleADelegate
         repairLendLeased();
         advanceLendLeased();
       }
+      // e.g. Global War 1936 rule 10.10.3: a moved Capital may move back
+      Capitals.moveBack(bridge, player);
       // e.g. Global War 1936 rule 15.1: the Condor Legion is created in the Production Phase
       if (CivilWar.inUse(data)) {
         CivilWar.offerCondorLegion(bridge, player);

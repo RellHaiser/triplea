@@ -4,6 +4,7 @@ import games.strategy.engine.data.CompositeChange;
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
+import games.strategy.engine.data.RelationshipTracker;
 import games.strategy.engine.data.RelationshipType;
 import games.strategy.engine.data.Resource;
 import games.strategy.engine.data.Route;
@@ -63,6 +64,12 @@ import lombok.experimental.UtilityClass;
  *   <li>A conqueror that surrounded the capital may move land units beside it there in its
  *       non-combat movement even if they have no movement left ({@link #moveError}).
  *   <li>The puppet does not attack in the Player Turn it is created in ({@link #createdNow}).
+ *   <li>Its IPP stay its own when another captures its Capital, until it falls ({@link
+ *       #keepsPusUntilItFalls}).
+ *   <li>It is resurrected at the end of the Combat Phase (the user's reading) in which the
+ *       successor's side possesses all its surrendersWithout land zones: rule 4.11, "If French
+ *       surrender conditions are reversed (i.e. Paris is liberated), Free France will become
+ *       "France" again with Paris as its Capital". See {@link Rise}.
  * </ul>
  *
  * <p>APPROX: units that must leave go only onto transports of their own nation, and aircraft do not
@@ -131,6 +138,45 @@ public final class NationFall {
     return pa != null && pa.getFallenRound() > 0;
   }
 
+  /** Whether {@code player} falls rather than surrenders (it has fall rules). */
+  public static boolean hasFallRules(final @Nullable GamePlayer player) {
+    return Rules.of(player).isPresent();
+  }
+
+  /**
+   * Whether {@code player} keeps its PUs when its Capital is captured: it has not fallen yet, and
+   * its fall gives them to the conqueror (rules 4.11.1, 10.10.2).
+   */
+  public static boolean keepsPusUntilItFalls(final @Nullable GamePlayer player) {
+    return hasFallRules(player) && !hasFallen(player);
+  }
+
+  /**
+   * Whether {@code nation}, fallen, is resurrected now: its successor or an ally of it possesses
+   * all of its surrendersWithout land zones.
+   */
+  public static boolean isLiberated(final GameState data, final GamePlayer nation) {
+    final Optional<Rules> rules = Rules.of(nation);
+    final PlayerAttachment pa = PlayerAttachment.get(nation);
+    if (rules.isEmpty() || !pa.isSurrendered() || !hasFallen(nation)) {
+      return false;
+    }
+    final GamePlayer successor = rules.get().player(data, "successor");
+    final Set<Territory> capitals = pa.getSurrendersWithout();
+    return successor != null
+        && !capitals.isEmpty()
+        && capitals.stream()
+            .allMatch(
+                t ->
+                    !t.getOwner().isNull()
+                        && (t.isOwnedBy(successor) || friends(data, successor, t.getOwner())));
+  }
+
+  /** Whether {@code b} is of {@code a}'s Alliance and not at war with it ("the Allies"). */
+  private static boolean friends(final GameState data, final GamePlayer a, final GamePlayer b) {
+    return a.isAllied(b) || (Alignment.sameAlliance(data, a, b) && !a.isAtWar(b));
+  }
+
   private static boolean enemys(final GamePlayer nation, final Territory t) {
     return !t.getOwner().isNull() && nation.isAtWar(t.getOwner());
   }
@@ -172,6 +218,11 @@ public final class NationFall {
     }
     for (final GamePlayer nation : data.getPlayerList().getPlayers()) {
       reason(data, nation).ifPresent(why -> new Fall(bridge, nation, attacker).happen(why));
+    }
+    for (final GamePlayer nation : data.getPlayerList().getPlayers()) {
+      if (isLiberated(data, nation)) {
+        new Rise(bridge, nation).happen();
+      }
     }
   }
 
@@ -313,7 +364,7 @@ public final class NationFall {
       }
       remainder();
       controlledMinors();
-      leavePorts(lost, u -> !u.isOwnedBy(u.getInPort().getOwner()) && !atHome(u));
+      leavePorts(bridge, lost, u -> !u.isOwnedBy(u.getInPort().getOwner()) && !atHome(u));
       conquerorsLeave();
       lost.forEach(this::evacuate);
       capital();
@@ -375,6 +426,15 @@ public final class NationFall {
     }
 
     private void relate(final GamePlayer a, final GamePlayer b, final RelationshipType type) {
+      relate(bridge, a, b, type);
+    }
+
+    private static void relate(
+        final IDelegateBridge bridge,
+        final GamePlayer a,
+        final GamePlayer b,
+        final RelationshipType type) {
+      final GameData data = bridge.getData();
       final RelationshipType old = data.getRelationshipTracker().getRelationshipType(a, b);
       if (old.equals(type)) {
         return;
@@ -811,7 +871,7 @@ public final class NationFall {
         bridge.addChange(change);
         event(names(zones) + ": " + die + ", " + name(to) + " possesses " + them(zones));
         // "If a land zone contains a Naval Facility with ships in port, move these ships out"
-        leavePorts(zones, u -> true);
+        leavePorts(bridge, zones, u -> true);
         if (!to.equals(successor)) {
           lost.addAll(zones);
         }
@@ -874,7 +934,11 @@ public final class NationFall {
     }
 
     /** The ships in port in {@code zones} that match put to sea. */
-    private void leavePorts(final Collection<Territory> zones, final Predicate<Unit> match) {
+    private static void leavePorts(
+        final IDelegateBridge bridge,
+        final Collection<Territory> zones,
+        final Predicate<Unit> match) {
+      final GameData data = bridge.getData();
       for (final Territory land : zones) {
         final Map<Unit, List<Unit>> inPort = new LinkedHashMap<>();
         for (final Unit u : land.getMatches(u -> InPort.isInPort(u) && match.test(u))) {
@@ -894,7 +958,11 @@ public final class NationFall {
                           change.add(InPort.leave(units));
                           change.add(ChangeFactory.moveUnits(land, sea, units));
                           bridge.addChange(change);
-                          event("Ships leave " + land.getName() + " for " + sea.getName(), units);
+                          bridge
+                              .getHistoryWriter()
+                              .addChildToEvent(
+                                  "Ships leave " + land.getName() + " for " + sea.getName(),
+                                  new ArrayList<>(units));
                         }));
       }
     }
@@ -1151,6 +1219,238 @@ public final class NationFall {
               ? null
               : remote.chooseCivilWarZone(player, choice, question, List.copyOf(options));
       return answer != null && options.contains(answer) ? answer : options.get(0);
+    }
+  }
+
+  /**
+   * Rule 4.11: "Free France will become "France" again with Paris as its Capital"; "Vichy: If Paris
+   * is liberated. All remaining Vichy units and land zones subsequently join France."
+   *
+   * <ul>
+   *   <li>The nation is no longer surrendered; it does not surrender again ({@link #reason}).
+   *   <li>It takes over the successor's relationships, and its land zones, units, units in hand,
+   *       PUs and controlled Minor Powers; the successor's Capital is no longer one.
+   *   <li>The puppet's land zones, units and units in hand become the nation's; its PUs are lost
+   *       (the user's reading); Lend-lease to it is cancelled.
+   *   <li>Rule 10.10.1: the land zones it Originally owned that its allies possess are returned to
+   *       it, with the facilities in them ("As soon as Paris is liberated and Free France becomes
+   *       France (a Major Power), Aquitaine would be immediately returned to France").
+   *   <li>Units at war with the possessor of the land zone they are in, where the nation is one of
+   *       the two, go to the nearest land zone of their own or an ally's, ships in port put to sea,
+   *       and its enemies' facilities in its land zones become its own (my readings).
+   * </ul>
+   *
+   * <p>APPROX: France keeps its own technologies and records; Free France's are not passed on.
+   */
+  private static final class Rise {
+    private final IDelegateBridge bridge;
+    private final GameData data;
+    private final GamePlayer nation;
+    private final GamePlayer successor;
+    private final @Nullable GamePlayer puppet;
+
+    Rise(final IDelegateBridge bridge, final GamePlayer nation) {
+      this.bridge = bridge;
+      this.data = bridge.getData();
+      this.nation = nation;
+      final Rules rules = Rules.of(nation).orElseThrow();
+      this.successor = rules.player(data, "successor");
+      this.puppet = rules.player(data, "puppet");
+    }
+
+    private void event(final String text, final Collection<Unit> units) {
+      bridge.getHistoryWriter().addChildToEvent(text, new ArrayList<>(units));
+    }
+
+    void happen() {
+      final PlayerAttachment pa = PlayerAttachment.get(nation);
+      bridge
+          .getHistoryWriter()
+          .startEvent(
+              name(nation) + " is resurrected: " + names(pa.getSurrendersWithout()) + " liberated");
+      bridge.addChange(ChangeFactory.attachmentPropertyChange(pa, false, "surrendered"));
+      relationships();
+      join(successor, true);
+      noCapital(successor);
+      for (final GamePlayer minor : data.getPlayerList().getPlayers()) {
+        if (Control.controls(data, successor, minor)) {
+          bridge.addChange(Control.change(data, minor, nation));
+          bridge.getHistoryWriter().addChildToEvent(name(nation) + " Controls " + name(minor));
+        }
+      }
+      if (puppet != null) {
+        join(puppet, false);
+      }
+      returned();
+      sortOut();
+      bridge
+          .getDisplayChannelBroadcaster()
+          .reportMessageToAll(
+              "<html>"
+                  + name(nation)
+                  + " is resurrected: "
+                  + names(pa.getSurrendersWithout())
+                  + " has been liberated.<br>"
+                  + name(successor)
+                  + (puppet == null ? "" : " and " + name(puppet))
+                  + " join "
+                  + name(nation)
+                  + ".</html>",
+              name(nation) + " is resurrected",
+              false,
+              false,
+              false);
+    }
+
+    private void relationships() {
+      final RelationshipTracker tracker = data.getRelationshipTracker();
+      for (final GamePlayer p : data.getPlayerList().getPlayers()) {
+        if (p.equals(nation) || p.equals(successor)) {
+          continue;
+        }
+        Fall.relate(bridge, nation, p, tracker.getRelationshipType(successor, p));
+      }
+    }
+
+    /** {@code from}'s land zones and units become the nation's, and its PUs if {@code pus}. */
+    private void join(final GamePlayer from, final boolean pus) {
+      final CompositeChange change = new CompositeChange();
+      final List<Territory> zones = new ArrayList<>();
+      final List<Unit> units = new ArrayList<>();
+      for (final Territory t : data.getMap().getTerritories()) {
+        final List<Unit> here = t.getMatches(Matches.unitIsOwnedBy(from));
+        if (!here.isEmpty()) {
+          change.add(ChangeFactory.changeOwner(here, nation, t));
+          units.addAll(here);
+        }
+        if (!t.isWater() && t.isOwnedBy(from)) {
+          change.add(ChangeFactory.changeOwner(t, nation));
+          zones.add(t);
+        }
+      }
+      if (!change.isEmpty()) {
+        bridge.addChange(change);
+      }
+      if (!zones.isEmpty()) {
+        bridge
+            .getHistoryWriter()
+            .addChildToEvent(
+                name(from) + "'s land zones join " + name(nation) + ": " + names(zones));
+      }
+      if (!units.isEmpty()) {
+        event(
+            name(from)
+                + "'s units join "
+                + name(nation)
+                + ": "
+                + MyFormatter.unitsToTextNoOwner(units),
+            units);
+      }
+      MinorAlignments.absorb(bridge, from, nation, pus);
+    }
+
+    private void noCapital(final GamePlayer player) {
+      final CompositeChange change = new CompositeChange();
+      for (final Territory t : TerritoryAttachment.getAllCapitals(player, data.getMap())) {
+        TerritoryAttachment.get(t)
+            .ifPresent(ta -> change.add(ChangeFactory.attachmentPropertyReset(ta, "capital")));
+      }
+      if (!change.isEmpty()) {
+        bridge.addChange(change);
+      }
+    }
+
+    /** Rule 10.10.1: its allies return the land zones it Originally owned. */
+    private void returned() {
+      final List<Territory> zones = new ArrayList<>();
+      for (final Territory t : OriginalOwnerTracker.getOriginallyOwned(data, nation)) {
+        final GamePlayer holder = t.getOwner();
+        if (t.isWater()
+            || holder.isNull()
+            || holder.equals(nation)
+            || !friends(data, nation, holder)) {
+          continue;
+        }
+        final CompositeChange change = new CompositeChange();
+        change.add(ChangeFactory.changeOwner(t, nation));
+        final List<Unit> facilities =
+            t.getMatches(
+                Matches.unitIsOwnedBy(holder).and(Matches.unitIsInfrastructureAndNotInPort()));
+        if (!facilities.isEmpty()) {
+          change.add(ChangeFactory.changeOwner(facilities, nation, t));
+        }
+        bridge.addChange(change);
+        zones.add(t);
+      }
+      if (!zones.isEmpty()) {
+        bridge
+            .getHistoryWriter()
+            .addChildToEvent("Returned to " + name(nation) + ": " + names(zones));
+      }
+    }
+
+    /** Units at war with where they are, where the nation is one of the two. */
+    private void sortOut() {
+      for (final Territory t : data.getMap().getTerritories()) {
+        final GamePlayer holder = t.getOwner();
+        if (t.isWater() || holder.isNull()) {
+          continue;
+        }
+        final Predicate<Unit> misplaced =
+            u -> u.getOwner().isAtWar(holder) && (u.isOwnedBy(nation) || holder.equals(nation));
+        if (holder.equals(nation)) {
+          final List<Unit> facilities =
+              t.getMatches(misplaced.and(Matches.unitIsInfrastructureAndNotInPort()));
+          if (!facilities.isEmpty()) {
+            bridge.addChange(ChangeFactory.changeOwner(facilities, nation, t));
+            event("Facilities in " + t.getName() + " become " + name(nation) + "'s", facilities);
+          }
+        }
+        Fall.leavePorts(bridge, List.of(t), misplaced);
+        final Map<GamePlayer, List<Unit>> byOwner = new LinkedHashMap<>();
+        t.getMatches(misplaced.and(Matches.unitIsNotInfrastructure()).and(u -> !InPort.isInPort(u)))
+            .forEach(u -> byOwner.computeIfAbsent(u.getOwner(), k -> new ArrayList<>()).add(u));
+        byOwner.forEach(
+            (owner, units) -> {
+              final Optional<Territory> to =
+                  nearest(t, z -> z.isOwnedBy(owner) || owner.isAllied(z.getOwner()));
+              if (to.isPresent()) {
+                bridge.addChange(ChangeFactory.moveUnits(t, to.get(), units));
+                event(
+                    name(owner) + "'s units leave " + t.getName() + " for " + to.get().getName(),
+                    units);
+              } else {
+                bridge.addChange(ChangeFactory.removeUnits(t, units));
+                event(
+                    name(owner)
+                        + "'s units with nowhere to go from "
+                        + t.getName()
+                        + " are eliminated",
+                    units);
+              }
+            });
+      }
+    }
+
+    private Optional<Territory> nearest(final Territory from, final Predicate<Territory> match) {
+      final Set<Territory> seen = new HashSet<>(Set.of(from));
+      Set<Territory> edge = Set.of(from);
+      while (!edge.isEmpty()) {
+        final Set<Territory> next = new HashSet<>();
+        edge.forEach(t -> next.addAll(data.getMap().getNeighbors(t)));
+        next.removeAll(seen);
+        seen.addAll(next);
+        final Optional<Territory> found =
+            next.stream()
+                .filter(t -> !t.isWater() && !t.getOwner().isNull())
+                .filter(match)
+                .min(Comparator.comparing(Territory::getName));
+        if (found.isPresent()) {
+          return found;
+        }
+        edge = next;
+      }
+      return Optional.empty();
     }
   }
 }

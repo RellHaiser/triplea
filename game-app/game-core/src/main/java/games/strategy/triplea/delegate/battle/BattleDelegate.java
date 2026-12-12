@@ -32,6 +32,7 @@ import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.BaseTripleADelegate;
 import games.strategy.triplea.delegate.Campaign;
+import games.strategy.triplea.delegate.Capitals;
 import games.strategy.triplea.delegate.ChineseConquests;
 import games.strategy.triplea.delegate.ChineseWarlords;
 import games.strategy.triplea.delegate.CivilWar;
@@ -283,6 +284,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     Treaties.afterCombat(bridge);
     // rule 10.10.1: land zones conquered in Chinese Home Country given away
     ChineseConquests.afterCombat(bridge);
+    // rule 10.10.3: a captured Capital moves
+    Capitals.afterCombat(bridge);
     super.end();
     needToInitialize = true;
     needToScramble = true;

@@ -214,6 +214,14 @@ public class PlayerAttachment extends DefaultAttachment {
   // rule 4.11.1, recorded: the conqueror's units without movement left that may still move into
   // the surrounded capital, by id
   private @Nullable List<String> fallEntrants = null;
+  // rule 10.10.3: where the player moves its Capital when it is captured (Capitals): land zones,
+  // "homeCountry" for any of its Home Country, "possessed" for any it possesses
+  private @Nullable List<String> capitalMoves = null;
+  // rule 10.10.3: where the player's Capital was before it moved (recorded by the game)
+  @Getter private @Nullable String capitalOriginally = null;
+  // rule 10.10.3: the land zone its moved Capital added to its Home Country (recorded by the
+  // game)
+  @Getter private @Nullable String capitalHomeAdded = null;
   // rule 4.11.3: when the player collects income, the one that Controls it may take it instead
   @Getter private boolean incomeToController = false;
   // rule 15.5 Operation Catapult: the player may attack these players' ships in port without
@@ -1587,6 +1595,43 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetLendLeaseAdvances() {
     lendLeaseAdvances = null;
+  }
+
+  private void setCapitalMoves(final String value) {
+    if (capitalMoves == null) {
+      capitalMoves = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      capitalMoves.add(s.intern());
+    }
+  }
+
+  private void setCapitalMoves(final List<String> value) {
+    capitalMoves = value;
+  }
+
+  public List<String> getCapitalMoves() {
+    return getListProperty(capitalMoves);
+  }
+
+  private void resetCapitalMoves() {
+    capitalMoves = null;
+  }
+
+  private void setCapitalOriginally(final String value) {
+    capitalOriginally = value.intern();
+  }
+
+  private void resetCapitalOriginally() {
+    capitalOriginally = null;
+  }
+
+  private void setCapitalHomeAdded(final String value) {
+    capitalHomeAdded = value.intern();
+  }
+
+  private void resetCapitalHomeAdded() {
+    capitalHomeAdded = null;
   }
 
   private void setRecruitmentInHomeCountry(final Boolean value) {
@@ -2988,6 +3033,25 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setLendLeaseAdvances,
                   this::getLendLeaseAdvances,
                   this::resetLendLeaseAdvances));
+      case "capitalMoves" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCapitalMoves,
+                  this::setCapitalMoves,
+                  this::getCapitalMoves,
+                  this::resetCapitalMoves));
+      case "capitalOriginally" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setCapitalOriginally,
+                  this::getCapitalOriginally,
+                  this::resetCapitalOriginally));
+      case "capitalHomeAdded" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setCapitalHomeAdded,
+                  this::getCapitalHomeAdded,
+                  this::resetCapitalHomeAdded));
       case "recruitmentInHomeCountry" ->
           Optional.of(
               MutableProperty.ofMapper(
