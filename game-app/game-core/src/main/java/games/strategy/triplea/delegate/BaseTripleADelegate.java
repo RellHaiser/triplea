@@ -30,6 +30,7 @@ public abstract class BaseTripleADelegate extends AbstractDelegate {
     if (!startBaseStepsFinished) {
       startBaseStepsFinished = true;
       triggerWhenTriggerAttachments(TriggerAttachment.BEFORE);
+      Alignment.update(bridge);
       TriggerAttachment.fireImmediateTriggers(bridge);
     }
   }
@@ -46,6 +47,7 @@ public abstract class BaseTripleADelegate extends AbstractDelegate {
     if (!endBaseStepsFinished) {
       endBaseStepsFinished = true;
       triggerWhenTriggerAttachments(TriggerAttachment.AFTER);
+      Alignment.update(bridge);
       TriggerAttachment.fireImmediateTriggers(bridge);
     }
     // these should probably be somewhere else, but we are relying on the fact that reloading a save

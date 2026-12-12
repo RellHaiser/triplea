@@ -279,9 +279,11 @@ public final class ProTransportUtils {
    */
   public static List<Unit> getAirThatCantLandOnCarrier(
       final GamePlayer player, final Territory t, final List<Unit> units) {
-    int capacity = AirMovementValidator.carrierCapacity(units, t);
+    final Collection<Unit> sharing =
+        CollectionUtils.getMatches(units, Matches.sharesCarriersWith(player));
+    int capacity = AirMovementValidator.carrierCapacity(sharing, t);
     final Collection<Unit> airUnits =
-        CollectionUtils.getMatches(units, ProMatches.unitIsAlliedAir(player));
+        CollectionUtils.getMatches(sharing, ProMatches.unitIsAlliedAir(player));
     final List<Unit> airThatCantLand = new ArrayList<>();
     for (final Unit airUnit : airUnits) {
       final UnitAttachment ua = airUnit.getUnitAttachment();
@@ -306,9 +308,11 @@ public final class ProTransportUtils {
       final Territory t,
       final Collection<Unit> existingUnits,
       final Unit newUnit) {
-    int capacity = AirMovementValidator.carrierCapacity(existingUnits, t);
+    final Collection<Unit> sharing =
+        CollectionUtils.getMatches(existingUnits, Matches.sharesCarriersWith(player));
+    int capacity = AirMovementValidator.carrierCapacity(sharing, t);
     final Collection<Unit> airUnits =
-        CollectionUtils.getMatches(existingUnits, ProMatches.unitIsAlliedAir(player));
+        CollectionUtils.getMatches(sharing, ProMatches.unitIsAlliedAir(player));
     airUnits.add(newUnit);
     for (final Unit airUnit : airUnits) {
       final UnitAttachment ua = airUnit.getUnitAttachment();
@@ -363,7 +367,7 @@ public final class ProTransportUtils {
   public static int getUnusedCarrierCapacity(
       final GamePlayer player, final Territory t, final List<Unit> unitsToPlace) {
     final List<Unit> units = new ArrayList<>(unitsToPlace);
-    units.addAll(t.getUnits());
+    units.addAll(t.getMatches(Matches.sharesCarriersWith(player)));
     int capacity = AirMovementValidator.carrierCapacity(units, t);
     final Collection<Unit> airUnits =
         CollectionUtils.getMatches(units, ProMatches.unitIsOwnedAir(player));

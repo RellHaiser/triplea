@@ -174,6 +174,11 @@ public final class Properties implements Constants {
     return properties.get(AMPHIBIOUS_UNITS_ARE_CASUALTIES_FIRST, false);
   }
 
+  /** Aircraft land on carriers of their own nation only, not on those of allies. */
+  public static boolean getAircraftUseOnlyOwnCarriers(final GameProperties properties) {
+    return properties.get(AIRCRAFT_USE_ONLY_OWN_CARRIERS, false);
+  }
+
   /**
    * At the start of a battle the owners of defending aircraft there, on the ground or on carriers,
    * may keep them out of it. If the battle is lost, they are eliminated.

@@ -252,7 +252,8 @@ public final class AirPatrol {
   /** The free room on the carriers in {@code sea} that {@code unit} may land on. */
   private static int room(final Territory sea, final Unit unit) {
     final Collection<Unit> friendly =
-        sea.getMatches(Matches.alliedUnit(unit.getOwner()).and(u -> !isOnPatrol(u) && u != unit));
+        sea.getMatches(
+            Matches.sharesCarriersWith(unit.getOwner()).and(u -> !isOnPatrol(u) && u != unit));
     return AirMovementValidator.hasCarrierFor(unit, friendly)
         ? AirMovementValidator.carrierCapacity(friendly, sea)
             - AirMovementValidator.carrierCost(friendly)

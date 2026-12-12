@@ -1836,23 +1836,31 @@ Round 10,000 reached in a battle. Something must be wrong. Please report this to
     }
     final Collection<Unit> dependentAir =
         CollectionUtils.getMatches(getDependentUnits(defendingUnits), unscrambledAir);
-    int room =
-        AirMovementValidator.carrierCapacity(defendingUnits, battleSite)
-            - AirMovementValidator.carrierCost(dependentAir);
-    final List<Unit> landed = CollectionUtils.getMatches(defendingUnits, Matches.unitIsNotAir());
-    landed.addAll(dependentAir);
-    // find out what we must remove by removing all the air that can land on carriers from
-    // defendingAir
-    for (final Unit currentUnit : AirMovementValidator.choosiestFirst(defendingAir)) {
-      if (!Matches.unitCanLandOnCarrier().test(currentUnit)) {
-        defendingAir.remove(currentUnit);
-        continue;
-      }
-      final int cost = currentUnit.getUnitAttachment().getCarrierCost();
-      if (cost <= room && AirMovementValidator.hasCarrierFor(currentUnit, landed)) {
-        room -= cost;
-        landed.add(currentUnit);
-        defendingAir.remove(currentUnit);
+    for (final List<Unit> group :
+        AirMovementValidator.groupsSharingCarriers(gameData, defendingUnits)) {
+      final Collection<Unit> dependentHere =
+          CollectionUtils.getMatches(
+              dependentAir, Matches.sharesCarriersWith(group.getFirst().getOwner()));
+      int room =
+          AirMovementValidator.carrierCapacity(group, battleSite)
+              - AirMovementValidator.carrierCost(dependentHere);
+      final List<Unit> landed = CollectionUtils.getMatches(group, Matches.unitIsNotAir());
+      landed.addAll(dependentHere);
+      // find out what we must remove by removing all the air that can land on carriers from
+      // defendingAir
+      for (final Unit currentUnit :
+          AirMovementValidator.choosiestFirst(
+              CollectionUtils.getMatches(group, defendingAir::contains))) {
+        if (!Matches.unitCanLandOnCarrier().test(currentUnit)) {
+          defendingAir.remove(currentUnit);
+          continue;
+        }
+        final int cost = currentUnit.getUnitAttachment().getCarrierCost();
+        if (cost <= room && AirMovementValidator.hasCarrierFor(currentUnit, landed)) {
+          room -= cost;
+          landed.add(currentUnit);
+          defendingAir.remove(currentUnit);
+        }
       }
     }
     if (defendingAir.isEmpty()) {

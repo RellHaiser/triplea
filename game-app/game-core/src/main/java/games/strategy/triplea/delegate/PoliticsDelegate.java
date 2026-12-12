@@ -430,6 +430,7 @@ public class PoliticsDelegate extends BaseTripleADelegate implements IPoliticsDe
       bridge.addChange(change);
     }
     newWarDeclared |= chainAlliancesTogether(bridge);
+    Alignment.update(bridge);
     if (newWarDeclared) {
       BattleDelegate.setUpBattlesForChangedRelationships(
           MoveDelegate.getBattleTracker(getData()), bridge);

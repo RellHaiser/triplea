@@ -88,9 +88,9 @@ final class EditValidator {
           }
           // Set up matches
           final Predicate<Unit> friendlyCarriers =
-              Matches.unitIsCarrier().and(Matches.alliedUnit(player));
+              Matches.unitIsCarrier().and(Matches.sharesCarriersWith(player));
           final Predicate<Unit> friendlyAirUnits =
-              Matches.unitIsAir().and(Matches.alliedUnit(player));
+              Matches.unitIsAir().and(Matches.sharesCarriersWith(player));
           final List<List<Unit>> unitPartitions =
               territory.partitionUnitsBy(List.of(friendlyCarriers, friendlyAirUnits));
           // Determine transport capacity

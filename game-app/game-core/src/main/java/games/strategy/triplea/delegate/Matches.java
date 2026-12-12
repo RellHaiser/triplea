@@ -601,7 +601,21 @@ public final class Matches {
   }
 
   public static Predicate<Unit> unitIsAlliedCarrier(final GamePlayer player) {
-    return u -> u.getUnitAttachment().getCarrierCapacity() != -1 && player.isAllied(u.getOwner());
+    final Predicate<Unit> sharesCarriers = sharesCarriersWith(player);
+    return u -> u.getUnitAttachment().getCarrierCapacity() != -1 && sharesCarriers.test(u);
+  }
+
+  /**
+   * The units whose carriers {@code player}'s aircraft may use, and whose aircraft may use its own:
+   * those of {@code player} and its allies, or with "Aircraft Use Only Own Carriers" only those of
+   * its nation ({@link StagedTechnology#sharing}).
+   */
+  public static Predicate<Unit> sharesCarriersWith(final GamePlayer player) {
+    if (!Properties.getAircraftUseOnlyOwnCarriers(player.getData().getProperties())) {
+      return alliedUnit(player);
+    }
+    final Set<GamePlayer> nation = StagedTechnology.sharing(player);
+    return u -> nation.contains(u.getOwner());
   }
 
   public static Predicate<Unit> unitCanBeTransported() {

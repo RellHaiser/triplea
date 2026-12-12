@@ -24,6 +24,7 @@ import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.Alignment;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
@@ -680,7 +681,8 @@ public class BattleTracker implements Serializable {
         // if the original owner is the current owner, and the current owner is our enemy or
         // canTakeOver, then we do not worry about this.
         (isTerritoryOwnerAnEnemy
-                && isTerritoryOrigOwnerAllied
+                && (isTerritoryOrigOwnerAllied
+                    || (optionalTerrOrigOwner.isPresent() && Alignment.inUse(data)))
                 && !optionalTerrOrigOwner.get().equals(territory.getOwner()))
             ? getNewOwnerForTakeOver(territory, gamePlayer, optionalTerrOrigOwner.get(), data)
             : gamePlayer;
@@ -723,6 +725,10 @@ public class BattleTracker implements Serializable {
       }
     }
     captureOrDestroyUnits(territory, gamePlayer, newOwner, bridge, changeTracker);
+    if (isTerritoryOwnerAnEnemy) {
+      Alignment.moveOutNonParticipants(
+          bridge, territory, gamePlayer, change -> addChange(bridge, changeTracker, change));
+    }
     // is this territory our capitol or a capitol of our ally
     // Also check to make sure playerAttachment even HAS a capital to fix abend
     if (isTerritoryOwnerAnEnemy
@@ -743,6 +749,9 @@ public class BattleTracker implements Serializable {
 
   private static GamePlayer getNewOwnerForTakeOver(
       Territory territory, GamePlayer gamePlayer, GamePlayer terrOrigOwner, GameData data) {
+    if (Alignment.inUse(data)) {
+      return Alignment.ownerAfterCapture(data, territory, gamePlayer, terrOrigOwner);
+    }
     GamePlayer newOwner = gamePlayer;
     final List<Territory> capitalsListOwned =
         TerritoryAttachment.getAllCurrentlyOwnedCapitals(terrOrigOwner, data.getMap());

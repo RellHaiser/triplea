@@ -1773,7 +1773,8 @@ public class MovePanel extends AbstractMovePanel {
     for (final Territory sea : data.getMap().getTerritories()) {
       if (!sea.isWater()
           || (nonCombat
-              && !sea.anyUnitsMatch(Matches.unitIsCarrier().and(Matches.alliedUnit(player))))) {
+              && !sea.anyUnitsMatch(
+                  Matches.unitIsCarrier().and(Matches.sharesCarriersWith(player))))) {
         continue;
       }
       final Map<UnitType, List<Unit>> aircraft = new LinkedHashMap<>();

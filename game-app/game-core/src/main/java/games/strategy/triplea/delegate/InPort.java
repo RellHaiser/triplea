@@ -398,7 +398,7 @@ public final class InPort {
     }
     int capacity = 0;
     int needed = 0;
-    for (final Unit u : sea.getMatches(Matches.isUnitAllied(player))) {
+    for (final Unit u : sea.getMatches(Matches.sharesCarriersWith(player))) {
       final UnitAttachment ua = u.getUnitAttachment();
       if (Matches.unitIsCarrier().test(u) && !ships.contains(u)) {
         capacity += ua.getCarrierCapacity();

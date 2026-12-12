@@ -90,6 +90,11 @@ public class PlayerAttachment extends DefaultAttachment {
 
   // Lend-lease (e.g. Global War 1936 rules 8.7, 12.4; LendLease): a Major Power sends it
   @Getter private boolean majorPower = false;
+  // allied with the other players of its alliance that have this as soon as they are at war with
+  // the same Major Power (Alignment)
+  @Getter private boolean alignsInAlliance = false;
+  // the player has surrendered when its enemies have all of these (Alignment); none: never
+  private @Nullable Set<Territory> surrendersWithout = null;
   // to whom the player may send Lend-lease: "recipient:condition", recipient "*" for any other
   // player; condition yes, no, atWar (the recipient is at war with a Major Power) or group:<name>
   // (one sender of the player's alliance per round for the group's recipients)
@@ -217,6 +222,26 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void setMajorPower(final Boolean value) {
     majorPower = value;
+  }
+
+  private void setAlignsInAlliance(final Boolean value) {
+    alignsInAlliance = value;
+  }
+
+  private void setSurrendersWithout(final String value) throws GameParseException {
+    surrendersWithout = parseTerritories("surrendersWithout", value);
+  }
+
+  private void setSurrendersWithout(final Set<Territory> value) {
+    surrendersWithout = value;
+  }
+
+  public Set<Territory> getSurrendersWithout() {
+    return surrendersWithout == null ? Set.of() : surrendersWithout;
+  }
+
+  private void resetSurrendersWithout() {
+    surrendersWithout = null;
   }
 
   private void setLendLease(final String value) throws GameParseException {
@@ -478,15 +503,20 @@ public class PlayerAttachment extends DefaultAttachment {
   }
 
   private void setHomeCountry(final String value) throws GameParseException {
+    homeCountry = parseTerritories("homeCountry", value);
+  }
+
+  private Set<Territory> parseTerritories(final String option, final String value)
+      throws GameParseException {
     final Set<Territory> territories = new HashSet<>();
     for (final String name : splitOnColon(value)) {
       final Territory t = getData().getMap().getTerritoryOrNull(name);
       if (t == null) {
-        throw new GameParseException("homeCountry: no territory called " + name + thisErrorMsg());
+        throw new GameParseException(option + ": no territory called " + name + thisErrorMsg());
       }
       territories.add(t);
     }
-    homeCountry = territories;
+    return territories;
   }
 
   private void setHomeCountry(final Set<Territory> value) {
@@ -945,6 +975,20 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setMajorPower,
                   this::isMajorPower,
                   () -> false));
+      case "alignsInAlliance" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setAlignsInAlliance,
+                  this::isAlignsInAlliance,
+                  () -> false));
+      case "surrendersWithout" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setSurrendersWithout,
+                  this::setSurrendersWithout,
+                  this::getSurrendersWithout,
+                  this::resetSurrendersWithout));
       case "lendLease" ->
           Optional.of(
               MutableProperty.of(

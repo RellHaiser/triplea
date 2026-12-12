@@ -48,7 +48,9 @@ import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
+import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.AirPatrol;
+import games.strategy.triplea.delegate.Alignment;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.ConvoyLines;
@@ -114,6 +116,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -232,6 +235,10 @@ class Gw1936SmokeTest {
     final List<String> majors =
         List.of("Germany", "Italy", "Japan", "USSR", "Great_Britain", "France", "USA");
     for (final GamePlayer player : data.getPlayerList().getPlayers()) {
+      final Set<GamePlayer> aligned = data.getRelationshipTracker().getAllies(player, false);
+      if (!aligned.isEmpty()) {
+        log.info("GW1936 summary: {} is Aligned with {}", player.getName(), aligned);
+      }
       for (final GamePlayer target : PlayerAttachment.getDeclaredWarOn(player)) {
         log.info("GW1936 summary: {} declared war on {}", player.getName(), target.getName());
         assertThat(data.getRelationshipTracker().isAtWar(player, target)).isTrue();
@@ -6335,6 +6342,174 @@ class Gw1936SmokeTest {
     assertThat(List.of("KMT", "CCP", "Warlord_Yunnan", "Warlord_Sinkiang"))
         .allMatch(name -> japan.isAtWar(player(japan, name)));
     assertThat(mayDeclareWar(data, "Japan", "China")).isFalse();
+  }
+
+  /** Rule 4.6: members of an Alliance are Aligned once at war with the same Major Power. */
+  @Test
+  void alliancesAlignAtWarWithTheSameMajorPower() {
+    final GameData data = alignmentData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer france = player(germany, "France");
+    final GamePlayer usa = player(germany, "USA");
+    final GamePlayer italy = player(germany, "Italy");
+    final GamePlayer japan = player(germany, "Japan");
+    declare(data, "Germany", "British_Commonwealth");
+    assertThat(britain.isAllied(france)).isFalse();
+    declare(data, "Germany", "France");
+    assertThat(List.of("Great_Britain", "FEC", "ANZAC"))
+        .allMatch(name -> france.isAllied(player(france, name)));
+    assertThat(britain.isAllied(usa)).as("the USA is at peace").isFalse();
+    assertThat(germany.isAllied(italy)).isFalse();
+    declare(data, "Italy", "France");
+    assertThat(germany.isAllied(italy)).isTrue();
+    declare(data, "Japan", "China");
+    declare(data, "Germany", "China");
+    assertThat(germany.isAllied(japan)).as("China is not a Major Power").isFalse();
+    declare(data, "Japan", "USA");
+    assertThat(britain.isAllied(usa)).as("no common enemy").isFalse();
+    declare(data, "Japan", "British_Commonwealth");
+    assertThat(britain.isAllied(usa)).isTrue();
+    assertThat(france.isAllied(usa)).as("France is not at war with Japan").isFalse();
+    assertThat(germany.isAllied(japan)).isTrue();
+    assertThat(italy.isAllied(japan)).as("Italy is not at war with them").isFalse();
+    assertThat(usa.isAllied(player(usa, "KMT"))).as("a Minor Power until evolved").isFalse();
+  }
+
+  /** Rule 4.6: "Aircraft may not utilize Carriers from another Major Power." */
+  @Test
+  void aircraftUseOnlyTheirOwnCarriers() {
+    final GameData data = alignmentData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer france = player(germany, "France");
+    declare(data, "Germany", "British_Commonwealth");
+    declare(data, "Germany", "France");
+    final Territory a20 = emptySea(data, "A20");
+    create(data, a20, britain, "fleet_carrier", 1);
+    final List<Unit> french = fighterType(data).create(1, france);
+    final List<Unit> british = fighterType(data).create(1, britain);
+    final List<Unit> anzac = fighterType(data).create(1, player(germany, "ANZAC"));
+    assertThat(AirMovementValidator.canLand(british, a20, britain, data)).isTrue();
+    assertThat(AirMovementValidator.canLand(anzac, a20, anzac.get(0).getOwner(), data))
+        .as("the Commonwealth is one Major Power")
+        .isTrue();
+    assertThat(AirMovementValidator.canLand(french, a20, france, data)).isFalse();
+
+    // nor do carriers carry the other nation's aircraft along; battles count room by nation
+    create(data, a20, france, "fleet_carrier", 1);
+    data.performChange(ChangeFactory.addUnits(a20, french));
+    assertThat(MoveValidator.carrierMustMoveWith(a20, britain)).isEmpty();
+    final List<List<Unit>> groups =
+        AirMovementValidator.groupsSharingCarriers(data, a20.getUnits());
+    assertThat(groups).hasSize(2);
+    assertThat(groups).allMatch(g -> g.stream().map(Unit::getOwner).distinct().count() == 1);
+  }
+
+  private static UnitType fighterType(final GameData data) {
+    return data.getUnitTypeList().getUnitTypeOrThrow("fighter");
+  }
+
+  /**
+   * Rule 0.3: units in an Aligned land zone that a nation they are not at war with attacks take no
+   * part, and move to the nearest Friendly land zone when it is captured.
+   */
+  @Test
+  void unitsNotAtWarWithTheAttackerTakeNoPart() {
+    for (final boolean defended : List.of(false, true)) {
+      final GameData data = alignmentData();
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      final GamePlayer britain = player(germany, "Great_Britain");
+      final GamePlayer france = player(germany, "France");
+      declare(data, "Italy", "British_Commonwealth");
+      declare(data, "Italy", "France");
+      declare(data, "Germany", "France");
+      assertThat(britain.isAllied(france)).isTrue();
+      final Territory picardy = territory(data, "Picardy");
+      final Territory normandy = territory(data, "Normandy");
+      final Territory a22 = emptySea(data, "A22");
+      for (final Territory t : List.of(picardy, normandy)) {
+        data.performChange(
+            ChangeFactory.removeUnits(t, t.getMatches(Matches.unitIsNotInfrastructure())));
+      }
+      data.performChange(ChangeFactory.changeOwner(picardy, germany));
+      final List<Unit> attackers = create(data, picardy, germany, "infantry", 3);
+      final List<Unit> guests = create(data, normandy, britain, "infantry", 2);
+      final List<Unit> ships = inPort(data, normandy, a22, britain, "destroyer", 1);
+      final List<Unit> french =
+          defended ? create(data, normandy, france, "infantry", 1) : List.of();
+      final IDelegateBridge bridge = bridge(data, germany, 0);
+      remote(bridge);
+      final MoveDelegate moves = combatMove(data, bridge, germany);
+      assertThat(moves.performMove(new MoveDescription(attackers, new Route(picardy, normandy))))
+          .isEmpty();
+      if (defended) {
+        assertThat(normandy.getUnits()).containsAll(guests);
+        moves.end();
+        fightAt(data, bridge, germany, normandy);
+      }
+      assertThat(normandy.getOwner()).isEqualTo(germany);
+      assertThat(normandy.getUnits()).noneMatch(french::contains);
+      assertThat(normandy.getUnits()).doesNotContainAnyElementsOf(guests);
+      assertThat(data.getMap().getTerritories())
+          .filteredOn(t -> t.getUnits().containsAll(guests))
+          .as("the nearest Friendly land zone")
+          .singleElement()
+          .matches(t -> t.isOwnedBy(france) && data.getMap().getDistance(normandy, t) == 1);
+      assertThat(a22.getUnits()).as("put to sea").containsAll(ships);
+      assertThat(ships).noneMatch(InPort::isInPort);
+      if (!defended) {
+        moves.undoMove(0);
+        assertThat(normandy.getOwner()).isEqualTo(france);
+        assertThat(normandy.getUnits()).containsAll(guests).containsAll(ships);
+        assertThat(ships).allMatch(InPort::isInPort);
+      }
+    }
+  }
+
+  /** Rule 10.10.1: liberated land zones go back to the Major Power that Originally owned them. */
+  @Test
+  void liberatedLandZonesGoBack() {
+    final GameData data = alignmentData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer usa = player(germany, "USA");
+    final GamePlayer france = player(germany, "France");
+    final GamePlayer fec = player(germany, "FEC");
+    for (final String target : List.of("British_Commonwealth", "France", "USA", "Poland")) {
+      declare(data, "Germany", target);
+    }
+    final IDelegateBridge bridge = bridge(data, usa, 0);
+    final BattleTracker tracker = AbstractMoveDelegate.getBattleTracker(data);
+    final Function<String, GamePlayer> liberate =
+        name -> {
+          final Territory t = territory(data, name);
+          data.performChange(ChangeFactory.changeOwner(t, germany));
+          tracker.takeOver(t, usa, bridge, null, List.of());
+          return t.getOwner();
+        };
+    assertThat(liberate.apply("Scotland"))
+        .extracting(GamePlayer::getName)
+        .isEqualTo("Great_Britain");
+    assertThat(liberate.apply("Picardy")).isEqualTo(france);
+    assertThat(liberate.apply("Warsaw")).as("Originally a Minor Power's").isEqualTo(usa);
+    // London alone is not a surrender
+    data.performChange(ChangeFactory.changeOwner(territory(data, "London"), germany));
+    assertThat(liberate.apply("Scotland"))
+        .extracting(GamePlayer::getName)
+        .isEqualTo("Great_Britain");
+    assertThat(liberate.apply("Calcutta")).isEqualTo(fec);
+    // France has surrendered without Paris, and is back with it
+    final Territory paris = territory(data, "Paris");
+    data.performChange(ChangeFactory.changeOwner(paris, germany));
+    assertThat(liberate.apply("Picardy")).isEqualTo(usa);
+    assertThat(liberate.apply("Paris")).isEqualTo(france);
+    assertThat(territory(data, "Picardy").getOwner()).isEqualTo(france);
+  }
+
+  private static GameData alignmentData() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Alignment.inUse(data), "the Alignment rules only");
+    return data;
   }
 
   private static GamePlayer player(final GamePlayer any, final String name) {

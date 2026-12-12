@@ -1864,7 +1864,7 @@ public class MoveValidator {
     // we want to get all air units that are owned by our allies but not those that can land on a
     // carrier
     final Predicate<Unit> friendlyNotOwnedAir =
-        Matches.alliedUnit(player)
+        Matches.sharesCarriersWith(player)
             .and(Matches.unitIsOwnedBy(player).negate())
             .and(Matches.unitCanLandOnCarrier())
             .and(u -> !AirPatrol.isOnPatrol(u));
@@ -1875,7 +1875,7 @@ public class MoveValidator {
     // remove air that can be carried by allied
     final Predicate<Unit> friendlyNotOwnedCarrier =
         Matches.unitIsCarrier()
-            .and(Matches.alliedUnit(player))
+            .and(Matches.sharesCarriersWith(player))
             .and(Matches.unitIsOwnedBy(player).negate())
             .and(u -> !InPort.isInPort(u));
     final Collection<Unit> alliedCarrier =

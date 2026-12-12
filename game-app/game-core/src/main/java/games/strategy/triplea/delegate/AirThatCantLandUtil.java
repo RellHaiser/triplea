@@ -48,7 +48,9 @@ public class AirThatCantLandUtil {
         Matches.territoryHasAlliedIsFactoryOrCanProduceUnits(player);
     for (final Territory current : getTerritoriesWhereAirCantLand(player)) {
       final Predicate<Unit> ownedAir =
-          Matches.unitIsAir().and(Matches.alliedUnit(player)).and(u -> !AirPatrol.isOnPatrol(u));
+          Matches.unitIsAir()
+              .and(Matches.sharesCarriersWith(player))
+              .and(u -> !AirPatrol.isOnPatrol(u));
       final Collection<Unit> air = current.getMatches(ownedAir);
       final boolean hasNeighboringFriendlyFactory =
           !map.getNeighbors(current, hasNeighboringFriendlyFactoryMatch).isEmpty();
@@ -68,7 +70,7 @@ public class AirThatCantLandUtil {
       toRemove.addAll(airUnits);
     } else { // on water we may just no have enough carriers
       // find the carrier capacity
-      final Collection<Unit> carriers = territory.getMatches(Matches.alliedUnit(player));
+      final Collection<Unit> carriers = territory.getMatches(Matches.sharesCarriersWith(player));
       int capacity = AirMovementValidator.carrierCapacity(carriers, territory);
       final List<Unit> landed = new ArrayList<>(carriers);
       landed.removeAll(airUnits);

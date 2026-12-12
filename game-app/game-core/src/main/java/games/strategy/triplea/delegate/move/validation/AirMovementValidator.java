@@ -18,6 +18,7 @@ import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.Screening;
+import games.strategy.triplea.delegate.StagedTechnology;
 import games.strategy.triplea.delegate.data.MoveValidationResult;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -77,7 +78,7 @@ public final class AirMovementValidator {
     final Predicate<Unit> airAlliedNotOwned =
         Matches.unitIsOwnedBy(player)
             .negate()
-            .and(Matches.isUnitAllied(player))
+            .and(Matches.sharesCarriersWith(player))
             .and(Matches.unitIsAir())
             .and(Matches.unitCanLandOnCarrier())
             .and(u -> !AirPatrol.isOnPatrol(u));
@@ -210,7 +211,7 @@ public final class AirMovementValidator {
     final Predicate<Unit> carrierAlliedNotOwned =
         Matches.unitIsOwnedBy(player)
             .negate()
-            .and(Matches.isUnitAllied(player))
+            .and(Matches.sharesCarriersWith(player))
             .and(Matches.unitIsCarrier());
     final boolean landAirOnNewCarriers =
         Properties.getLhtrCarrierProductionRules(data.getProperties())
@@ -266,14 +267,14 @@ public final class AirMovementValidator {
     final Predicate<Unit> alliedNotOwnedAirMatch =
         Matches.unitIsOwnedBy(player)
             .negate()
-            .and(Matches.isUnitAllied(player))
+            .and(Matches.sharesCarriersWith(player))
             .and(Matches.unitIsAir())
             .and(Matches.unitCanLandOnCarrier())
             .and(u -> !AirPatrol.isOnPatrol(u));
     final Predicate<Unit> alliedNotOwnedCarrierMatch =
         Matches.unitIsOwnedBy(player)
             .negate()
-            .and(Matches.isUnitAllied(player))
+            .and(Matches.sharesCarriersWith(player))
             .and(Matches.unitIsCarrier());
     final Territory routeEnd = route.getEnd();
     final boolean areNeutralsPassableByAir = areNeutralsPassableByAir(data);
@@ -881,7 +882,24 @@ public final class AirMovementValidator {
   /** The friendly units in {@code territory}, without aircraft on Maritime Air Patrol. */
   public static Collection<Unit> getFriendly(
       final Territory territory, final GamePlayer player, final GameState data) {
-    return territory.getMatches(Matches.alliedUnit(player).and(u -> !AirPatrol.isOnPatrol(u)));
+    return territory.getMatches(
+        Matches.sharesCarriersWith(player).and(u -> !AirPatrol.isOnPatrol(u)));
+  }
+
+  /** {@code units} in groups that use each other's carriers; all together if allies share them. */
+  public static List<List<Unit>> groupsSharingCarriers(
+      final GameState data, final Collection<Unit> units) {
+    if (!Properties.getAircraftUseOnlyOwnCarriers(data.getProperties())) {
+      return List.of(new ArrayList<>(units));
+    }
+    return new ArrayList<>(
+        units.stream()
+            .collect(
+                Collectors.groupingBy(
+                    u -> StagedTechnology.sharing(u.getOwner()),
+                    LinkedHashMap::new,
+                    Collectors.toList()))
+            .values());
   }
 
   private static boolean areNeutralsPassableByAir(final GameState data) {

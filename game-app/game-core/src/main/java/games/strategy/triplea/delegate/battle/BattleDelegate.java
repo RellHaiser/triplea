@@ -1338,7 +1338,18 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
             || Properties.getSurvivingAirMoveToLand(data.getProperties());
     final Predicate<Unit> alliedDefendingAir =
         Matches.unitIsAir().and(Matches.unitWasScrambled().negate());
+    final boolean onlyOwnCarriers = Properties.getAircraftUseOnlyOwnCarriers(data.getProperties());
+    // with it, each nation's aircraft land by themselves
+    final List<Entry<Territory, Collection<Unit>>> toLand = new ArrayList<>();
     for (final Entry<Territory, Collection<Unit>> entry : defendingAirThatCanNotLand.entrySet()) {
+      if (onlyOwnCarriers && entry.getValue() != null) {
+        AirMovementValidator.groupsSharingCarriers(data, entry.getValue())
+            .forEach(group -> toLand.add(Map.entry(entry.getKey(), group)));
+      } else {
+        toLand.add(entry);
+      }
+    }
+    for (final Entry<Territory, Collection<Unit>> entry : toLand) {
       final Territory battleSite = entry.getKey();
       final Collection<Unit> defendingAir = entry.getValue();
       if (defendingAir == null || defendingAir.isEmpty()) {
@@ -1348,7 +1359,10 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       if (defendingAir.isEmpty()) {
         continue;
       }
-      final GamePlayer defender = AbstractBattle.findDefender(battleSite, player, data);
+      final GamePlayer defender =
+          onlyOwnCarriers
+              ? CollectionUtils.getAny(defendingAir).getOwner()
+              : AbstractBattle.findDefender(battleSite, player, data);
       // Get all land territories where we can land
       final Set<Territory> neighbors = data.getMap().getNeighbors(battleSite);
       final Predicate<Territory> alliedLandTerritories =
@@ -1364,9 +1378,10 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
           CollectionUtils.getMatches(neighbors, neighboringSeaZonesWithAlliedUnits);
       // Set up match criteria for allied carriers
       final Predicate<Unit> alliedCarrier =
-          Matches.unitIsCarrier().and(Matches.alliedUnit(defender));
+          Matches.unitIsCarrier().and(Matches.sharesCarriersWith(defender));
       // Set up match criteria for allied planes
-      final Predicate<Unit> alliedPlane = Matches.unitIsAir().and(Matches.alliedUnit(defender));
+      final Predicate<Unit> alliedPlane =
+          Matches.unitIsAir().and(Matches.sharesCarriersWith(defender));
       // See if neighboring carriers have any capacity available
       for (final Territory currentTerritory : areSeaNeighbors) {
         // get the capacity of the carriers and cost of fighters
@@ -1866,13 +1881,14 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
               AirMovementValidator.carrierCost(
                   t.getUnitCollection()
                       .getMatches(
-                          Matches.unitCanLandOnCarrier().and(Matches.alliedUnit(alliedPlayer))));
+                          Matches.unitCanLandOnCarrier()
+                              .and(Matches.sharesCarriersWith(alliedPlayer))));
         } else {
           carrierCapacity -= carrierCostForCurrentTerr;
         }
         if (carrierCapacity < carrierCost
             || !AirMovementValidator.hasCarrierFor(
-                strandedAir, t.getMatches(Matches.alliedUnit(alliedPlayer)))) {
+                strandedAir, t.getMatches(Matches.sharesCarriersWith(alliedPlayer)))) {
           waterIter.remove();
         }
       }

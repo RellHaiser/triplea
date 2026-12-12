@@ -187,7 +187,9 @@ public class ScrambleLogic {
         u ->
             ua.getScrambles().contains(u.getType())
                 && u.getOwner().isAtWar(player)
-                && u.getOwner().isAllied(base.getOwner())
+                && (Matches.unitIsCarrier().test(base)
+                    ? Matches.sharesCarriersWith(base.getOwner()).test(u)
+                    : u.getOwner().isAllied(base.getOwner()))
                 && !u.getWasScrambled()
                 && !u.getWasInAirBattle()
                 && Matches.unitIsNotDisabled().test(u)
