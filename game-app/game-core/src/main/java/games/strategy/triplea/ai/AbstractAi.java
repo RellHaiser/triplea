@@ -348,6 +348,16 @@ public abstract class AbstractAi extends AbstractBasePlayer {
     return false;
   }
 
+  /** Declines declarations of war asked about outside its own politics step. */
+  @Override
+  public int chooseDeclarationOfWar(
+      final String question,
+      final List<String> options,
+      final @Nullable Territory zone,
+      final Collection<Unit> arriving) {
+    return -1;
+  }
+
   // TODO: This really needs to be rewritten with some basic logic
   @Override
   public boolean acceptAction(

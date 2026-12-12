@@ -215,6 +215,17 @@ public interface Player extends IRemote {
    * @param from - the territory containing the factory
    * @return - the fighters to move
    */
+  /**
+   * Asks whether to make one of the declarations of war {@code options} (their descriptions).
+   * {@code zone} is where units arrive that the question is about, {@code arriving} the units; null
+   * and empty when it is not about a move.
+   *
+   * @return the index of the declaration to make, or -1 for none.
+   */
+  @RemoteActionCode(31)
+  int chooseDeclarationOfWar(
+      String question, List<String> options, @Nullable Territory zone, Collection<Unit> arriving);
+
   @RemoteActionCode(7)
   Collection<Unit> getNumberOfFightersToMoveToNewCarrier(
       Collection<Unit> fightersThatCanBeMoved, Territory from);

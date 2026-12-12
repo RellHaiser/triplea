@@ -32,6 +32,7 @@ public abstract class BaseTripleADelegate extends AbstractDelegate {
       triggerWhenTriggerAttachments(TriggerAttachment.BEFORE);
       Alignment.update(bridge);
       TriggerAttachment.fireImmediateTriggers(bridge);
+      Declarations.atSafePoint(bridge);
     }
   }
 
@@ -49,6 +50,7 @@ public abstract class BaseTripleADelegate extends AbstractDelegate {
       triggerWhenTriggerAttachments(TriggerAttachment.AFTER);
       Alignment.update(bridge);
       TriggerAttachment.fireImmediateTriggers(bridge);
+      Declarations.atSafePoint(bridge);
     }
     // these should probably be somewhere else, but we are relying on the fact that reloading a save
     // go into the start

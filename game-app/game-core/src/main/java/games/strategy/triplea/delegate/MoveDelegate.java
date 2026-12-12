@@ -777,6 +777,21 @@ public class MoveDelegate extends AbstractMoveDelegate {
       return Optional.empty();
     }
 
+    // nations at peace that the units meet may go to war (rules 0.3, 9.1)
+    final Declarations.Entry entry =
+        railRoute.isPresent()
+                || navalRoute.isPresent()
+                || crossing.isPresent()
+                || EditDelegate.getEditMode(data.getProperties())
+                || !GameStepPropertiesHelper.isCombatMove(data)
+            ? null
+            : Declarations.onEntry(bridge, player, requestedMove, validator, movesToUndo);
+    if (entry != null && entry.error() != null) {
+      Declarations.atSafePoint(bridge);
+      return Optional.of(entry.error());
+    }
+    final MoveDescription enteredMove = entry == null ? requestedMove : entry.move();
+
     // enemy submarines and aircraft on patrol may engage it on the way
     final ReactionCombat.Outcome reaction =
         railRoute.isPresent()
@@ -784,7 +799,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
                 || crossing.isPresent()
                 || EditDelegate.getEditMode(data.getProperties())
             ? null
-            : ReactionCombat.resolve(bridge, player, requestedMove);
+            : ReactionCombat.resolve(bridge, player, enteredMove);
     if (reaction != null) {
       movesToUndo.stream()
           .filter(m -> m.getUnits().stream().anyMatch(reaction.participants()::contains))
@@ -794,7 +809,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
         return Optional.empty();
       }
     }
-    final MoveDescription remaining = reaction == null ? requestedMove : reaction.move();
+    final MoveDescription remaining = reaction == null ? enteredMove : reaction.move();
 
     // do the move; a raider slipping through enemy sea zones may be caught on the way
     final Route slipped =
@@ -854,6 +869,9 @@ public class MoveDelegate extends AbstractMoveDelegate {
     if (reaction != null) {
       currentMove.setCantUndo(reaction.reasonCantUndo());
     }
+    if (entry != null && entry.war()) {
+      currentMove.setCantUndo("War was declared");
+    }
     if (slipped != null) {
       currentMove.setCantUndo("The raider made a Battlecruiser die roll");
       if (!slipped.equals(remaining.getRoute())) {
@@ -868,6 +886,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
             bridge, player, route, move.getUnits(), coastalShots)) {
       currentMove.setCantUndo("Coastal artillery fired at the ships");
     }
+    Declarations.atSafePoint(bridge);
     return Optional.empty();
   }
 

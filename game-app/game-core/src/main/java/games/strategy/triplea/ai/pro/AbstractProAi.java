@@ -25,6 +25,7 @@ import games.strategy.triplea.ai.pro.util.ProAirPatrol;
 import games.strategy.triplea.ai.pro.util.ProBattleUtils;
 import games.strategy.triplea.ai.pro.util.ProCasualtyUtils;
 import games.strategy.triplea.ai.pro.util.ProConvoyRaids;
+import games.strategy.triplea.ai.pro.util.ProDeclarations;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProEscorts;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
@@ -171,6 +172,23 @@ public abstract class AbstractProAi extends AbstractAi {
    * actually being able to run properly. This method should take care of that.
    */
   protected abstract void prepareData(GameData data);
+
+  /**
+   * Declares war on a nation whose units arrive where its own are, when that nation is already at
+   * war with one of its friends and its units there are at least as strong.
+   */
+  @Override
+  public int chooseDeclarationOfWar(
+      final String question,
+      final List<String> options,
+      final @Nullable Territory zone,
+      final Collection<Unit> arriving) {
+    return zone != null
+            && options.size() == 1
+            && ProDeclarations.shouldDeclare(getGameData(), getGamePlayer(), zone, arriving)
+        ? 0
+        : -1;
+  }
 
   @Override
   protected void move(

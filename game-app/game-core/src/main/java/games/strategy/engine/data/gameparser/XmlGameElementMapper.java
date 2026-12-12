@@ -23,6 +23,7 @@ import games.strategy.triplea.attachments.UnitSupportAttachment;
 import games.strategy.triplea.attachments.UserActionAttachment;
 import games.strategy.triplea.delegate.BidPlaceDelegate;
 import games.strategy.triplea.delegate.BidPurchaseDelegate;
+import games.strategy.triplea.delegate.DiplomacyDelegate;
 import games.strategy.triplea.delegate.EndRoundDelegate;
 import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.InitializationDelegate;
@@ -85,6 +86,7 @@ public final class XmlGameElementMapper {
         .put("BattleDelegate", BattleDelegate::new)
         .put("BidPlaceDelegate", BidPlaceDelegate::new)
         .put("BidPurchaseDelegate", BidPurchaseDelegate::new)
+        .put("DiplomacyDelegate", DiplomacyDelegate::new)
         .put("EndRoundDelegate", EndRoundDelegate::new)
         .put("EndTurnDelegate", EndTurnDelegate::new)
         .put("InitializationDelegate", InitializationDelegate::new)

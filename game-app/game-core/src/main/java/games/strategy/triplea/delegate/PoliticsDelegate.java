@@ -381,6 +381,16 @@ public class PoliticsDelegate extends BaseTripleADelegate implements IPoliticsDe
    * @param paa the political action to change the relationships for
    */
   private void changeRelationships(final PoliticalActionAttachment paa) {
+    changeRelationships(bridge, player, paa);
+  }
+
+  /**
+   * {@code player}'s political action {@code paa} changes the relationships (also when another
+   * player's step is running: Declarations).
+   */
+  static void changeRelationships(
+      final IDelegateBridge bridge, final GamePlayer player, final PoliticalActionAttachment paa) {
+    final GameData data = bridge.getData();
     boolean newWarDeclared = getMyselfOutOfAlliance(paa, player, bridge);
     newWarDeclared |= getNeutralOutOfWarWithAllies(paa, player, bridge);
     final CompositeChange change = new CompositeChange();
@@ -390,7 +400,7 @@ public class PoliticsDelegate extends BaseTripleADelegate implements IPoliticsDe
       final GamePlayer player1 = relationshipChange.player1;
       final GamePlayer player2 = relationshipChange.player2;
       final RelationshipType oldRelation =
-          getData().getRelationshipTracker().getRelationshipType(player1, player2);
+          data.getRelationshipTracker().getRelationshipType(player1, player2);
       final RelationshipType newRelation = relationshipChange.relationshipType;
       if (oldRelation.equals(newRelation)) {
         continue;
@@ -399,7 +409,7 @@ public class PoliticsDelegate extends BaseTripleADelegate implements IPoliticsDe
       bridge
           .getHistoryWriter()
           .addChildToEvent(
-              bridge.getGamePlayer().getName()
+              player.getName()
                   + " succeeds on action: "
                   + MyFormatter.attachmentNameToText(paa.getName())
                   + ": Changing Relationship for "
@@ -410,7 +420,7 @@ public class PoliticsDelegate extends BaseTripleADelegate implements IPoliticsDe
                   + oldRelation.getName()
                   + " to "
                   + newRelation.getName());
-      MoveDelegate.getBattleTracker(getData())
+      MoveDelegate.getBattleTracker(data)
           .addRelationshipChangesThisTurn(player1, player2, oldRelation, newRelation);
       if (isNewWar(oldRelation, newRelation)) {
         newWarDeclared = true;
@@ -431,9 +441,13 @@ public class PoliticsDelegate extends BaseTripleADelegate implements IPoliticsDe
     }
     newWarDeclared |= chainAlliancesTogether(bridge);
     Alignment.update(bridge);
-    if (newWarDeclared) {
+    // with declarations at any time, battles start only before the player's battles
+    if (newWarDeclared && (!Declarations.inUse(data) || Declarations.battlesMayStart(data))) {
       BattleDelegate.setUpBattlesForChangedRelationships(
-          MoveDelegate.getBattleTracker(getData()), bridge);
+          MoveDelegate.getBattleTracker(data), bridge);
+    }
+    if (newWarDeclared && Declarations.inUse(data)) {
+      Declarations.joinDefence(bridge);
     }
     TriggerAttachment.fireImmediateTriggers(bridge);
   }

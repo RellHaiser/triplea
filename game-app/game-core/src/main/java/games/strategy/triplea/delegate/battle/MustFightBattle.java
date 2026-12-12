@@ -415,6 +415,13 @@ public class MustFightBattle extends DependentBattle
     attackingUnits.removeAll(units);
   }
 
+  /** New enemies of the attacker that defend too (Declarations). */
+  public void addDefenders(final Collection<Unit> units) {
+    units.stream()
+        .filter(u -> !defendingUnits.contains(u) && (notEngaged == null || !notEngaged.contains(u)))
+        .forEach(defendingUnits::add);
+  }
+
   void resetDefendingUnits(final GamePlayer attacker) {
     defendingUnits.clear();
     defendingUnits.addAll(battleSite.getMatches(Matches.enemyUnit(attacker)));

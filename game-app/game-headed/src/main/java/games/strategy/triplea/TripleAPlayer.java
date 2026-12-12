@@ -64,6 +64,7 @@ import javax.annotation.Nullable;
 import javax.swing.ButtonModel;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import lombok.Getter;
@@ -788,6 +789,52 @@ public class TripleAPlayer extends AbstractBasePlayer {
   public Territory selectBorderFacing(
       final Unit unit, final Territory zone, final Collection<Territory> candidates) {
     return ui.selectBorderFacing(unit, zone, candidates);
+  }
+
+  @Override
+  public int chooseDeclarationOfWar(
+      final String question,
+      final List<String> options,
+      final @Nullable Territory zone,
+      final Collection<Unit> arriving) {
+    if (options.isEmpty() || getPlayerBridge().isGameOver()) {
+      return -1;
+    }
+    if (zone != null) {
+      ui.getMapPanel().centerOn(zone);
+    }
+    final String title = "Declaration of War: " + getGamePlayer().getName();
+    return Interruptibles.awaitResult(
+            () ->
+                SwingAction.invokeAndWaitResult(
+                    () -> {
+                      if (options.size() == 1) {
+                        return JOptionPane.showConfirmDialog(
+                                    ui,
+                                    question + "\n\n" + options.get(0) + "?",
+                                    title,
+                                    JOptionPane.YES_NO_OPTION,
+                                    JOptionPane.WARNING_MESSAGE)
+                                == JOptionPane.YES_OPTION
+                            ? 0
+                            : -1;
+                      }
+                      final String none = "No declaration";
+                      final List<String> choices = new ArrayList<>(options);
+                      choices.add(none);
+                      final Object chosen =
+                          JOptionPane.showInputDialog(
+                              ui,
+                              question,
+                              title,
+                              JOptionPane.WARNING_MESSAGE,
+                              null,
+                              choices.toArray(),
+                              none);
+                      return chosen == null ? -1 : options.indexOf(chosen);
+                    }))
+        .result
+        .orElse(-1);
   }
 
   @Override

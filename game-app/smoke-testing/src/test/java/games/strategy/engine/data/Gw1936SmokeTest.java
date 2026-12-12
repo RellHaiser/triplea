@@ -28,6 +28,7 @@ import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
 import games.strategy.triplea.ai.pro.util.ProAirPatrol;
 import games.strategy.triplea.ai.pro.util.ProConvoyRaids;
+import games.strategy.triplea.ai.pro.util.ProDeclarations;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProEscorts;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
@@ -57,7 +58,9 @@ import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.ConvoyLines;
 import games.strategy.triplea.delegate.ConvoyRaids;
+import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.Diplomacy;
+import games.strategy.triplea.delegate.DiplomacyDelegate;
 import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.EscortsAndRaiders.Role;
@@ -121,6 +124,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -5930,7 +5934,25 @@ class Gw1936SmokeTest {
         .thenAnswer(
             invocation ->
                 new CasualtyDetails(invocation.getArgument(10, CasualtyList.class), true));
+    // no declarations of war unless a test says so
+    when(remote.chooseDeclarationOfWar(any(), any(), any(), any())).thenReturn(-1);
     return remote;
+  }
+
+  /** Answers the questions about declarations of war: the option {@code answer} gives, or none. */
+  private static void answerDeclarations(
+      final Player remote, final BiFunction<String, List<String>, Integer> answer) {
+    when(remote.chooseDeclarationOfWar(any(), any(), any(), any()))
+        .thenAnswer(i -> answer.apply(i.getArgument(0), i.getArgument(1)));
+  }
+
+  private static int optionStarting(final List<String> options, final String start) {
+    for (int i = 0; i < options.size(); i++) {
+      if (options.get(i).startsWith(start)) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   /** Rule 1.8: canals join their sea zones for those who hold the canal's land zone. */
@@ -6676,6 +6698,200 @@ class Gw1936SmokeTest {
     } finally {
       AiRandom.setSource(null);
     }
+  }
+
+  /**
+   * Rule 5.1: declarations at any time wait for a safe point, and the Attacking player and its
+   * Alliance may declare war first.
+   */
+  @Test
+  void declarationsAtAnyTimeComeAtSafePoints() {
+    for (final boolean germanyFirst : List.of(false, true)) {
+      final GameData data = declarationsData();
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      final GamePlayer ussr = player(germany, "USSR");
+      setShortfall(data, "USSR", 0);
+      final IDelegateBridge bridge = bridge(data, germany, 0);
+      final Player remote = remote(bridge);
+      final List<String> asked = new ArrayList<>();
+      answerDeclarations(
+          remote,
+          (question, options) -> {
+            asked.add(question);
+            return germanyFirst ? optionStarting(options, "Germany: war on USSR") : -1;
+          });
+      final MoveDelegate moves = combatMove(data, bridge, germany);
+      final DiplomacyDelegate diplomacy =
+          (DiplomacyDelegate) data.getDelegate(Declarations.DELEGATE_NAME);
+      diplomacy.setDelegateBridgeAndPlayer(bridge(data, ussr, 0));
+      assertThat(diplomacy.requestWar(player(germany, "Great_Britain"), "nothing")).isNotNull();
+      assertThat(diplomacy.requestWar(ussr, "politicalActionAttachment_USSR_DeclareWar_Germany"))
+          .isNull();
+      assertThat(ussr.isAtWar(germany)).as("not before a safe point").isFalse();
+
+      final Territory berlin = territory(data, "Berlin");
+      final List<Unit> infantry = create(data, berlin, germany, "infantry", 1);
+      final Territory to =
+          data.getMap().getNeighbors(berlin, Matches.isTerritoryOwnedBy(germany)).iterator().next();
+      assertThat(moves.performMove(new MoveDescription(infantry, new Route(berlin, to)))).isEmpty();
+      assertThat(ussr.isAtWar(germany)).isTrue();
+      assertThat(asked).first().asString().contains("USSR intends to declare war on Germany");
+      assertThat(PlayerAttachment.get(germany).getDeclaredWarOn().contains(ussr))
+          .isEqualTo(germanyFirst);
+      assertThat(PlayerAttachment.get(ussr).getDeclaredWarOn().contains(germany))
+          .isEqualTo(!germanyFirst);
+    }
+  }
+
+  /**
+   * Rule 9.1: ships meet a nation of another Alliance at peace only in combat movement; it may then
+   * declare war, and the ships stop there.
+   */
+  @Test
+  void shipsMeetingANationAtPeaceMayStartAWar() {
+    final GameData data = declarationsData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    declare(data, "Germany", "France");
+    setShortfall(data, "Great_Britain", 0);
+    final Territory a16 = emptySea(data, "A16");
+    final Territory a20 = emptySea(data, "A20");
+    final Territory a21 = emptySea(data, "A21");
+    final List<Unit> german = create(data, a16, germany, "destroyer", 1);
+    final List<Unit> british = create(data, a20, britain, "destroyer", 1);
+    final MoveDescription through = new MoveDescription(german, new Route(a16, a20, a21));
+    assertThat(new MoveValidator(data, true).validateMove(through, germany).getError())
+        .contains("only in Combat Movement");
+    data.performChange(ChangeFactory.removeUnits(a20, british));
+    create(data, a20, player(germany, "Netherlands"), "destroyer", 1);
+    assertThat(new MoveValidator(data, true).validateMove(through, germany).isMoveValid())
+        .as("a neutral is in no Alliance")
+        .isTrue();
+    data.performChange(ChangeFactory.removeUnits(a20, List.copyOf(a20.getUnits())));
+    data.performChange(ChangeFactory.addUnits(a20, british));
+
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    final Player remote = remote(bridge);
+    final List<String> asked = new ArrayList<>();
+    answerDeclarations(
+        remote,
+        (question, options) -> {
+          asked.add(question);
+          return question.startsWith("Germany's units enter") ? 0 : -1;
+        });
+    final MoveDelegate moves = combatMove(data, bridge, germany);
+    assertThat(moves.performMove(through)).isEmpty();
+    assertThat(asked).hasSize(2);
+    assertThat(asked.get(0)).startsWith("Your units enter A20");
+    assertThat(britain.isAtWar(germany)).isTrue();
+    assertThat(a20.getUnits()).as("they stop where they meet the new enemy").containsAll(german);
+    assertThat(data.getBattleDelegate().getBattleTracker().getPendingBattles(a20))
+        .singleElement()
+        .satisfies(b -> assertThat(b.getDefendingUnits()).containsAll(british));
+    assertThat(moves.undoMove(0)).isNotNull();
+  }
+
+  /**
+   * Rule 0.3: units of a new enemy join the defence where the Attacker has moved in, but in the
+   * Combat Phase only those of an Alliance already defending there.
+   */
+  @Test
+  void newEnemiesJoinTheDefenceBeforeTheBattles() {
+    for (final boolean combatPhase : List.of(false, true)) {
+      final GameData data = declarationsData();
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      final GamePlayer ussr = player(germany, "USSR");
+      declare(data, "Germany", "France");
+      setShortfall(data, "USSR", 0);
+      final Territory a16 = emptySea(data, "A16");
+      final Territory a20 = emptySea(data, "A20");
+      create(data, a16, germany, "destroyer", 3);
+      create(data, a20, player(germany, "France"), "destroyer", 1);
+      final List<Unit> soviet = create(data, a20, ussr, "destroyer", 1);
+      final IDelegateBridge bridge = bridge(data, germany, 0);
+      remote(bridge);
+      final MoveDelegate moves = combatMove(data, bridge, germany);
+      assertThat(moves.performMove(new MoveDescription(a16.getUnits(), new Route(a16, a20))))
+          .isEmpty();
+      assertThat(ussr.isAtWar(germany)).isFalse();
+      if (combatPhase) {
+        moves.end();
+        data.getSequence().setRoundAndStep(1, "Combat", germany);
+      }
+      final DiplomacyDelegate diplomacy =
+          (DiplomacyDelegate) data.getDelegate(Declarations.DELEGATE_NAME);
+      diplomacy.setDelegateBridgeAndPlayer(bridge(data, ussr, 0));
+      diplomacy.requestWar(ussr, "politicalActionAttachment_USSR_DeclareWar_Germany");
+      Declarations.atSafePoint(bridge);
+      assertThat(ussr.isAtWar(germany)).isTrue();
+      assertThat(data.getBattleDelegate().getBattleTracker().getPendingBattles(a20))
+          .singleElement()
+          .satisfies(
+              b -> assertThat(b.getDefendingUnits().containsAll(soviet)).isEqualTo(!combatPhase));
+    }
+  }
+
+  /** Rule 0.3: units in an Aligned land zone under attack may join in by declaring war. */
+  @Test
+  void bystandersMayDeclareWarToDefend() {
+    final GameData data = declarationsData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer france = player(germany, "France");
+    declare(data, "Italy", "British_Commonwealth");
+    declare(data, "Italy", "France");
+    declare(data, "Germany", "France");
+    final Territory picardy = territory(data, "Picardy");
+    final Territory normandy = territory(data, "Normandy");
+    for (final Territory t : List.of(picardy, normandy)) {
+      data.performChange(
+          ChangeFactory.removeUnits(t, t.getMatches(Matches.unitIsNotInfrastructure())));
+    }
+    data.performChange(ChangeFactory.changeOwner(picardy, germany));
+    final List<Unit> attackers = create(data, picardy, germany, "infantry", 3);
+    final List<Unit> guests = create(data, normandy, britain, "infantry", 2);
+    create(data, normandy, france, "infantry", 1);
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    final Player remote = remote(bridge);
+    answerDeclarations(
+        remote, (question, options) -> question.startsWith("Germany's units enter") ? 0 : -1);
+    final MoveDelegate moves = combatMove(data, bridge, germany);
+    assertThat(moves.performMove(new MoveDescription(attackers, new Route(picardy, normandy))))
+        .isEmpty();
+    assertThat(britain.isAtWar(germany)).isTrue();
+    assertThat(data.getBattleDelegate().getBattleTracker().getPendingBattles(normandy))
+        .singleElement()
+        .satisfies(b -> assertThat(b.getDefendingUnits()).containsAll(guests));
+  }
+
+  /** The AI declares war where it is met only on a nation already at war with its friends. */
+  @Test
+  void aiDeclaresWarWhereItIsStrongEnough() {
+    final GameData data = declarationsData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final Territory a20 = emptySea(data, "A20");
+    create(data, a20, britain, "destroyer", 3);
+    final List<Unit> one = germanyFleet(data, germany, "destroyer", 1);
+    final List<Unit> many = germanyFleet(data, germany, "battleship", 6);
+    assertThat(ProDeclarations.shouldDeclare(data, britain, a20, one)).as("no war yet").isFalse();
+    declare(data, "Italy", "France");
+    declare(data, "Italy", "British_Commonwealth");
+    declare(data, "Germany", "France");
+    assertThat(britain.isAllied(player(germany, "France"))).isTrue();
+    assertThat(ProDeclarations.shouldDeclare(data, britain, a20, one)).isTrue();
+    assertThat(ProDeclarations.shouldDeclare(data, britain, a20, many)).isFalse();
+  }
+
+  private static List<Unit> germanyFleet(
+      final GameData data, final GamePlayer germany, final String type, final int count) {
+    return new ArrayList<>(data.getUnitTypeList().getUnitTypeOrThrow(type).create(count, germany));
+  }
+
+  private static GameData declarationsData() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Declarations.inUse(data), "declarations at any time only");
+    return data;
   }
 
   private static GameData warByMoveData() {

@@ -14,6 +14,7 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.AirPatrol;
+import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.Screening;
@@ -246,6 +247,12 @@ public final class ProMatches {
       if (!isCombatMove
           && navalMayNotNonComIntoControlled
           && Matches.isTerritoryEnemyAndNotUnownedWater(player).test(t)) {
+        return false;
+      }
+      // rule 9.1: ships meet nations at peace only in combat movement
+      if (!isCombatMove
+          && Declarations.inUse(player.getData())
+          && Declarations.hasUnitsAtPeace(player).test(t)) {
         return false;
       }
       final Predicate<Territory> match =

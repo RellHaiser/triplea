@@ -24,6 +24,7 @@ import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.BorderDefenses;
+import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.InPort;
@@ -305,6 +306,12 @@ public class MoveValidator {
     }
     if (InPort.isFromPort(units)) {
       return result.setErrorReturnResult("The units are in port");
+    }
+    if (isNonCombat && !getEditMode(data.getProperties())) {
+      final String atPeace = Declarations.combatMoveNeeded(data, player, units, route);
+      if (atPeace != null) {
+        return result.setErrorReturnResult(atPeace);
+      }
     }
     if (validateFirst(units, route, player, result).hasError()) {
       return result;

@@ -32,6 +32,7 @@ import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.BaseTripleADelegate;
 import games.strategy.triplea.delegate.ConvoyRaids;
+import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PortAttacks;
@@ -346,6 +347,9 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
   @Override
   public String fightBattle(
       final Territory territory, final boolean bombing, final BattleType type) {
+    if (currentBattle == null) {
+      Declarations.atSafePoint(bridge);
+    }
     final IBattle battle = battleTracker.getPendingBattle(territory, type);
     if (currentBattle != null && currentBattle != battle) {
       return "Must finish "

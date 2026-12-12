@@ -8,6 +8,7 @@ import games.strategy.engine.framework.system.SystemProperties;
 import games.strategy.engine.random.IRandomStats;
 import games.strategy.engine.random.PlainRandomSource;
 import games.strategy.engine.random.RandomStatsDetails;
+import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.odds.calculator.BattleCalculatorDialog;
 import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.ui.PoliticalStateOverview;
@@ -63,7 +64,8 @@ final class GameMenu {
     USER_NOTIFICATIONS(KeyCode.U),
     SHOW_DICE_STATS(KeyCode.D),
     ROLL_DICE(KeyCode.R),
-    GAME_STATISTICS(KeyCode.A);
+    GAME_STATISTICS(KeyCode.A),
+    DECLARE_WAR(KeyCode.W);
 
     private final KeyCode mnemonicCode;
 
@@ -114,6 +116,12 @@ final class GameMenu {
                         () -> new VerifiedRandomNumbersDialog(frame.getRootPane()).setVisible(true))
                     .build())
         .addMenuItem(getShowPoliticsPanel(frame))
+        .addMenuItemIf(
+            gameData.getDelegateOptional(Declarations.DELEGATE_NAME).isPresent(),
+            () ->
+                new JMenuItemBuilder("Declare War...", Mnemonic.DECLARE_WAR.getMnemonicCode())
+                    .actionListener(() -> DeclareWarDialog.show(frame))
+                    .build())
         .addMenuItem(getNotificationSettings(frame))
         .addMenuItem(addShowDiceStats(frame))
         .addMenuItem(addRollDice(frame))
