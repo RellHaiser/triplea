@@ -7,6 +7,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -59,12 +61,15 @@ import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.Alignment;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
+import games.strategy.triplea.delegate.ChineseConquests;
+import games.strategy.triplea.delegate.ChineseWarlords;
 import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.ConvoyLines;
 import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.Diplomacy;
 import games.strategy.triplea.delegate.DiplomacyDelegate;
+import games.strategy.triplea.delegate.Eliminations;
 import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.EscortsAndRaiders.Role;
@@ -127,6 +132,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -5987,6 +5993,8 @@ class Gw1936SmokeTest {
                 new CasualtyDetails(invocation.getArgument(10, CasualtyList.class), true));
     // no declarations of war unless a test says so
     when(remote.chooseDeclarationOfWar(any(), any(), any(), any())).thenReturn(-1);
+    // conquered Chinese land zones kept unless a test says so (rule 10.10.1)
+    when(remote.chooseGift(any(), any())).thenReturn(-1);
     return remote;
   }
 
@@ -7598,6 +7606,238 @@ class Gw1936SmokeTest {
     assertThat(albania.getUnits()).anyMatch(Matches.unitIsOwnedBy(italy).and(Matches.unitIsLand()));
     assertThat(transport.getTransporting()).isEmpty();
     assertThat(italy.isAtWar(player(italy, "Albania"))).isFalse();
+  }
+
+  /** The land zones {@code nation} possesses, by name. */
+  private static List<Territory> owned(final GameData data, final GamePlayer nation) {
+    return data.getMap().getTerritories().stream()
+        .filter(t -> !t.isWater() && t.isOwnedBy(nation))
+        .sorted(Comparator.comparing(Territory::getName))
+        .toList();
+  }
+
+  /**
+   * Rule 4.9: a warlord attacked by CCP Aligns with KMT at the end of CCP's Combat Phase, all its
+   * land zones and units; one attacked by KMT Aligns with CCP. The AI knows a warlord would join
+   * its enemy.
+   */
+  @Test
+  void warlordsAlignWhenKmtOrCcpAttacks() {
+    final GameData data = alignData();
+    final GamePlayer ccp = data.getPlayerList().getPlayerId("CCP");
+    final GamePlayer kmt = player(ccp, "KMT");
+    final GamePlayer hopeh = player(ccp, "Warlord_Hopeh");
+    final List<Territory> zones = owned(data, hopeh);
+    assertThat(zones).hasSizeGreaterThan(1);
+    final List<Unit> units =
+        zones.stream().flatMap(t -> t.getMatches(Matches.unitIsOwnedBy(hopeh)).stream()).toList();
+    assertThat(MinorAlignments.alignsAgainst(data, hopeh, ccp)).isTrue();
+    assertThat(MinorAlignments.alignsAgainst(data, hopeh, player(ccp, "Japan"))).isFalse();
+    final IDelegateBridge bridge = bridge(data, ccp, 0);
+    remote(bridge);
+    relate(data, ccp, hopeh, "War");
+    data.getSequence().setRoundAndStep(1, "Combat", ccp);
+    MinorAlignments.afterCombat(bridge);
+    assertThat(zones).allMatch(t -> t.isOwnedBy(kmt));
+    assertThat(units).allMatch(u -> u.isOwnedBy(kmt));
+    assertThat(MinorAlignments.incorporated(data, hopeh)).isTrue();
+    // KMT attacking a warlord revives CCP
+    final GamePlayer tibet = player(ccp, "Warlord_Tibet");
+    final List<Territory> tibetZones = owned(data, tibet);
+    final IDelegateBridge kmtBridge = bridge(data, kmt, 0);
+    remote(kmtBridge);
+    relate(data, kmt, tibet, "War");
+    data.getSequence().setRoundAndStep(1, "Combat", kmt);
+    MinorAlignments.afterCombat(kmtBridge);
+    assertThat(tibetZones).isNotEmpty().allMatch(t -> t.isOwnedBy(ccp));
+  }
+
+  /**
+   * Rule 4.9: KMT may attack the warlords only once CCP has been eliminated, and from then on (the
+   * user's reading, 2026-12-09); CCP at any time; each by combat movement and alone.
+   */
+  @Test
+  void kmtMayAttackWarlordsOnceCcpHasBeenEliminated() {
+    final GameData data = treatyData();
+    final GamePlayer kmt = data.getPlayerList().getPlayerId("KMT");
+    final GamePlayer ccp = player(kmt, "CCP");
+    final PoliticalActionAttachment war =
+        (PoliticalActionAttachment)
+            kmt.getAttachments().get("politicalActionAttachment_KMT_DeclareWar_Warlord_Yunnan");
+    final PoliticalActionAttachment ccpWar =
+        (PoliticalActionAttachment)
+            ccp.getAttachments().get("politicalActionAttachment_CCP_DeclareWar_Warlord_Yunnan");
+    assertThat(war.isByCombatMove()).isTrue();
+    assertThat(war.getRelationshipChanges()).hasSize(1);
+    assertThat(WarByMove.available(data, kmt)).doesNotContain(war);
+    assertThat(WarByMove.available(data, ccp)).contains(ccpWar);
+    final List<Territory> ccpZones = owned(data, ccp);
+    assertThat(ccpZones).isNotEmpty();
+    for (final Territory t : data.getMap().getTerritories()) {
+      final List<Unit> theirs = t.getMatches(Matches.unitIsOwnedBy(ccp));
+      if (!theirs.isEmpty()) {
+        data.performChange(ChangeFactory.removeUnits(t, theirs));
+      }
+    }
+    ccpZones.forEach(t -> data.performChange(ChangeFactory.changeOwner(t, kmt)));
+    assertThat(WarByMove.available(data, kmt)).contains(war);
+    Eliminations.record(bridge(data, kmt, 0));
+    assertThat(PlayerAttachment.get(ccp).isEliminated()).isTrue();
+    // back again (a warlord Aligned with it): KMT still may
+    data.performChange(ChangeFactory.changeOwner(ccpZones.get(0), ccp));
+    assertThat(WarByMove.available(data, kmt)).contains(war);
+  }
+
+  /**
+   * Rule 4.9: a foreign attack on a Chinese land zone, not a declaration alone (the user's reading,
+   * 2026-12-09), makes every warlord Align at the end of the Attacker's Combat Phase: each land
+   * zone bordering no CCP land zone to KMT, the others by a D12 (here a 1: to CCP).
+   */
+  @Test
+  void aForeignAttackOnChinaMakesEveryWarlordAlign() {
+    final GameData data = alignData();
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer kmt = player(japan, "KMT");
+    final GamePlayer ccp = player(japan, "CCP");
+    final List<GamePlayer> warlords =
+        data.getPlayerList().getPlayers().stream()
+            .filter(p -> p.getName().startsWith("Warlord_"))
+            .toList();
+    assertThat(warlords).hasSize(8);
+    final List<GamePlayer> china = new ArrayList<>(warlords);
+    china.add(kmt);
+    china.add(ccp);
+    china.forEach(p -> relate(data, japan, p, "War"));
+    final IDelegateBridge bridge = bridge(data, japan, 0);
+    remote(bridge);
+    data.getSequence().setRoundAndStep(1, "Combat", japan);
+    ChineseWarlords.afterCombat(bridge);
+    assertThat(owned(data, player(japan, "Warlord_Yunnan"))).as("no attack yet").isNotEmpty();
+    // the expected owner of each warlord land zone, before any Aligns
+    final Map<Territory, GamePlayer> expected = new LinkedHashMap<>();
+    for (final GamePlayer w : warlords) {
+      for (final Territory t : owned(data, w)) {
+        final boolean bordersCcp =
+            data.getMap().getNeighbors(t, Matches.territoryIsLand()).stream()
+                .anyMatch(n -> n.isOwnedBy(ccp));
+        expected.put(t, bordersCcp ? ccp : kmt);
+      }
+    }
+    assertThat(expected.values()).contains(kmt);
+    final Territory attacked = owned(data, kmt).get(0);
+    data.getBattleDelegate().getBattleTracker().addToConquered(attacked);
+    ChineseWarlords.afterCombat(bridge);
+    expected.forEach((t, owner) -> assertThat(t.getOwner()).as(t.getName()).isEqualTo(owner));
+    assertThat(warlords).allMatch(w -> MinorAlignments.incorporated(data, w));
+    assertThat(warlords).allMatch(w -> Eliminations.isEliminated(data, w));
+  }
+
+  /**
+   * Rule 6.6: the Chinese Truce is offered once a game, at the end of the Combat Phase of the first
+   * foreign Major Power to declare war on China (the user's reading, 2026-12-09); KMT proposes, CCP
+   * accepts. It is broken only in one's own combat movement, and the land zones shared become
+   * battles.
+   */
+  @Test
+  void theChineseTruceIsOfferedOnceAndBrokenInCombatMovement() {
+    final GameData data = treatyData();
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer kmt = player(japan, "KMT");
+    final GamePlayer ccp = player(japan, "CCP");
+    final IDelegateBridge bridge = bridge(data, japan, 0);
+    final Player remote = remote(bridge);
+    when(remote.acceptAction(any(), anyString(), anyBoolean())).thenReturn(true);
+    data.getSequence().setRoundAndStep(1, "Combat", japan);
+    Treaties.afterCombat(bridge);
+    assertThat(Treaties.between(data, kmt, ccp)).as("no declaration yet").isEmpty();
+    final List<GamePlayer> china =
+        data.getPlayerList().getPlayers().stream()
+            .filter(
+                p -> ChineseWarlords.china(player(japan, "Warlord_Tibet")).contains(p.getName()))
+            .toList();
+    china.forEach(p -> relate(data, japan, p, "War"));
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(japan), new ArrayList<>(china), "declaredWarOn"));
+    assertThat(Treaties.available(data, kmt))
+        .as("only offered")
+        .doesNotContain(treaty(kmt, "Sign_ChineseTruce"));
+    Treaties.afterCombat(bridge);
+    assertThat(Treaties.between(data, kmt, ccp).map(RelationshipType::getName))
+        .contains("Chinese Truce");
+    assertThat(kmt.isAllied(ccp)).isTrue();
+    assertThat(kmt.isAtWar(ccp)).isFalse();
+    assertThat(PlayerAttachment.get(kmt).getTreatiesOffered()).containsExactly("Chinese Truce");
+    verify(remote, times(2)).acceptAction(any(), anyString(), anyBoolean());
+    // broken only in one's own combat movement
+    final PoliticalActionAttachment end = treaty(ccp, "End_ChineseTruce");
+    data.getSequence().setRoundAndStep(1, "Politics", ccp);
+    assertThat(Treaties.available(data, ccp)).doesNotContain(end);
+    final Territory shared = owned(data, ccp).get(0);
+    final List<Unit> guests = create(data, shared, kmt, "infantry", 1);
+    final IDelegateBridge ccpBridge = bridge(data, ccp, 0);
+    remote(ccpBridge);
+    combatMove(data, ccpBridge, ccp);
+    assertThat(Treaties.available(data, ccp)).contains(end);
+    assertThat(Treaties.make(ccpBridge, ccp, end)).isTrue();
+    assertThat(ccp.isAtWar(kmt)).isTrue();
+    Treaties.sharedZoneBattles(ccpBridge);
+    assertThat(data.getBattleDelegate().getBattleTracker().getPendingBattles(shared)).isNotEmpty();
+    assertThat(shared.getUnits()).containsAll(guests);
+    // never offered again
+    final IDelegateBridge usa = bridge(data, player(japan, "USA"), 0);
+    final Player usaRemote = remote(usa);
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(player(japan, "USA")),
+            new ArrayList<>(List.of(ccp)),
+            "declaredWarOn"));
+    data.getSequence().setRoundAndStep(1, "Combat", player(japan, "USA"));
+    Treaties.afterCombat(usa);
+    verify(usaRemote, never()).acceptAction(any(), anyString(), anyBoolean());
+  }
+
+  /**
+   * Rule 10.10.1: a Major Power that conquers a land zone in Chinese Home Country may give it to a
+   * Chinese faction at peace with it, if its units there could leave; they leave by the end of its
+   * Non-combat Movement. The AI keeps it.
+   */
+  @Test
+  void aConqueredChineseLandZoneMayBeGivenToAFaction() {
+    final GameData data = alignData();
+    final GamePlayer fec = data.getPlayerList().getPlayerId("FEC");
+    final GamePlayer kmt = player(fec, "KMT");
+    final Territory hongKong = territory(data, "Hong Kong");
+    assertThat(hongKong.getOwner()).isEqualTo(fec);
+    final Territory zone =
+        data.getMap().getNeighbors(hongKong, Matches.territoryIsLand()).stream()
+            .filter(t -> !t.isOwnedBy(fec))
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    assertThat(PlayerAttachment.isHomeCountry(kmt, zone)).isTrue();
+    data.performChange(ChangeFactory.removeUnits(zone, List.copyOf(zone.getUnits())));
+    data.performChange(ChangeFactory.changeOwner(zone, fec));
+    final List<Unit> infantry = create(data, zone, fec, "infantry", 1);
+    data.getBattleDelegate().getBattleTracker().addToConquered(zone);
+    final IDelegateBridge bridge = bridge(data, fec, 0);
+    final Player remote = remote(bridge);
+    when(remote.chooseGift(any(), any()))
+        .thenAnswer(i -> i.getArgument(1, List.class).indexOf("KMT"));
+    data.getSequence().setRoundAndStep(1, "Combat", fec);
+    // units that cannot move again: not asked
+    data.performChange(
+        ChangeFactory.unitPropertyChange(infantry.get(0), BigDecimal.ONE, "alreadyMoved"));
+    ChineseConquests.afterCombat(bridge);
+    verify(remote, never()).chooseGift(any(), any());
+    data.performChange(
+        ChangeFactory.unitPropertyChange(infantry.get(0), BigDecimal.ZERO, "alreadyMoved"));
+    ChineseConquests.afterCombat(bridge);
+    assertThat(zone.getOwner()).isEqualTo(kmt);
+    assertThat(PlayerAttachment.get(fec).getMustLeave()).containsExactly(zone.getName());
+    ChineseConquests.afterNonCombat(bridge);
+    assertThat(zone.getUnits()).doesNotContainAnyElementsOf(infantry);
+    assertThat(hongKong.getUnits()).containsAll(infantry);
+    assertThat(PlayerAttachment.get(fec).getMustLeave()).isEmpty();
   }
 
   /**

@@ -57,6 +57,11 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
   // offered to the player, with nobody else to accept, at the end of its combat in a turn in which
   // it captured this territory (Treaties)
   @Getter private @Nullable String offeredAfterCapturing = null;
+  // offered to the player once a game, at the end of the Combat Phase of the first Major Power not
+  // among these that declares war on one of them; the actionAccept players are asked (Treaties)
+  private @Nullable List<String> offeredAfterWarOn = null;
+  // made only in the player's own combat movement (Treaties)
+  @Getter private boolean duringOwnCombatMove = false;
 
   public PoliticalActionAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -223,6 +228,29 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
     offeredAfterCapturing = null;
   }
 
+  private void setOfferedAfterWarOn(final String value) {
+    offeredAfterWarOn = new ArrayList<>();
+    for (final String s : splitOnColon(value)) {
+      offeredAfterWarOn.add(s.intern());
+    }
+  }
+
+  private void setOfferedAfterWarOn(final List<String> value) {
+    offeredAfterWarOn = value;
+  }
+
+  public List<String> getOfferedAfterWarOn() {
+    return getListProperty(offeredAfterWarOn);
+  }
+
+  private void resetOfferedAfterWarOn() {
+    offeredAfterWarOn = null;
+  }
+
+  private void setDuringOwnCombatMove(final Boolean value) {
+    duringOwnCombatMove = value;
+  }
+
   private void setByCombatMove(final Boolean value) {
     byCombatMove = value;
   }
@@ -369,6 +397,20 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
                   this::setOfferedAfterCapturing,
                   this::getOfferedAfterCapturing,
                   this::resetOfferedAfterCapturing));
+      case "offeredAfterWarOn" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setOfferedAfterWarOn,
+                  this::setOfferedAfterWarOn,
+                  this::getOfferedAfterWarOn,
+                  this::resetOfferedAfterWarOn));
+      case "duringOwnCombatMove" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setDuringOwnCombatMove,
+                  this::isDuringOwnCombatMove,
+                  () -> false));
       case "byCombatMove" ->
           Optional.of(
               MutableProperty.ofMapper(

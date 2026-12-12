@@ -23,6 +23,7 @@ import games.strategy.engine.random.IRandomStats.DiceType;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.delegate.ConvoyRaids;
+import games.strategy.triplea.delegate.Eliminations;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.TechAdvance;
 import games.strategy.triplea.delegate.TechTracker;
@@ -74,6 +75,8 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
   private @Nullable Set<GamePlayer> atFullProduction = null;
   // any of these players has land or units on the map
   private @Nullable Set<GamePlayer> playersInGame = null;
+  // all these players have had no land zones and no units at some time (Eliminations)
+  private @Nullable Set<GamePlayer> eliminated = null;
   // one of the players has signed all of these treaties at some time (PlayerAttachment treaties)
   private @Nullable List<String> treatySigned = null;
   // one of the players has Annexed one of these territories (PlayerAttachment annexed)
@@ -681,6 +684,22 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
     annexed = null;
   }
 
+  private void setEliminated(final String value) throws GameParseException {
+    eliminated = parsePlayers("eliminated", value);
+  }
+
+  private void setEliminated(final Set<GamePlayer> value) {
+    eliminated = value;
+  }
+
+  public Set<GamePlayer> getEliminated() {
+    return getSetProperty(eliminated);
+  }
+
+  private void resetEliminated() {
+    eliminated = null;
+  }
+
   private void setPlayersInGame(final String value) throws GameParseException {
     playersInGame = parsePlayers("playersInGame", value);
   }
@@ -828,6 +847,7 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
             && getAtWartimeIncome().isEmpty()
             && getAtFullProduction().isEmpty()
             && getPlayersInGame().isEmpty()
+            && getEliminated().isEmpty()
             && getTreatySigned().isEmpty()
             && getAnnexed().isEmpty()
             && getLendLeaseAgainst().isEmpty()
@@ -1069,6 +1089,11 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
                               .anyMatch(
                                   t ->
                                       t.isOwnedBy(p) || t.anyUnitsMatch(Matches.unitIsOwnedBy(p))));
+    }
+    // check for players eliminated, now or before
+    if (objectiveMet && !getEliminated().isEmpty()) {
+      objectiveMet =
+          getEliminated().stream().allMatch(p -> Eliminations.hasBeenEliminated(data, p));
     }
     // check for Lend-lease sent or destroyed
     if (objectiveMet && !getLendLeaseAgainst().isEmpty()) {
@@ -1492,6 +1517,13 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
           Optional.of(
               MutableProperty.of(
                   this::setAnnexed, this::setAnnexed, this::getAnnexed, this::resetAnnexed));
+      case "eliminated" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setEliminated,
+                  this::setEliminated,
+                  this::getEliminated,
+                  this::resetEliminated));
       case "playersInGame" ->
           Optional.of(
               MutableProperty.of(

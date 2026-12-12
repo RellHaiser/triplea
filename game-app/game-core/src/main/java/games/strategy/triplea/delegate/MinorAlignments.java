@@ -79,16 +79,30 @@ public final class MinorAlignments {
     return pa != null && pa.isMajorPower();
   }
 
-  /** Whether {@code nation} has Aligned with a Major Power and so ceased to exist. */
+  /**
+   * Whether {@code nation} has Aligned with a Major Power, or with another nation it may Align with
+   * (KMT and CCP for the Chinese warlords, {@link ChineseWarlords}), and so ceased to exist.
+   */
   public static boolean incorporated(final GameState data, final GamePlayer nation) {
-    if (rules(nation).isEmpty()) {
+    final java.util.Set<String> with = new java.util.HashSet<>();
+    rules(nation).forEach(r -> with.add(r.with()));
+    final PlayerAttachment pa = PlayerAttachment.get(nation);
+    if (pa != null) {
+      for (final String e : pa.getAlignsWhenChinaAttacked()) {
+        final String[] parts = e.split(":");
+        for (int i = parts.length == 2 ? 1 : 2; i < parts.length; i += 2) {
+          with.add(parts[i]);
+        }
+      }
+    }
+    if (with.isEmpty()) {
       return false;
     }
     return data.getPlayerList().getPlayers().stream()
         .anyMatch(
             p ->
                 !p.equals(nation)
-                    && isMajorPower(p)
+                    && (isMajorPower(p) || with.contains(p.getName()))
                     && data.getRelationshipTracker().isAllied(nation, p));
   }
 
@@ -217,8 +231,11 @@ public final class MinorAlignments {
       }
       for (final Rule rule : rules(nation)) {
         final GamePlayer major = major(data, nation, rule);
+        // nobody Aligns with a nation that has surrendered (rule 4.9: "If KMT has surrendered,
+        // the warlord does not Align, but stays neutral")
         if (major != null
             && !major.isAtWar(nation)
+            && !Alignment.hasSurrendered(major)
             && holds(data, nation, major, rule, when, stepPlayer)) {
           if ("attacked".equals(rule.condition()) || "warOn".equals(rule.condition())) {
             SphereOfInfluence.exemptAlignment(bridge, stepPlayer, nation);
@@ -240,6 +257,27 @@ public final class MinorAlignments {
       case "round" -> "the date";
       default -> rule.condition();
     };
+  }
+
+  /**
+   * Whether {@code nation}, attacked by {@code attacker}, would Align with a nation at war with it
+   * (for the AI: e.g. a warlord attacked by CCP joins KMT, rule 4.9).
+   */
+  public static boolean alignsAgainst(
+      final GameState data, final GamePlayer nation, final GamePlayer attacker) {
+    for (final Rule rule : rules(nation)) {
+      if (!"attacked".equals(rule.condition()) || rule.args().isEmpty()) {
+        continue;
+      }
+      final String how = rule.args().get(0);
+      final boolean by = "by".equals(how) || "declaredBy".equals(how);
+      final List<GamePlayer> listed = players(data, rule.args().subList(1, rule.args().size()));
+      final GamePlayer with = major(data, nation, rule);
+      if (listed.contains(attacker) == by && with != null && with.isAtWar(attacker)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The Alignments that happen at once; after every change of relationships. */

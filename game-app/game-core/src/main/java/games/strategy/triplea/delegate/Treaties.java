@@ -5,6 +5,7 @@ import games.strategy.engine.data.CompositeChange;
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
+import games.strategy.engine.data.GameStep;
 import games.strategy.engine.data.RelationshipType;
 import games.strategy.engine.data.Resource;
 import games.strategy.engine.data.Route;
@@ -43,6 +44,11 @@ import javax.annotation.Nullable;
  *       ending pays the action's cost. A treaty once signed cannot be signed again.
  *   <li>A treaty that an action with offeredAfterCapturing signs is offered to its player at the
  *       end of its combat in a turn in which it captured that territory; nobody else is asked.
+ *   <li>One that an action with offeredAfterWarOn signs is offered to its player once a game, at
+ *       the end of the Combat Phase of the first Major Power not among those players that declares
+ *       war on one of them; its actionAccept players are asked (rule 6.6). An action with
+ *       duringOwnCombatMove is made only in its player's combat movement; at the end of that, the
+ *       land zones its land units share with land units it is now at war with become battles.
  *   <li>While a treaty is in force its players are at peace and cannot declare war on each other
  *       (the war's political actions say so in their conditions). forbiddenZones: land zones a
  *       player may not enter in combat movement unless it or an ally owns them;
@@ -130,7 +136,7 @@ public final class Treaties {
   public static List<PoliticalActionAttachment> available(
       final GameData data, final GamePlayer player) {
     return possible(data, player).stream()
-        .filter(a -> a.getOfferedAfterCapturing() == null)
+        .filter(a -> a.getOfferedAfterCapturing() == null && a.getOfferedAfterWarOn().isEmpty())
         .toList();
   }
 
@@ -143,6 +149,7 @@ public final class Treaties {
         PoliticalActionAttachment.getPoliticalActionAttachments(player).stream()
             .filter(PoliticalActionAttachment::isTreaty)
             .filter(a -> makesSense(data, player, a))
+            .filter(a -> !a.isDuringOwnCombatMove() || inOwnCombatMove(data, player))
             .toList();
     if (actions.isEmpty()) {
       return List.of();
@@ -159,6 +166,13 @@ public final class Treaties {
                     && a.canPerform(tested)
                     && player.getResources().has(a.getCostResources()))
         .toList();
+  }
+
+  private static boolean inOwnCombatMove(final GameState data, final GamePlayer player) {
+    final GameStep step = data.getSequence().getStep();
+    return step != null
+        && player.equals(step.getPlayerId())
+        && GameStep.isCombatMoveStepName(step.getName());
   }
 
   private static boolean makesSense(
@@ -178,6 +192,7 @@ public final class Treaties {
       // once signed, never again (rule 6.2); a peace treaty only after a capture
       return !PlayerAttachment.getTreaties(player).contains(signed.get().getName())
           && (action.getOfferedAfterCapturing() != null
+              || !action.getOfferedAfterWarOn().isEmpty()
               || changes.stream().noneMatch(c -> c.player1.isAtWar(c.player2)));
     }
     return ends(data, action).isPresent();
@@ -312,6 +327,7 @@ public final class Treaties {
     if (player == null || player.isNull()) {
       return;
     }
+    offerAfterWar(bridge, player);
     for (final PoliticalActionAttachment action : possible(data, player)) {
       final Territory t =
           action.getOfferedAfterCapturing() == null
@@ -332,6 +348,125 @@ public final class Treaties {
       if (remote != null && remote.acceptAction(player, question, true)) {
         make(bridge, player, action);
       }
+    }
+  }
+
+  /**
+   * The treaties offered once a game when a Major Power not among their offeredAfterWarOn players
+   * first declares war on one of them (rule 6.6), at the end of its Combat Phase.
+   */
+  private static void offerAfterWar(final IDelegateBridge bridge, final GamePlayer declarer) {
+    final GameData data = bridge.getData();
+    final PlayerAttachment dpa = PlayerAttachment.get(declarer);
+    if (dpa == null || !dpa.isMajorPower()) {
+      return;
+    }
+    final List<String> declaredOn =
+        PlayerAttachment.getDeclaredWarOn(declarer).stream().map(GamePlayer::getName).toList();
+    for (final GamePlayer p : data.getPlayerList().getPlayers()) {
+      final PlayerAttachment pa = PlayerAttachment.get(p);
+      if (pa == null) {
+        continue;
+      }
+      for (final PoliticalActionAttachment action :
+          PoliticalActionAttachment.getPoliticalActionAttachments(p)) {
+        final List<String> on = action.getOfferedAfterWarOn();
+        final Optional<RelationshipType> signed = signs(action);
+        final List<String> hit = declaredOn.stream().filter(on::contains).toList();
+        if (on.isEmpty()
+            || signed.isEmpty()
+            || on.contains(declarer.getName())
+            || hit.isEmpty()
+            || pa.getTreatiesOffered().contains(signed.get().getName())) {
+          continue;
+        }
+        final List<String> offered = new ArrayList<>(pa.getTreatiesOffered());
+        offered.add(signed.get().getName());
+        bridge.addChange(ChangeFactory.attachmentPropertyChange(pa, offered, "treatiesOffered"));
+        if (!possible(data, p).contains(action)) {
+          continue;
+        }
+        final Player remote = bridge.getRemotePlayer(p);
+        final String question =
+            declarer.getName().replace('_', ' ')
+                + " has declared war on "
+                + hit.get(0).replace('_', ' ')
+                + (hit.size() > 1 ? " and " + (hit.size() - 1) + " more" : "")
+                + ": "
+                + label(action, p).replace(": sign", " may propose")
+                + ". Propose it?";
+        if (remote != null && remote.acceptAction(p, question, true)) {
+          make(bridge, p, action);
+        }
+      }
+    }
+  }
+
+  /**
+   * At the end of the step player's combat movement: the land zones its land units share with land
+   * units of players it is at war with, where no battle is pending (after a treaty ended there,
+   * rule 6.6), become battles.
+   */
+  public static void sharedZoneBattles(final IDelegateBridge bridge) {
+    final GameData data = bridge.getData();
+    final GamePlayer player = bridge.getGamePlayer();
+    if (player == null || player.isNull() || !inUse(data)) {
+      return;
+    }
+    final var tracker = AbstractMoveDelegate.getBattleTracker(data);
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (t.isWater() || tracker.hasPendingNonBombingBattle(t)) {
+        continue;
+      }
+      final List<Unit> mine =
+          t.getMatches(
+              Matches.unitIsOwnedBy(player)
+                  .and(Matches.unitIsLand())
+                  .and(Matches.unitIsNotInfrastructure()));
+      if (mine.isEmpty()
+          || !t.anyUnitsMatch(
+              Matches.unitIsLand()
+                  .and(Matches.unitIsNotInfrastructure())
+                  .and(Matches.enemyUnit(player)))) {
+        continue;
+      }
+      bridge
+          .getHistoryWriter()
+          .startEvent(player.getName() + " attacks in " + t.getName() + ", a land zone it shared");
+      tracker.addBattle(new Route(t), mine, player, bridge, null, List.of());
+    }
+  }
+
+  /**
+   * After the step player's battles: a land zone of its own where a battle was fought, which only
+   * land units of a player it is at war with now hold, becomes theirs (a land zone shared until a
+   * treaty ended, rule 6.6).
+   */
+  public static void defendersKeepSharedZones(final IDelegateBridge bridge) {
+    final GameData data = bridge.getData();
+    final GamePlayer player = bridge.getGamePlayer();
+    if (player == null || player.isNull() || !inUse(data)) {
+      return;
+    }
+    final var tracker = AbstractMoveDelegate.getBattleTracker(data);
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (t.isWater() || !t.isOwnedBy(player) || !tracker.wasBattleFought(t)) {
+        continue;
+      }
+      final var landUnits = Matches.unitIsLand().and(Matches.unitIsNotInfrastructure());
+      if (t.anyUnitsMatch(landUnits.and(Matches.isUnitAllied(player)))) {
+        continue;
+      }
+      t.getMatches(landUnits.and(Matches.enemyUnit(player))).stream()
+          .map(Unit::getOwner)
+          .findFirst()
+          .ifPresent(
+              holder -> {
+                bridge
+                    .getHistoryWriter()
+                    .startEvent(holder.getName() + " holds " + t.getName() + " after the battle");
+                bridge.addChange(ChangeFactory.changeOwner(t, holder));
+              });
     }
   }
 

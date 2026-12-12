@@ -234,6 +234,15 @@ public interface Player extends IRemote {
   @RemoteActionCode(32)
   int chooseAlignment(String question, List<String> nations);
 
+  /**
+   * Global War 1936 rule 10.10.1: to which of these nations, if any, to give a land zone this
+   * player has just conquered.
+   *
+   * @return the index of the nation, or -1 to keep it.
+   */
+  @RemoteActionCode(33)
+  int chooseGift(String question, List<String> nations);
+
   @RemoteActionCode(7)
   Collection<Unit> getNumberOfFightersToMoveToNewCarrier(
       Collection<Unit> fightersThatCanBeMoved, Territory from);

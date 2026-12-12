@@ -31,9 +31,12 @@ import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.BaseTripleADelegate;
+import games.strategy.triplea.delegate.ChineseConquests;
+import games.strategy.triplea.delegate.ChineseWarlords;
 import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.Declarations;
+import games.strategy.triplea.delegate.Eliminations;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MinorAlignments;
@@ -252,12 +255,18 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       needToCheckDefendingPlanesCanLand = false;
     }
     AirPatrol.removeStranded(bridge);
-    // rules 4.5, 4.7: the nations attacked Align, or come under Control, at the end of the Combat
-    // Phase
+    // rule 6.6: a land zone the attacker shared, held by the other side after the battle
+    Treaties.defendersKeepSharedZones(bridge);
+    Eliminations.record(bridge);
+    // rules 4.5, 4.7, 4.9: the nations attacked Align, or come under Control, at the end of the
+    // Combat Phase
     MinorAlignments.afterCombat(bridge);
+    ChineseWarlords.afterCombat(bridge);
     Control.assign(bridge);
-    // rule 6.5: a peace treaty offered after a capture
+    // rules 6.5, 6.6: a peace treaty offered after a capture, the Chinese Truce after a war
     Treaties.afterCombat(bridge);
+    // rule 10.10.1: land zones conquered in Chinese Home Country given away
+    ChineseConquests.afterCombat(bridge);
     super.end();
     needToInitialize = true;
     needToScramble = true;

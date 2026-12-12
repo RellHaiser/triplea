@@ -112,6 +112,24 @@ public class PlayerAttachment extends DefaultAttachment {
   private @Nullable List<String> treaties = null;
   // the land zones the player has Annexed (recorded by the game; WarByMove)
   private @Nullable List<String> annexed = null;
+  // whether the player has had no land zones and no units at some time (recorded by the game;
+  // Eliminations)
+  @Getter private boolean eliminated = false;
+  // China (rule 4.9; ChineseWarlords): the nations whose Originally possessed land zones count when
+  // attacked, those whose attacks and possessed land zones do not, and how the warlord's land zones
+  // Align: "none:Nation", or "Bordering+Bordering:highRoll:Nation:highRoll:Nation..." for a land
+  // zone bordering land zones possessed by exactly these
+  private @Nullable List<String> chinaNations = null;
+  private @Nullable List<String> chinaExempt = null;
+  private @Nullable List<String> alignsWhenChinaAttacked = null;
+  // rule 10.10.1: may be given land zones of its Home Country a Major Power conquers
+  // (ChineseConquests)
+  @Getter private boolean receivesConquests = false;
+  // treaties offered to the player, once a game (recorded by the game; Treaties)
+  private @Nullable List<String> treatiesOffered = null;
+  // land zones the player gave away this turn, which its units must leave by the end of its
+  // Non-combat Movement (recorded by the game; ChineseConquests)
+  private @Nullable List<String> mustLeave = null;
   // technology rolls the player has from a treaty's trade, for its next technology step, whatever
   // its income (recorded by the game; Treaties)
   @Getter private int extraTechRolls = 0;
@@ -341,6 +359,113 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetAnnexed() {
     annexed = null;
+  }
+
+  private void setChinaNations(final String value) {
+    if (chinaNations == null) {
+      chinaNations = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      chinaNations.add(s.intern());
+    }
+  }
+
+  private void setChinaNations(final List<String> value) {
+    chinaNations = value;
+  }
+
+  public List<String> getChinaNations() {
+    return getListProperty(chinaNations);
+  }
+
+  private void resetChinaNations() {
+    chinaNations = null;
+  }
+
+  private void setChinaExempt(final String value) {
+    if (chinaExempt == null) {
+      chinaExempt = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      chinaExempt.add(s.intern());
+    }
+  }
+
+  private void setChinaExempt(final List<String> value) {
+    chinaExempt = value;
+  }
+
+  public List<String> getChinaExempt() {
+    return getListProperty(chinaExempt);
+  }
+
+  private void resetChinaExempt() {
+    chinaExempt = null;
+  }
+
+  private void setAlignsWhenChinaAttacked(final String value) {
+    if (alignsWhenChinaAttacked == null) {
+      alignsWhenChinaAttacked = new ArrayList<>();
+    }
+    alignsWhenChinaAttacked.add(value.intern());
+  }
+
+  private void setAlignsWhenChinaAttacked(final List<String> value) {
+    alignsWhenChinaAttacked = value;
+  }
+
+  public List<String> getAlignsWhenChinaAttacked() {
+    return getListProperty(alignsWhenChinaAttacked);
+  }
+
+  private void resetAlignsWhenChinaAttacked() {
+    alignsWhenChinaAttacked = null;
+  }
+
+  private void setTreatiesOffered(final String value) {
+    if (treatiesOffered == null) {
+      treatiesOffered = new ArrayList<>();
+    }
+    treatiesOffered.add(value.intern());
+  }
+
+  private void setTreatiesOffered(final List<String> value) {
+    treatiesOffered = value;
+  }
+
+  public List<String> getTreatiesOffered() {
+    return getListProperty(treatiesOffered);
+  }
+
+  private void resetTreatiesOffered() {
+    treatiesOffered = null;
+  }
+
+  private void setMustLeave(final String value) {
+    if (mustLeave == null) {
+      mustLeave = new ArrayList<>();
+    }
+    mustLeave.add(value.intern());
+  }
+
+  private void setMustLeave(final List<String> value) {
+    mustLeave = value;
+  }
+
+  public List<String> getMustLeave() {
+    return getListProperty(mustLeave);
+  }
+
+  private void resetMustLeave() {
+    mustLeave = null;
+  }
+
+  private void setEliminated(final Boolean value) {
+    eliminated = value;
+  }
+
+  private void setReceivesConquests(final Boolean value) {
+    receivesConquests = value;
   }
 
   private void setExtraTechRolls(final Integer value) {
@@ -1204,6 +1329,55 @@ public class PlayerAttachment extends DefaultAttachment {
           Optional.of(
               MutableProperty.of(
                   this::setTreaties, this::setTreaties, this::getTreaties, this::resetTreaties));
+      case "chinaNations" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setChinaNations,
+                  this::setChinaNations,
+                  this::getChinaNations,
+                  this::resetChinaNations));
+      case "chinaExempt" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setChinaExempt,
+                  this::setChinaExempt,
+                  this::getChinaExempt,
+                  this::resetChinaExempt));
+      case "alignsWhenChinaAttacked" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAlignsWhenChinaAttacked,
+                  this::setAlignsWhenChinaAttacked,
+                  this::getAlignsWhenChinaAttacked,
+                  this::resetAlignsWhenChinaAttacked));
+      case "treatiesOffered" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setTreatiesOffered,
+                  this::setTreatiesOffered,
+                  this::getTreatiesOffered,
+                  this::resetTreatiesOffered));
+      case "mustLeave" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setMustLeave,
+                  this::setMustLeave,
+                  this::getMustLeave,
+                  this::resetMustLeave));
+      case "eliminated" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setEliminated,
+                  this::isEliminated,
+                  () -> false));
+      case "receivesConquests" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setReceivesConquests,
+                  this::isReceivesConquests,
+                  () -> false));
       case "annexed" ->
           Optional.of(
               MutableProperty.of(

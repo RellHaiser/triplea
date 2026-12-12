@@ -369,6 +369,12 @@ public abstract class AbstractAi extends AbstractBasePlayer {
     return false;
   }
 
+  /** Keeps the land zones it conquers (rule 10.10.1). */
+  @Override
+  public int chooseGift(final String question, final List<String> nations) {
+    return -1;
+  }
+
   /** Aligns no nation of its choice. */
   @Override
   public int chooseAlignment(final String question, final List<String> nations) {

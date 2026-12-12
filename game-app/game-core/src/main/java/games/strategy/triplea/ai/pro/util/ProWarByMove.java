@@ -12,6 +12,7 @@ import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.MinorAlignments;
 import games.strategy.triplea.delegate.Treaties;
 import games.strategy.triplea.delegate.WarByMove;
 import games.strategy.triplea.delegate.remote.IMoveDelegate;
@@ -197,11 +198,17 @@ public final class ProWarByMove {
   private static boolean declare(
       final GameData data, final GamePlayer player, final IMoveDelegate moveDel) {
     final Map<Territory, WarByMove.Entry> targets = targets(data, player);
-    // never a war on a nation it may still Annex from (in a later turn, or once a treaty is signed)
+    // never a war on a nation it may still Annex from (in a later turn, or once a treaty is
+    // signed), nor on one whose other land zones would join an enemy (a warlord attacked by CCP
+    // Aligns with KMT, rule 4.9)
     targets
         .values()
         .removeIf(
-            e -> WarByMove.annexes(e.action()) || WarByMove.annexable(data, player, e.target()));
+            e ->
+                WarByMove.annexes(e.action())
+                    || WarByMove.annexable(data, player, e.target())
+                    || (MinorAlignments.alignsAgainst(data, e.target(), player)
+                        && landZones(data, e.target()) > 1));
     if (targets.isEmpty()) {
       return false;
     }
@@ -237,6 +244,12 @@ public final class ProWarByMove {
             Comparator.comparingDouble((Attack a) -> -a.value())
                 .thenComparing(a -> a.target().getName()))
         .anyMatch(a -> perform(a, moveDel));
+  }
+
+  private static long landZones(final GameData data, final GamePlayer nation) {
+    return data.getMap().getTerritories().stream()
+        .filter(t -> !t.isWater() && t.isOwnedBy(nation))
+        .count();
   }
 
   /** {@code player}'s land units next to {@code target} that may move in, the strongest first. */

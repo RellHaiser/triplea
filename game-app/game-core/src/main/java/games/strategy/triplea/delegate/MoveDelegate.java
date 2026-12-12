@@ -254,6 +254,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
     if (GameStepPropertiesHelper.isRemoveAirThatCanNotLand(data)) {
       removeAirThatCantLand();
     }
+    // rule 6.6: land zones shared with a player now at war become battles
+    if (GameStepPropertiesHelper.isCombatMove(data)) {
+      Treaties.sharedZoneBattles(bridge);
+    }
     if (AirPatrol.inUse(data)) {
       if (GameStepPropertiesHelper.isCombatMove(data)) {
         AirPatrol.endCombatMovement(bridge, player);
@@ -273,6 +277,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
     // moves are still known (e.g. Global War 1936 rule 12.2)
     if (GameStepPropertiesHelper.isNonCombatMove(data, true) && ShipRepairs.inUse(data)) {
       ShipRepairs.repair(bridge, bridge.getGamePlayer());
+    }
+    // rule 10.10.1: units still in land zones given away leave
+    if (GameStepPropertiesHelper.isNonCombatMove(data, true)) {
+      ChineseConquests.afterNonCombat(bridge);
     }
 
     // do at the end of the round, if we do it at the start of non combat, then we may do it in the

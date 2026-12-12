@@ -839,6 +839,35 @@ public class TripleAPlayer extends AbstractBasePlayer {
   }
 
   @Override
+  public int chooseGift(final String question, final List<String> nations) {
+    if (nations.isEmpty() || getPlayerBridge().isGameOver()) {
+      return -1;
+    }
+    final String title = "Conquest: " + getGamePlayer().getName();
+    return Interruptibles.awaitResult(
+            () ->
+                SwingAction.invokeAndWaitResult(
+                    () -> {
+                      final String keep = "Keep it";
+                      final List<String> choices = new ArrayList<>();
+                      choices.add(keep);
+                      nations.forEach(n -> choices.add("Give it to " + n.replace('_', ' ')));
+                      final Object chosen =
+                          JOptionPane.showInputDialog(
+                              ui,
+                              question,
+                              title,
+                              JOptionPane.QUESTION_MESSAGE,
+                              null,
+                              choices.toArray(),
+                              keep);
+                      return chosen == null ? -1 : choices.indexOf(chosen) - 1;
+                    }))
+        .result
+        .orElse(-1);
+  }
+
+  @Override
   public int chooseDeclarationOfWar(
       final String question,
       final List<String> options,

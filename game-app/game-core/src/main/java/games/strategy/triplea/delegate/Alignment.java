@@ -220,7 +220,7 @@ public final class Alignment {
   }
 
   /** The nearest land of {@code player} or its allies; its own first at the same distance. */
-  private static Optional<Territory> nearestFriendly(
+  static Optional<Territory> nearestFriendly(
       final GameState data, final GamePlayer player, final Territory from) {
     final Set<Territory> seen = new HashSet<>(Set.of(from));
     Set<Territory> edge = Set.of(from);
