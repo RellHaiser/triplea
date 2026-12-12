@@ -38,9 +38,11 @@ import org.triplea.java.collections.CollectionUtils;
  *       it stays in the sea zone, out of the battle.
  *   <li>With Maritime Air Patrols ({@link AirPatrol}, rules 9.3.1 and 10.7): the attacker chooses
  *       whether its aircraft on patrol attack. Defending ones may decline when no attacking
- *       aircraft has an attack value, and do when no other unit defends. Defending submarines may
- *       decline when no attacking aircraft is on patrol, staying in the sea zone; if they join,
- *       every attacker can hit them.
+ *       aircraft has an attack value, unless they engaged the attackers as they moved in ({@link
+ *       ReactionCombat}). Defending submarines may decline when no attacking aircraft is on patrol,
+ *       staying in the sea zone; if they join, every attacker can hit them. Those that may decline
+ *       do when no other unit defends: they had their choice during movement. Submarines that moved
+ *       in by themselves need not attack.
  * </ul>
  *
  * <p>An AI engages when some of its units moved in to attack, or when its attack values add up to
@@ -91,6 +93,19 @@ final class Engagement {
     if (battle instanceof MustFightBattle mustFight) {
       mustFight.leaveOut(
           CollectionUtils.getMatches(moved, u -> !out.contains(u) && isDesignated(u)));
+    }
+    if (battle instanceof MustFightBattle mustFight
+        && AirPatrol.inUse(bridge.getData())
+        && isCombat(bridge.getData())) {
+      // submarines that moved in by themselves may ignore the enemies
+      final List<Unit> movedIn = List.copyOf(battle.getAttackingUnits());
+      if (!movedIn.isEmpty()
+          && movedIn.stream().allMatch(AirPatrol::isSubmarine)
+          && !bridge.getGamePlayer().isAi()
+          && !bridge.getRemotePlayer().selectAttackUnits(t)) {
+        mustFight.leaveOut(movedIn);
+        out.removeAll(movedIn);
+      }
     }
     final List<Unit> patrols = CollectionUtils.getMatches(out, AirPatrol::isOnPatrol);
     if (!patrols.isEmpty()
@@ -182,7 +197,12 @@ final class Engagement {
       final Territory t,
       final Collection<Unit> attackers,
       final Collection<Unit> enemies) {
-    final Set<Unit> ignorable = EscortsAndRaiders.ignorable(t, bridge.getGamePlayer());
+    final Set<Unit> ignorable =
+        new HashSet<>(EscortsAndRaiders.ignorable(t, bridge.getGamePlayer()));
+    if (AirPatrol.inUse(bridge.getData())) {
+      // an amphibious assault may be made past them
+      ignorable.addAll(CollectionUtils.getMatches(enemies, AirPatrol::isSubmarine));
+    }
     final List<Unit> others = CollectionUtils.getMatches(enemies, u -> !ignorable.contains(u));
     if (!others.isEmpty()
         && attackers.stream()
@@ -197,11 +217,8 @@ final class Engagement {
         CollectionUtils.getMatches(
             others.isEmpty() ? enemies : others, u -> !willDecline(u, attackers));
     if (AirPatrol.inUse(bridge.getData()) && fighting.isEmpty()) {
-      // nothing here but aircraft on patrol and, for an AI, submarines
-      if (bridge.getGamePlayer().isAi()
-          || enemies.stream().allMatch(u -> AirPatrol.isOnPatrol(u) && willDecline(u, attackers))) {
-        return false;
-      }
+      // nothing here but aircraft on patrol and submarines, which do not fight alone
+      return false;
     }
     return bridge.getGamePlayer().isAi()
         ? isFavoured(attackers, fighting)
@@ -211,7 +228,8 @@ final class Engagement {
   /** Whether {@code defender} may decline to fight {@code attackers}. */
   private static boolean willDecline(final Unit defender, final Collection<Unit> attackers) {
     return AirPatrol.isOnPatrol(defender)
-        ? attackers.stream().noneMatch(u -> Matches.unitIsAir().test(u) && canAttack(u))
+        ? !AirPatrol.isEngaged(defender)
+            && attackers.stream().noneMatch(u -> Matches.unitIsAir().test(u) && canAttack(u))
         : AirPatrol.isSubmarine(defender)
             && AirPatrol.inUse(defender.getData())
             && attackers.stream().noneMatch(AirPatrol::isOnPatrol);
@@ -280,7 +298,9 @@ final class Engagement {
             final boolean canJoin =
                 units == submarines
                     ? anyShips
-                    : sure.stream().anyMatch(u -> !AirPatrol.isOnPatrol(u));
+                        && defenders.stream()
+                            .anyMatch(u -> !AirPatrol.isSubmarine(u) && !aircraft.contains(u))
+                    : sure.stream().anyMatch(u -> !aircraft.contains(u));
             if (!canJoin || !joins(bridge, battle, owner, own, sure)) {
               out.addAll(own);
               bridge

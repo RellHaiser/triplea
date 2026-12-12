@@ -168,6 +168,10 @@ public class MustFightBattle extends DependentBattle
   @Getter private Set<Unit> notEngaged = new HashSet<>();
   // only raiders defend: the battle lasts one round (e.g. Global War 1936 rule 10.7)
   private boolean onlyRaidersDefend = false;
+  // one round during movement, which does not change what the attackers can do this turn
+  @Getter private boolean reaction = false;
+  // the units that changed type when damaged, in a reaction
+  private final Map<Unit, Unit> transformed = new HashMap<>();
   // The round limit comes from the battle site's terrain (maxBattleRounds): at the limit the
   // attacker must retreat, instead of the battle ending in a stalemate.
   private final boolean roundLimitForcesRetreat;
@@ -381,6 +385,17 @@ public class MustFightBattle extends DependentBattle
     }
   }
 
+  /** Makes it a single round of combat during movement ({@link ReactionCombat}). */
+  void setReaction() {
+    reaction = true;
+  }
+
+  /** What {@code unit} has become: another unit if it changed type when damaged, or itself. */
+  Unit getTransformed(final Unit unit) {
+    final Unit changed = transformed.get(unit);
+    return changed == null ? unit : getTransformed(changed);
+  }
+
   void setNotEngaged(final Collection<Unit> units) {
     notEngaged = new HashSet<>(units);
     defendingUnits.removeAll(notEngaged);
@@ -456,6 +471,12 @@ public class MustFightBattle extends DependentBattle
     if (battleSite.isWater()) {
       nonAir = CollectionUtils.getMatches(nonAir, Matches.unitIsNotLand());
     }
+    // submarines may ignore enemy ships and move on
+    if (battleSite.isWater()
+        && AirPatrol.inUse(gameData)
+        && units.stream().allMatch(AirPatrol::isSubmarine)) {
+      return change;
+    }
     // TODO: This checks for ignored sub/trns and skips the set of the attackers to 0 movement left
     // If attacker stops in an occupied territory, movement stops (battle is optional)
     if (new MoveValidator(gameData, false).onlyIgnoredUnitsOnPath(route, attacker, false)) {
@@ -515,7 +536,7 @@ public class MustFightBattle extends DependentBattle
   @Override
   public BattleStatus getStatus() {
     return BattleStatus.of(
-        round, onlyRaidersDefend ? 1 : maxRounds, isOver, isAmphibious, headless);
+        round, onlyRaidersDefend || reaction ? 1 : maxRounds, isOver, isAmphibious, headless);
   }
 
   @Override
@@ -774,7 +795,10 @@ public class MustFightBattle extends DependentBattle
         CollectionUtils.getMatches(
             unitsKilledDuringRound, Matches.unitAtMaxHitPointDamageChangesInto()));
     final TransformDamagedUnitsHistoryChange transformDamagedUnitsHistoryChange =
-        HistoryChangeFactory.transformDamagedUnits(battleSite, unitsThatMightTransform, true);
+        HistoryChangeFactory.transformDamagedUnits(battleSite, unitsThatMightTransform, !reaction);
+    if (reaction) {
+      transformed.putAll(transformDamagedUnitsHistoryChange.getTransformingUnits());
+    }
 
     transformDamagedUnitsHistoryChange.perform(bridge);
 
@@ -944,7 +968,9 @@ public class MustFightBattle extends DependentBattle
   }
 
   private String getBattleTitle() {
-    return attacker.getName() + " attack " + defender.getName() + " in " + battleSite.getName();
+    return reaction
+        ? defender.getName() + " engage " + attacker.getName() + " in " + battleSite.getName()
+        : attacker.getName() + " attack " + defender.getName() + " in " + battleSite.getName();
   }
 
   private void removeDisabledUnits() {
@@ -963,7 +989,7 @@ public class MustFightBattle extends DependentBattle
   }
 
   private void markAttackingTransports(final IDelegateBridge bridge) {
-    if (headless) {
+    if (headless || reaction) {
       return;
     }
     // If any attacking transports are in the battle, set their status to later restrict

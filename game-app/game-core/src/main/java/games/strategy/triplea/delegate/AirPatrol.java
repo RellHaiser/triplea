@@ -51,10 +51,9 @@ import lombok.experimental.UtilityClass;
  *   <li>It raids convoys and protects them ({@link ConvoyRaids}), interdicts ({@link
  *       Interdiction}), closes narrow crossings ({@link NarrowCrossings}) and keeps enemy surface
  *       ships out of its sea zone in non-combat movement.
+ *   <li>It engages units that move into its sea zone: {@link
+ *       games.strategy.triplea.delegate.battle.ReactionCombat}.
  * </ul>
- *
- * <p>APPROX (Global War 1936): aircraft on patrol and submarines do not engage units that move
- * through their sea zone yet (milestone 5 step 7).
  */
 @UtilityClass
 public final class AirPatrol {
@@ -64,6 +63,7 @@ public final class AirPatrol {
 
   private static final int FROM_BASE = 2;
   private static final int NEW = 4;
+  private static final int ENGAGED = 8;
 
   public static boolean inUse(final GameState data) {
     return data.getUnitTypeList().stream()
@@ -77,6 +77,24 @@ public final class AirPatrol {
   /** Whether the patrol started in the current combat movement, so that it can be taken back. */
   public static boolean isNew(final Unit unit) {
     return (unit.getPatrol() & NEW) != 0;
+  }
+
+  /** Whether the patrol engaged enemies this turn that it will fight in the combat phase. */
+  public static boolean isEngaged(final Unit unit) {
+    return (unit.getPatrol() & ENGAGED) != 0;
+  }
+
+  /** Whether enemy patrols in {@code sea} that are engaged stop some of {@code player}'s units. */
+  public static boolean isEngaged(
+      final GamePlayer player, final Territory sea, final Collection<Unit> units) {
+    return units.stream().anyMatch(u -> !isSubmarine(u))
+        && sea.anyUnitsMatch(Matches.enemyUnit(player).and(AirPatrol::isEngaged));
+  }
+
+  /** {@code unit}, on patrol, will fight the enemies it engaged in the combat phase. */
+  public static Change engage(final Unit unit) {
+    return ChangeFactory.unitPropertyChange(
+        unit, unit.getPatrol() | ENGAGED, Unit.PropertyName.PATROL);
   }
 
   /** Whether {@code unit}, over a sea zone, is on patrol or a carrier's, which acts as if it is. */
@@ -300,7 +318,7 @@ public final class AirPatrol {
             });
   }
 
-  /** The end of a Player Turn: submarines that submerged surface. */
+  /** The end of a Player Turn: submarines that submerged surface, and engagements are over. */
   static Change surface(final GameState data) {
     final CompositeChange change = new CompositeChange();
     if (inUse(data)) {
@@ -310,6 +328,13 @@ public final class AirPatrol {
               u ->
                   change.add(
                       ChangeFactory.unitPropertyChange(u, false, Unit.PropertyName.SUBMERGED)));
+      data.getUnits().getUnits().stream()
+          .filter(AirPatrol::isEngaged)
+          .forEach(
+              u ->
+                  change.add(
+                      ChangeFactory.unitPropertyChange(
+                          u, u.getPatrol() & ~ENGAGED, Unit.PropertyName.PATROL)));
     }
     return change;
   }

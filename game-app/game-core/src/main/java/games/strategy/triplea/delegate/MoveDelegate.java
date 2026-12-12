@@ -21,6 +21,7 @@ import games.strategy.triplea.attachments.ICondition;
 import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.battle.BattleDelegate;
+import games.strategy.triplea.delegate.battle.ReactionCombat;
 import games.strategy.triplea.delegate.battle.ScrambleLogic;
 import games.strategy.triplea.delegate.data.MoveValidationResult;
 import games.strategy.triplea.delegate.move.validation.AirMovementValidator;
@@ -753,14 +754,33 @@ public class MoveDelegate extends AbstractMoveDelegate {
       return Optional.empty();
     }
 
+    // enemy submarines and aircraft on patrol may engage it on the way
+    final ReactionCombat.Outcome reaction =
+        railRoute.isPresent()
+                || navalRoute.isPresent()
+                || crossing.isPresent()
+                || EditDelegate.getEditMode(data.getProperties())
+            ? null
+            : ReactionCombat.resolve(bridge, player, requestedMove);
+    if (reaction != null) {
+      movesToUndo.stream()
+          .filter(m -> m.getUnits().stream().anyMatch(reaction.participants()::contains))
+          .forEach(m -> m.setCantUndo(reaction.reasonCantUndo()));
+      if (reaction.move() == null) {
+        // all lost
+        return Optional.empty();
+      }
+    }
+    final MoveDescription remaining = reaction == null ? requestedMove : reaction.move();
+
     // do the move; a raider slipping through enemy sea zones may be caught on the way
     final Route slipped =
         GameStepPropertiesHelper.isCombatMove(data)
             ? EscortsAndRaiders.slipThrough(
-                bridge, player, requestedMove.getUnits(), requestedMove.getRoute())
+                bridge, player, remaining.getUnits(), remaining.getRoute())
             : null;
     final MoveDescription move =
-        slipped == null ? requestedMove : new MoveDescription(requestedMove.getUnits(), slipped);
+        slipped == null ? remaining : new MoveDescription(remaining.getUnits(), slipped);
     final Route route = move.getRoute();
     final UndoableMove currentMove = new UndoableMove(move.getUnits(), move.getRoute());
     final boolean portMove = InPort.isPortMove(move.getUnits(), route);
@@ -795,9 +815,12 @@ public class MoveDelegate extends AbstractMoveDelegate {
     tempMovePerformer.initialize(this);
     tempMovePerformer.moveUnits(move, player, currentMove);
     tempMovePerformer = null;
+    if (reaction != null) {
+      currentMove.setCantUndo(reaction.reasonCantUndo());
+    }
     if (slipped != null) {
       currentMove.setCantUndo("The raider made a Battlecruiser die roll");
-      if (!slipped.equals(requestedMove.getRoute())) {
+      if (!slipped.equals(remaining.getRoute())) {
         final Change caught = ChangeFactory.markNoMovementChange(move.getUnits());
         bridge.addChange(caught);
         currentMove.addChange(caught);

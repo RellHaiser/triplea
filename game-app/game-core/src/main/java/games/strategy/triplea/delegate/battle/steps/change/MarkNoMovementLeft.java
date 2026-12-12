@@ -38,7 +38,9 @@ public class MarkNoMovementLeft implements BattleStep {
 
   @Override
   public void execute(final ExecutionStack stack, final IDelegateBridge bridge) {
-    if (battleState.getStatus().isFirstRound() && !battleState.getStatus().isHeadless()) {
+    if (battleState.getStatus().isFirstRound()
+        && !battleState.getStatus().isHeadless()
+        && !battleState.isReaction()) {
       final Collection<Unit> attackingNonAir =
           CollectionUtils.getMatches(
               battleState.filterUnits(ALIVE, OFFENSE), Matches.unitIsAir().negate());

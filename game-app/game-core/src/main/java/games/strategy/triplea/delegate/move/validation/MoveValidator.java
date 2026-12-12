@@ -431,6 +431,13 @@ public class MoveValidator {
             } else if (AirPatrol.moveError(unit, isNonCombat) != null
                 && !getEditMode(data.getProperties())) {
               result.addDisallowedUnit(AirPatrol.moveError(unit, isNonCombat), unit);
+            } else if (!isNonCombat
+                && unit.hasMoved()
+                && AirPatrol.isEngaged(unit.getOwner(), route.getStart(), List.of(unit))
+                && !getEditMode(data.getProperties())) {
+              result.addDisallowedUnit(
+                  "Enemy Fighters on Maritime Air Patrol engaged it: it fights in the combat phase",
+                  unit);
             }
           });
     }
@@ -1231,6 +1238,10 @@ public class MoveValidator {
   }
 
   private boolean enemyDestroyerOnPath(final Route route, final GamePlayer player) {
+    if (AirPatrol.inUse(data)) {
+      // destroyers do not stop submarines, but may engage them (ReactionCombat)
+      return false;
+    }
     final Predicate<Unit> enemyDestroyer = Matches.unitIsDestroyer().and(Matches.enemyUnit(player));
     return route.getMiddleSteps().stream()
         .anyMatch(current -> current.anyUnitsMatch(enemyDestroyer));
@@ -1931,7 +1942,7 @@ public class MoveValidator {
             .andIf(hasAir, Matches.territoryAllowsCanMoveAirUnitsOverOwnedLand(player))
             .andIf(hasLand, Matches.territoryAllowsCanMoveLandUnitsOverOwnedLand(player))
             .andIf(isNeutralsImpassable, noNeutral)
-            .andIf(hasSub, noEnemyDestroyer)
+            .andIf(hasSub && !AirPatrol.inUse(data), noEnemyDestroyer)
             .build();
 
     Optional<Route> optionalDefaultRoute =

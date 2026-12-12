@@ -136,7 +136,10 @@ public final class ProConvoyRaids {
                   .getRouteForUnit(
                       from,
                       to,
-                      ProMatches.territoryCanMoveSeaUnitsThrough(player, true),
+                      // submarines may ignore enemy ships
+                      ConvoyRaids.isSubmarine(ship) && AirPatrol.inUse(data)
+                          ? ProMatches.territoryCanMoveSeaUnits(player, true)
+                          : ProMatches.territoryCanMoveSeaUnitsThrough(player, true),
                       ship,
                       player)
                   .filter(r -> r.getMovementCost(ship).compareTo(ship.getMovementLeft()) <= 0)

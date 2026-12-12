@@ -436,6 +436,7 @@ public class MovePerformer implements Serializable {
     }
     if (routeEnd != null
         && Properties.getSubsCanEndNonCombatMoveWithEnemies(data.getProperties())
+        && !AirPatrol.inUse(data)
         && GameStepPropertiesHelper.isNonCombatMove(data, false)
         && routeEnd.anyUnitsMatch(
             Matches.unitIsEnemyOf(gamePlayer).and(Matches.unitIsDestroyer()))) {

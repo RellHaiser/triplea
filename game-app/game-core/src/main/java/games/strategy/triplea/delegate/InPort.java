@@ -218,7 +218,8 @@ public final class InPort {
     final List<Unit> ships = ships(units);
     return !(Properties.getSubsCanEndNonCombatMoveWithEnemies(player.getData().getProperties())
         && ships.stream().allMatch(Matches.unitCanMoveThroughEnemies())
-        && enemies.stream().noneMatch(Matches.unitIsDestroyer()));
+        && (AirPatrol.inUse(player.getData())
+            || enemies.stream().noneMatch(Matches.unitIsDestroyer())));
   }
 
   private static @Nullable String keptError(final Collection<Unit> units) {

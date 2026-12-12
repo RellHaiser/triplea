@@ -95,6 +95,11 @@ public interface BattleState {
     return false;
   }
 
+  /** Whether it is a single round of combat during movement ({@link ReactionCombat}). */
+  default boolean isReaction() {
+    return false;
+  }
+
   /**
    * The round-scoped die shared by Same Luck low-luck rolls. The default returns a throwaway pool
    * (no sharing); only the real battle keeps one that persists across a round's fire steps.

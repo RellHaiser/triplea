@@ -85,7 +85,8 @@ public class FiringGroupSplitterGeneral
                 .build());
 
     if (battleState.getBattleSite().isWater()) {
-      final List<FiringGroup> patrolGroups = groupsWithAirPatrols(canFire, enemyCombatants);
+      final List<FiringGroup> patrolGroups =
+          groupsWithAirPatrols(canFire, enemyCombatants, battleState.isReaction());
       if (!patrolGroups.isEmpty()) {
         return patrolGroups;
       }
@@ -101,16 +102,24 @@ public class FiringGroupSplitterGeneral
    * units that hit fewest enemies fire first.
    */
   private List<FiringGroup> groupsWithAirPatrols(
-      final Collection<Unit> canFire, final Collection<Unit> enemies) {
+      final Collection<Unit> canFire, final Collection<Unit> enemies, final boolean reaction) {
     final List<Unit> submarines = CollectionUtils.getMatches(enemies, AirPatrol::isSubmarine);
     final List<Unit> seaplanes =
         CollectionUtils.getMatches(
             canFire, u -> u.getUnitAttachment().isHitsOnlySubsAndTransports());
     final List<Unit> patrols =
-        side == OFFENSE && !submarines.isEmpty()
+        // submarines that engage a move can be hit by all of it
+        side == OFFENSE && !submarines.isEmpty() && !reaction
             ? CollectionUtils.getMatches(canFire, AirPatrol::isOnPatrol)
             : List.of();
-    if (seaplanes.isEmpty() && patrols.isEmpty()) {
+    // destroyers paired with the aircraft that engage moving submarines
+    final List<Unit> destroyers =
+        side == DEFENSE
+                && reaction
+                && enemies.stream().anyMatch(u -> u.getUnitAttachment().isHuntedByAircraftOnly())
+            ? CollectionUtils.getMatches(canFire, Matches.unitIsDestroyer())
+            : List.of();
+    if (seaplanes.isEmpty() && patrols.isEmpty() && destroyers.isEmpty()) {
       return List.of();
     }
     final List<Unit> transports =
@@ -125,6 +134,13 @@ public class FiringGroupSplitterGeneral
     final List<Unit> others = new ArrayList<>(canFire);
     others.removeAll(seaplanes);
     if (patrols.isEmpty()) {
+      others.removeAll(destroyers);
+      out.addAll(
+          groups(
+              groupName + " destroyers with patrols",
+              destroyers,
+              CollectionUtils.getMatches(
+                  enemies, u -> !u.getUnitAttachment().isHuntedByAircraftOnly())));
       out.addAll(groups(groupName + " seaplanes", seaplanes, seaplaneTargets));
       out.addAll(groups(groupName, others, enemies));
       return out;
