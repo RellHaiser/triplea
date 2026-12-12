@@ -34,6 +34,9 @@ import javax.annotation.Nullable;
  * the Alliance with the most victory points wins. When two or more are tied for first, the game
  * goes into Sudden Death instead: the end of round rolls stop, and at the end of a Player Turn an
  * Alliance that leads alone rolls, once per round.
+ *
+ * <p>Strategic objectives ({@link Objectives}) add their points, whether or not the nation is at
+ * war.
  */
 public final class VictoryPoints {
   private static final String SUDDEN_DEATH = "sudden";
@@ -44,11 +47,15 @@ public final class VictoryPoints {
     return !Properties.getGameEndRolls(data.getProperties()).isBlank();
   }
 
-  /** The victory points {@code player} scores now. */
+  /** The victory points {@code player} scores now: its victory cities and its objectives. */
   public static int of(final GameState data, final GamePlayer player) {
-    if (!inUse(data) || !scores(data, player)) {
+    if (!inUse(data) || player.isNull()) {
       return 0;
     }
+    return Objectives.points(player) + (scores(data, player) ? cities(data, player) : 0);
+  }
+
+  private static int cities(final GameState data, final GamePlayer player) {
     return data.getMap().getTerritories().stream()
         .filter(t -> t.isOwnedBy(player))
         .map(TerritoryAttachment::get)

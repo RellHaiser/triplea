@@ -80,7 +80,12 @@ public final class StrategicNaval {
         pa == null || (pa.getEvolvesAt() > 0 && !pa.isMajorPower())
             ? 0
             : pa.getStrategicNavalMoves();
-    return base == 0 ? 0 : base + data.getTechTracker().getStrategicNavalBonus(player);
+    return base == 0
+        ? 0
+        : base
+            + data.getTechTracker().getStrategicNavalBonus(player)
+            // rule 3.3: strategic objectives' "1 additional Strategic Naval Movement"
+            + Objectives.navalBonus(player);
   }
 
   /** The units moved by Strategic Naval Movement this turn, each once. */

@@ -222,6 +222,16 @@ public class PlayerAttachment extends DefaultAttachment {
   // rule 10.10.3: the land zone its moved Capital added to its Home Country (recorded by the
   // game)
   @Getter private @Nullable String capitalHomeAdded = null;
+  // rule 3.3: a strategic objective, "key=value" fields joined by ";" (Objectives)
+  private @Nullable List<String> objective = null;
+  // rule 3.3: the strategic objectives completed now (recorded by the game)
+  private @Nullable List<String> objectivesMet = null;
+  // rule 3.3: objectives whose kept points cannot be taken away (recorded by the game)
+  private @Nullable List<String> objectivesKept = null;
+  // rule 3.3: objectives lost for good (recorded by the game)
+  private @Nullable List<String> objectivesLost = null;
+  // rule 3.3: the round of the nation's last turn start (recorded by the game)
+  @Getter private int objectivesRound = 0;
   // rule 4.11.3: when the player collects income, the one that Controls it may take it instead
   @Getter private boolean incomeToController = false;
   // rule 15.5 Operation Catapult: the player may attack these players' ships in port without
@@ -1624,6 +1634,92 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetCapitalOriginally() {
     capitalOriginally = null;
+  }
+
+  private void setObjective(final String value) {
+    if (objective == null) {
+      objective = new ArrayList<>();
+    }
+    objective.add(value.intern());
+  }
+
+  private void setObjective(final List<String> value) {
+    objective = value;
+  }
+
+  public List<String> getObjective() {
+    return getListProperty(objective);
+  }
+
+  private void resetObjective() {
+    objective = null;
+  }
+
+  private void setObjectivesMet(final String value) {
+    if (objectivesMet == null) {
+      objectivesMet = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      objectivesMet.add(s.intern());
+    }
+  }
+
+  private void setObjectivesMet(final List<String> value) {
+    objectivesMet = value;
+  }
+
+  public List<String> getObjectivesMet() {
+    return getListProperty(objectivesMet);
+  }
+
+  private void resetObjectivesMet() {
+    objectivesMet = null;
+  }
+
+  private void setObjectivesKept(final String value) {
+    if (objectivesKept == null) {
+      objectivesKept = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      objectivesKept.add(s.intern());
+    }
+  }
+
+  private void setObjectivesKept(final List<String> value) {
+    objectivesKept = value;
+  }
+
+  public List<String> getObjectivesKept() {
+    return getListProperty(objectivesKept);
+  }
+
+  private void resetObjectivesKept() {
+    objectivesKept = null;
+  }
+
+  private void setObjectivesLost(final String value) {
+    if (objectivesLost == null) {
+      objectivesLost = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      objectivesLost.add(s.intern());
+    }
+  }
+
+  private void setObjectivesLost(final List<String> value) {
+    objectivesLost = value;
+  }
+
+  public List<String> getObjectivesLost() {
+    return getListProperty(objectivesLost);
+  }
+
+  private void resetObjectivesLost() {
+    objectivesLost = null;
+  }
+
+  private void setObjectivesRound(final Integer value) {
+    objectivesRound = value;
   }
 
   private void setCapitalHomeAdded(final String value) {
@@ -3046,6 +3142,41 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setCapitalOriginally,
                   this::getCapitalOriginally,
                   this::resetCapitalOriginally));
+      case "objective" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setObjective,
+                  this::setObjective,
+                  this::getObjective,
+                  this::resetObjective));
+      case "objectivesMet" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setObjectivesMet,
+                  this::setObjectivesMet,
+                  this::getObjectivesMet,
+                  this::resetObjectivesMet));
+      case "objectivesKept" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setObjectivesKept,
+                  this::setObjectivesKept,
+                  this::getObjectivesKept,
+                  this::resetObjectivesKept));
+      case "objectivesLost" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setObjectivesLost,
+                  this::setObjectivesLost,
+                  this::getObjectivesLost,
+                  this::resetObjectivesLost));
+      case "objectivesRound" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setObjectivesRound,
+                  this::getObjectivesRound,
+                  () -> 0));
       case "capitalHomeAdded" ->
           Optional.of(
               MutableProperty.ofString(

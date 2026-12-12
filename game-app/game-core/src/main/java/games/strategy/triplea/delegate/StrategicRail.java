@@ -83,7 +83,12 @@ public final class StrategicRail {
   /** How many units {@code player} may move by rail in {@code region} each turn. */
   public static int capacity(final GameData data, final GamePlayer player, final String region) {
     final Integer base = capacities(data).get(region);
-    return base == null ? 0 : base + data.getTechTracker().getRailCapacityBonus(player);
+    return base == null
+        ? 0
+        : base
+            + data.getTechTracker().getRailCapacityBonus(player)
+            // rule 3.3: strategic objectives' "1 additional Strategic Rail Movement"
+            + Objectives.railBonus(player, region);
   }
 
   /** The regions a route touches. */

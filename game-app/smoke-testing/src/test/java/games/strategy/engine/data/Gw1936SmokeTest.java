@@ -98,6 +98,7 @@ import games.strategy.triplea.delegate.MonroeDoctrine;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.NarrowCrossings;
 import games.strategy.triplea.delegate.NationFall;
+import games.strategy.triplea.delegate.Objectives;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
 import games.strategy.triplea.delegate.Passages;
 import games.strategy.triplea.delegate.PlaceDelegate;
@@ -338,6 +339,20 @@ class Gw1936SmokeTest {
             .mapToLong(n -> ((DefaultMutableTreeNode) n).getChildCount())
             .sum();
     log.info("GW1936 summary: {} events in controlled nations' steps", events);
+    // rule 3.3: the strategic objectives each nation holds, keeps or has lost
+    for (final GamePlayer player : data.getPlayerList().getPlayers()) {
+      final PlayerAttachment pa = PlayerAttachment.get(player);
+      if (pa == null || Objectives.of(player).isEmpty()) {
+        continue;
+      }
+      log.info(
+          "GW1936 summary: {} strategic objectives met {}, kept {}, lost {} ({} points)",
+          player.getName(),
+          pa.getObjectivesMet(),
+          pa.getObjectivesKept(),
+          pa.getObjectivesLost(),
+          Objectives.points(player));
+    }
   }
 
   /** Stage payments made (rule 8.3): the purchase step's "... becomes ..." lines. */
@@ -8329,6 +8344,231 @@ class Gw1936SmokeTest {
   private static void setIncome(final GameData data, final GamePlayer player, final int income) {
     setShortfall(data, player.getName(), 0);
     setShortfall(data, player.getName(), StagedTechnology.income(data, player) - income);
+  }
+
+  private static List<String> objectivesMet(final GamePlayer nation) {
+    return PlayerAttachment.get(nation).getObjectivesMet();
+  }
+
+  private static Objectives.Objective objective(final GamePlayer nation, final String name) {
+    return Objectives.of(nation).stream()
+        .filter(o -> o.name().equals(name))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  /**
+   * Rule 3.3: strategic objectives score while completed, at war or not; the points that cannot be
+   * taken away; Rapid Industrialization at the start of the Soviet turn; Festung Europa at the end
+   * of German non-combat movement; Pacific Expansion lost only when an Enemy Alliance holds all of
+   * Manchukuo; the extra Strategic Naval and Rail Movements.
+   */
+  @Test
+  void strategicObjectivesScoreVictoryPoints() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Objectives.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer usa = player(germany, "USA");
+    final GamePlayer ussr = player(germany, "USSR");
+    final GamePlayer japan = player(germany, "Japan");
+    final int britishNaval = StrategicNaval.capacity(data, britain);
+    final int usaNaval = StrategicNaval.capacity(data, usa);
+    final int sovietNaval = StrategicNaval.capacity(data, ussr);
+    final int asiaRail = StrategicRail.capacity(data, ussr, "Asia");
+    data.getSequence().setRoundAndStep(1, "Combat Move", germany);
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    Objectives.update(bridge, false);
+
+    // Great Britain and the USA begin with a completed objective, at peace
+    assertThat(objectivesMet(britain)).containsExactly("The Sun Never Sets");
+    assertThat(objectivesMet(usa)).contains("Sphere of Influence");
+    assertThat(VictoryPoints.of(data, britain)).isEqualTo(2);
+    assertThat(StrategicNaval.capacity(data, britain)).isEqualTo(britishNaval + 1);
+    assertThat(StrategicNaval.capacity(data, usa)).isEqualTo(usaNaval + 1);
+    assertThat(VictoryPoints.of(data, germany)).isZero();
+
+    // Rapid Industrialization counts as at the start of the Soviet Player Turn
+    assertThat(objectivesMet(ussr)).doesNotContain("Rapid Industrialization");
+    data.getSequence().setRoundAndStep(1, "Politics", ussr);
+    Objectives.update(bridge(data, ussr, 0), false);
+    assertThat(objectivesMet(ussr)).contains("Rapid Industrialization");
+
+    // Lebensraum: 3 Soviet cities; one of its 2 points cannot be taken away
+    data.getSequence().setRoundAndStep(1, "Combat", germany);
+    seize(data, germany, "Kiev", "Leningrad", "Moscow");
+    Objectives.update(bridge, true);
+    final Objectives.Objective lebensraum = objective(germany, "Lebensraum");
+    assertThat(Objectives.points(lebensraum)).isEqualTo(2);
+    seize(data, ussr, "Moscow");
+    Objectives.update(bridge, true);
+    assertThat(Objectives.isMet(lebensraum)).isFalse();
+    assertThat(Objectives.points(lebensraum)).isEqualTo(1);
+    assertThat(objectivesMet(ussr))
+        .as("still as at the start of the Soviet turn")
+        .contains("Rapid Industrialization");
+
+    // Festung Europa: checked at the end of German non-combat movement
+    for (final String z :
+        List.of(
+            "Denmark",
+            "Western Germany",
+            "Netherlands",
+            "Belgium",
+            "Picardy",
+            "Normandy",
+            "Aquitaine")) {
+      create(data, territory(data, z), germany, "infantry", 1);
+    }
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(germany)).doesNotContain("Festung Europa");
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", germany);
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(germany)).contains("Festung Europa");
+    assertThat(VictoryPoints.of(data, germany)).isEqualTo(2);
+
+    // Pacific Expansion: its bonuses; lost only when an Enemy Alliance holds all of Manchukuo
+    seize(
+        data,
+        ussr,
+        "South Sakhalin",
+        "Northern Manchuria",
+        "Western Manchuria",
+        "Eastern Manchuria",
+        "Rehe");
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(ussr)).contains("Pacific Expansion");
+    assertThat(StrategicRail.capacity(data, ussr, "Asia")).isEqualTo(asiaRail + 1);
+    assertThat(StrategicNaval.capacity(data, ussr)).isEqualTo(sovietNaval + 1);
+    seize(data, japan, "South Sakhalin", "Rehe");
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(ussr)).contains("Pacific Expansion");
+    seize(data, japan, "Northern Manchuria", "Western Manchuria", "Eastern Manchuria");
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(ussr)).doesNotContain("Pacific Expansion");
+    assertThat(StrategicRail.capacity(data, ussr, "Asia")).isEqualTo(asiaRail);
+  }
+
+  /**
+   * Rule 3.3: the Spanish Civil War objective lost for good with Madrid; France's A World Power
+   * keeping a point once Paris is liberated; evolution; One China; the fleets in the Pacific;
+   * Triumph of Capitalism's incomes; technologies; a railroad link and its bonus in Africa.
+   */
+  @Test
+  void strategicObjectivesOfEveryKind() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Objectives.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer france = player(germany, "France");
+    final GamePlayer usa = player(germany, "USA");
+    final GamePlayer ussr = player(germany, "USSR");
+    final GamePlayer japan = player(germany, "Japan");
+    final GamePlayer kmt = player(germany, "KMT");
+    final GamePlayer ccp = player(germany, "CCP");
+    final GamePlayer nationalists = player(germany, "Spanish_Nationalists");
+    data.getSequence().setRoundAndStep(1, "Combat", germany);
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+
+    // the Spanish Civil War, lost for good when an Enemy Alliance captures Madrid (the winner
+    // takes the loser's land zones, rule 14.1)
+    seize(data, nationalists, "Madrid");
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(nationalists), true, "civilWarWon"));
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(germany)).contains("Spanish Civil War");
+    seize(data, britain, "Madrid");
+    Objectives.update(bridge, true);
+    assertThat(PlayerAttachment.get(germany).getObjectivesLost())
+        .containsExactly("Spanish Civil War");
+    seize(data, nationalists, "Madrid");
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(germany)).doesNotContain("Spanish Civil War");
+    assertThat(Objectives.points(objective(germany, "Spanish Civil War"))).isZero();
+
+    // A World Power: at war with an Axis Major Power; one point kept once France is resurrected
+    final Objectives.Objective worldPower = objective(france, "A World Power");
+    declareWar(data, germany, france);
+    Objectives.update(bridge, true);
+    assertThat(Objectives.points(worldPower)).isEqualTo(2);
+    assertThat(PlayerAttachment.get(france).getObjectivesKept()).isEmpty();
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(PlayerAttachment.get(france), 3, "fallenRound"));
+    Objectives.update(bridge, true);
+    assertThat(PlayerAttachment.get(france).getObjectivesKept()).containsExactly("A World Power");
+    relate(data, germany, france, "Peace");
+    Objectives.update(bridge, true);
+    assertThat(Objectives.points(worldPower)).isEqualTo(1);
+
+    // Chinese Civil War: evolution; One China: KMT possesses no Chinese Home Country land zone
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(PlayerAttachment.get(kmt), true, "majorPower"));
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(kmt)).containsExactly("Chinese Civil War");
+    assertThat(objectivesMet(ccp)).isEmpty();
+    seize(data, japan, objective(ccp, "One China").fields().get("zones").split(":"));
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(ccp)).containsExactly("One China");
+
+    // a railroad link through British Commonwealth land zones (Lower Egypt to Sudan here: Cape
+    // Town needs railroads built during the game) and its Strategic Rail Movement in Africa
+    final PlayerAttachment british = PlayerAttachment.get(britain);
+    final int africaRail = StrategicRail.capacity(data, britain, "Africa");
+    final int europeRail = StrategicRail.capacity(data, britain, "Europe");
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(britain)).doesNotContain("African Colonialism");
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            british,
+            new ArrayList<>(
+                british.getObjective().stream()
+                    .map(v -> v.replace("to=Cape Town", "to=Sudan"))
+                    .toList()),
+            "objective"));
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(britain)).contains("African Colonialism");
+    assertThat(StrategicRail.capacity(data, britain, "Africa")).isEqualTo(africaRail + 1);
+    assertThat(StrategicRail.capacity(data, britain, "Europe")).isEqualTo(europeRail);
+    seize(data, germany, "Upper Egypt");
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(britain)).doesNotContain("African Colonialism");
+
+    // Big Blue Fleet, then Kido Butai (only at war with an Allies' Major Power)
+    final Territory pacific = territory(data, "P1");
+    create(data, pacific, usa, "battleship", 40);
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(usa)).contains("Big Blue Fleet");
+    create(data, pacific, japan, "heavy_battleship", 40);
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(usa)).doesNotContain("Big Blue Fleet");
+    assertThat(objectivesMet(japan)).doesNotContain("Kido Butai");
+    // Triumph of Capitalism: Great Britain and the USA (11 + 6 IPP) earn over twice the USSR's 4,
+    // but the USA must be at war with a Major Power
+    assertThat(objectivesMet(usa)).doesNotContain("Triumph of Capitalism");
+    declareWar(data, japan, usa);
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(japan)).contains("Kido Butai");
+    assertThat(objectivesMet(usa)).contains("Triumph of Capitalism");
+    // the USSR with Great Britain's and the USA's land zones
+    for (final GamePlayer p : List.of(britain, usa)) {
+      for (final Territory t : data.getMap().getTerritoriesOwnedBy(p)) {
+        data.performChange(ChangeFactory.changeOwner(t, ussr));
+      }
+    }
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(usa)).doesNotContain("Triumph of Capitalism");
+
+    // Soviet Technological Supremacy: Jet Fighters and Strategic Rockets complete
+    for (final TechnologyFrontier tech : TechAdvance.getPlayerTechCategories(ussr)) {
+      if (List.of("Jet Fighters", "Strategic Rockets").contains(tech.getName())) {
+        for (final TechAdvance advance : tech.getTechs()) {
+          TechTracker.addAdvance(ussr, bridge(data, ussr, 0), advance);
+        }
+      }
+    }
+    Objectives.update(bridge, true);
+    assertThat(objectivesMet(ussr)).contains("Soviet Technological Supremacy");
   }
 
   /**
