@@ -286,6 +286,14 @@ public final class Properties implements Constants {
   }
 
   /**
+   * Minor Powers that evolve to Major Powers (e.g. Global War 1936 rule 14.3.1, KMT and CCP), and
+   * their production before and after. See Evolution.
+   */
+  public static boolean getEvolution(final GameProperties properties) {
+    return properties.get(EVOLUTION, false);
+  }
+
+  /**
    * Campaigns of a Minor Power against a Major Power (e.g. Global War 1936 rule 14.2, the Italian
    * Campaign in Abyssinia): their victories and the attacks at peace afterwards. See Campaign.
    */

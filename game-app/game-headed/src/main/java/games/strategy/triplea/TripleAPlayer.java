@@ -883,6 +883,7 @@ public class TripleAPlayer extends AbstractBasePlayer {
         switch (choice) {
           case VOLUNTEERS -> "Volunteers";
           case CONDOR_LEGION, CONDOR_LEGION_TRANSFER, CONDOR_LEGION_RECALL -> "Condor Legion";
+          case CAPITAL -> "Capital";
         };
     return Interruptibles.awaitResult(
             () ->

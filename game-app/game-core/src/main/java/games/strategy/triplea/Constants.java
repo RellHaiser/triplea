@@ -100,6 +100,7 @@ public interface Constants {
   String RECRUITMENT_UNITS = "Recruitment Units";
   String CIVIL_WARS = "Civil Wars";
   String CAMPAIGNS = "Campaigns";
+  String EVOLUTION = "Evolution To Major Power";
   String DIPLOMACY_SUPPLY_STAGE = "Diplomacy Supply Stage";
   String CONTROL_RELATIONSHIP = "Control Relationship";
   String DIPLOMACY_INCOME_STAGE = "Diplomacy Income Stage";

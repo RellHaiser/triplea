@@ -211,7 +211,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
   private Predicate<Unit> needsNoFactory(final Territory to) {
     return to.isWater()
         ? u -> false
-        : PlacementLimits.unitIsPlacedWithoutFactory().or(unitIsPlacedInPort(to));
+        : PlacementLimits.unitIsPlacedWithoutFactory(to).or(unitIsPlacedInPort(to));
   }
 
   private Predicate<Unit> unitIsPlacedInPort(final Territory to) {
@@ -1079,7 +1079,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
         && !simpleCheck
         && testUnits.stream()
             .anyMatch(
-                not(PlacementLimits.unitIsPlacedWithoutFactory())
+                not(PlacementLimits.unitIsPlacedWithoutFactory(to))
                     .and(Matches.unitIsNotConstruction()))
         && !inSupply(producer, player)) {
       // land units and aircraft at a factory in a Supply Path (e.g. Global War 1936 rule 12.1)
@@ -1341,7 +1341,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
 
     // units placed without a factory are added after this
     final Collection<Unit> factoryUnits =
-        CollectionUtils.getMatches(units, not(PlacementLimits.unitIsPlacedWithoutFactory()));
+        CollectionUtils.getMatches(units, not(PlacementLimits.unitIsPlacedWithoutFactory(to)));
     // we add factories and constructions later
     if (water
         || (wasFactoryThereAtStart && inSupply(to, player))
@@ -1422,7 +1422,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
   private Collection<Unit> getUnitsPlacedWithoutFactory(
       final Territory to, final Collection<Unit> units, final GamePlayer player) {
     final Collection<Unit> candidates =
-        CollectionUtils.getMatches(units, PlacementLimits.unitIsPlacedWithoutFactory());
+        CollectionUtils.getMatches(units, PlacementLimits.unitIsPlacedWithoutFactory(to));
     final Collection<Unit> result = new ArrayList<>();
     // received by Lend-lease (e.g. Global War 1936 rule 12.4): bases anywhere in the Home Country,
     // held since the start of the turn; upgrades on units there
@@ -1649,7 +1649,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     final Collection<Unit> alreadyProducedUnits =
         CollectionUtils.getMatches(
             getAlreadyProduced(producer),
-            not(PlacementLimits.unitIsPlacedWithoutFactory())
+            not(PlacementLimits.unitIsPlacedWithoutFactory(producer))
                 .and(ShipyardProduction.inUse(getData()) ? Matches.unitIsNotSea() : u -> true));
     final int unitCountAlreadyProduced = alreadyProducedUnits.size();
     if (originalFactory && playerIsOriginalOwner) {

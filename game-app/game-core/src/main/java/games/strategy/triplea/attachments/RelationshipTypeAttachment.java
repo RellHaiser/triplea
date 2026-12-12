@@ -62,6 +62,10 @@ public class RelationshipTypeAttachment extends DefaultAttachment {
   @Getter private @Nullable String sphereExempt = null;
   // rule 6.3: no border clashes between the players (BorderClashes)
   @Getter private boolean noBorderClashes = false;
+  // rule 14.3.1: a treaty that ends, as its ending political action would end it, when one of its
+  // players evolves to a Major Power, and is never offered once one of them is one (the Chinese
+  // Truce)
+  @Getter private boolean endsWithMajorPower = false;
   // rule 6.4: "Player:Passage": the player may use the passage (Passages)
   private @Nullable List<String> rightOfPassage = null;
 
@@ -532,6 +536,10 @@ public class RelationshipTypeAttachment extends DefaultAttachment {
     sphereExempt = null;
   }
 
+  private void setEndsWithMajorPower(final Boolean value) {
+    endsWithMajorPower = value;
+  }
+
   private void setNoBorderClashes(final Boolean value) {
     noBorderClashes = value;
   }
@@ -615,6 +623,13 @@ public class RelationshipTypeAttachment extends DefaultAttachment {
           Optional.of(
               MutableProperty.ofString(
                   this::setSphereExempt, this::getSphereExempt, this::resetSphereExempt));
+      case "endsWithMajorPower" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setEndsWithMajorPower,
+                  this::isEndsWithMajorPower,
+                  () -> false));
       case "noBorderClashes" ->
           Optional.of(
               MutableProperty.ofMapper(

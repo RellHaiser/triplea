@@ -79,6 +79,12 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
   private @Nullable Set<GamePlayer> eliminated = null;
   // all these players have won their civil war (PlayerAttachment civilWarWon)
   private @Nullable Set<GamePlayer> civilWarWon = null;
+  // all these players are Major Powers now (PlayerAttachment majorPower; e.g. Global War 1936 rule
+  // 14.3.1, KMT or CCP once evolved)
+  private @Nullable Set<GamePlayer> majorPower = null;
+  // all these players are at war with a Major Power now (PlayerAttachment majorPower), which may be
+  // one that has evolved (e.g. Global War 1936 rule 14.3.1)
+  private @Nullable Set<GamePlayer> atWarWithMajorPower = null;
   // one of the players has signed all of these treaties at some time (PlayerAttachment treaties)
   private @Nullable List<String> treatySigned = null;
   // one of the players has Annexed one of these territories (PlayerAttachment annexed)
@@ -718,6 +724,38 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
     civilWarWon = null;
   }
 
+  private void setMajorPower(final String value) throws GameParseException {
+    majorPower = parsePlayers("majorPower", value);
+  }
+
+  private void setMajorPower(final Set<GamePlayer> value) {
+    majorPower = value;
+  }
+
+  public Set<GamePlayer> getMajorPower() {
+    return getSetProperty(majorPower);
+  }
+
+  private void resetMajorPower() {
+    majorPower = null;
+  }
+
+  private void setAtWarWithMajorPower(final String value) throws GameParseException {
+    atWarWithMajorPower = parsePlayers("atWarWithMajorPower", value);
+  }
+
+  private void setAtWarWithMajorPower(final Set<GamePlayer> value) {
+    atWarWithMajorPower = value;
+  }
+
+  public Set<GamePlayer> getAtWarWithMajorPower() {
+    return getSetProperty(atWarWithMajorPower);
+  }
+
+  private void resetAtWarWithMajorPower() {
+    atWarWithMajorPower = null;
+  }
+
   private void setPlayersInGame(final String value) throws GameParseException {
     playersInGame = parsePlayers("playersInGame", value);
   }
@@ -867,6 +905,8 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
             && getPlayersInGame().isEmpty()
             && getEliminated().isEmpty()
             && getCivilWarWon().isEmpty()
+            && getMajorPower().isEmpty()
+            && getAtWarWithMajorPower().isEmpty()
             && getTreatySigned().isEmpty()
             && getAnnexed().isEmpty()
             && getLendLeaseAgainst().isEmpty()
@@ -1123,6 +1163,29 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
                     final PlayerAttachment pa = PlayerAttachment.get(p);
                     return pa != null && pa.isCivilWarWon();
                   });
+    }
+    // check for Major Powers
+    if (objectiveMet && !getMajorPower().isEmpty()) {
+      objectiveMet =
+          getMajorPower().stream()
+              .allMatch(
+                  p -> {
+                    final PlayerAttachment pa = PlayerAttachment.get(p);
+                    return pa != null && pa.isMajorPower();
+                  });
+    }
+    // check for wars with Major Powers
+    if (objectiveMet && !getAtWarWithMajorPower().isEmpty()) {
+      objectiveMet =
+          getAtWarWithMajorPower().stream()
+              .allMatch(
+                  p ->
+                      data.getPlayerList().getPlayers().stream()
+                          .anyMatch(
+                              m -> {
+                                final PlayerAttachment pa = PlayerAttachment.get(m);
+                                return pa != null && pa.isMajorPower() && m.isAtWar(p);
+                              }));
     }
     // check for Lend-lease sent or destroyed
     if (objectiveMet && !getLendLeaseAgainst().isEmpty()) {
@@ -1546,6 +1609,20 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
           Optional.of(
               MutableProperty.of(
                   this::setAnnexed, this::setAnnexed, this::getAnnexed, this::resetAnnexed));
+      case "atWarWithMajorPower" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAtWarWithMajorPower,
+                  this::setAtWarWithMajorPower,
+                  this::getAtWarWithMajorPower,
+                  this::resetAtWarWithMajorPower));
+      case "majorPower" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setMajorPower,
+                  this::setMajorPower,
+                  this::getMajorPower,
+                  this::resetMajorPower));
       case "civilWarWon" ->
           Optional.of(
               MutableProperty.of(

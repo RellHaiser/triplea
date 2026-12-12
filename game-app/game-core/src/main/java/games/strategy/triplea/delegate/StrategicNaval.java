@@ -75,7 +75,11 @@ public final class StrategicNaval {
   /** How many units {@code player} may move by Strategic Naval Movement each turn. */
   public static int capacity(final GameData data, final GamePlayer player) {
     final PlayerAttachment pa = PlayerAttachment.get(player);
-    final int base = pa == null ? 0 : pa.getStrategicNavalMoves();
+    // rule 14.3.1: KMT's and CCP's once evolved to Major Powers
+    final int base =
+        pa == null || (pa.getEvolvesAt() > 0 && !pa.isMajorPower())
+            ? 0
+            : pa.getStrategicNavalMoves();
     return base == 0 ? 0 : base + data.getTechTracker().getStrategicNavalBonus(player);
   }
 

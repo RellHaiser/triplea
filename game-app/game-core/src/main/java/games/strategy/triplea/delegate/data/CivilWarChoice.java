@@ -9,5 +9,7 @@ public enum CivilWarChoice {
   /** Where the Condor Legion goes in Spain. */
   CONDOR_LEGION_TRANSFER,
   /** Where in Home Country the Condor Legion is recalled to; none: not now. */
-  CONDOR_LEGION_RECALL
+  CONDOR_LEGION_RECALL,
+  /** Rule 14.3.1: the Capital of a nation that evolves to a Major Power. */
+  CAPITAL
 }

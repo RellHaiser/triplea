@@ -4,6 +4,7 @@ import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.Territory;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.delegate.Evolution;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
 import java.util.Comparator;
@@ -45,6 +46,20 @@ public final class ProCivilWar {
               .min(
                   Comparator.comparingInt(
                           (Territory t) -> -ProRecruitment.threat(data, t.getOwner(), t))
+                      .thenComparing(Territory::getName))
+              .orElseThrow();
+      // rule 14.3.1: the least threatened, a city (for the larger factory), the most valuable
+      case CAPITAL ->
+          options.stream()
+              .min(
+                  Comparator.comparingInt((Territory t) -> ProRecruitment.threat(data, player, t))
+                      .thenComparing(t -> Evolution.factory(data, player, t).isEmpty())
+                      .thenComparing(
+                          t ->
+                              Evolution.factory(data, player, t)
+                                  .map(type -> -type.getUnitAttachment().getCanProduceXUnits())
+                                  .orElse(0))
+                      .thenComparingInt(t -> -TerritoryAttachment.getProduction(t))
                       .thenComparing(Territory::getName))
               .orElseThrow();
     };

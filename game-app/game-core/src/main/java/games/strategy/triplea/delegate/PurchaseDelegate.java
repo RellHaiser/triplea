@@ -34,6 +34,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
@@ -273,6 +274,15 @@ public class PurchaseDelegate extends BaseTripleADelegate
         return String.format(
             "May only pay a stage for %d of %s (undamaged, not paid for this turn)",
             payable, stage.getName());
+      }
+    }
+    // rules 1.12, 15.2: types bought only while there is a land zone to place them
+    for (final NamedAttachable next : results.keySet()) {
+      if (next instanceof UnitType type) {
+        final Optional<String> error = SpecialProduction.purchaseError(player, type);
+        if (error.isPresent()) {
+          return error.get();
+        }
       }
     }
     // check to see if player has too many of any building with a building limit

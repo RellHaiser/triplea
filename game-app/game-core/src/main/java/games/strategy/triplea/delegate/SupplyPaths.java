@@ -250,10 +250,12 @@ public final class SupplyPaths {
     }
     final Predicate<Territory> held = held(data, sender);
     final Predicate<Territory> transit = held.and(t -> !destinations.contains(t));
-    final Set<Territory> land = byLand(homeCountry(data, sender, transit), transit);
+    // rule 1.12: open roads join land zones for Lend-lease, as railroads do
+    final Map<Territory, Set<Territory>> roads = SpecialProduction.openRoads(data);
+    final Set<Territory> land = byLand(homeCountry(data, sender, transit), transit, roads);
     if (!naval) {
       for (final Territory t : land) {
-        final Optional<Territory> next = nextByLand(t, destinations);
+        final Optional<Territory> next = nextByLand(t, destinations, roads);
         if (next.isPresent()) {
           return Optional.of(new Delivery(next.get(), List.of()));
         }
@@ -298,8 +300,8 @@ public final class SupplyPaths {
                     return Optional.empty();
                   }
                   for (final Facility f : facing.getOrDefault(k, List.of())) {
-                    for (final Territory t : byLand(List.of(f.zone()), transit)) {
-                      final Optional<Territory> next = nextByLand(t, destinations);
+                    for (final Territory t : byLand(List.of(f.zone()), transit, roads)) {
+                      final Optional<Territory> next = nextByLand(t, destinations, roads);
                       if (next.isPresent()) {
                         return next;
                       }
@@ -310,9 +312,16 @@ public final class SupplyPaths {
     return cheapest(data, land, facilities, facing, blockaded, held, landing, seaCost, stepCost);
   }
 
-  /** A land zone of {@code destinations} a railroad or river joins to {@code t}. */
+  /** A land zone of {@code destinations} a railroad, river or {@code roads} joins to {@code t}. */
   private static Optional<Territory> nextByLand(
-      final Territory t, final Set<Territory> destinations) {
+      final Territory t,
+      final Set<Territory> destinations,
+      final Map<Territory, Set<Territory>> roads) {
+    for (final Territory n : roads.getOrDefault(t, Set.of())) {
+      if (destinations.contains(n)) {
+        return Optional.of(n);
+      }
+    }
     final TerritoryAttachment ta = TerritoryAttachment.get(t).orElse(null);
     if (ta == null) {
       return Optional.empty();
@@ -517,6 +526,13 @@ public final class SupplyPaths {
 
   private static Set<Territory> byLand(
       final Collection<Territory> from, final Predicate<Territory> held) {
+    return byLand(from, held, Map.of());
+  }
+
+  private static Set<Territory> byLand(
+      final Collection<Territory> from,
+      final Predicate<Territory> held,
+      final Map<Territory, Set<Territory>> roads) {
     final Set<Territory> reached = new LinkedHashSet<>();
     final Deque<Territory> queue = new ArrayDeque<>();
     for (final Territory t : from) {
@@ -532,6 +548,7 @@ public final class SupplyPaths {
       }
       final Set<Territory> next = new LinkedHashSet<>(ta.getRailroads());
       next.addAll(ta.getRivers());
+      next.addAll(roads.getOrDefault(t, Set.of()));
       for (final Territory n : next) {
         if (held.test(n) && reached.add(n)) {
           queue.add(n);

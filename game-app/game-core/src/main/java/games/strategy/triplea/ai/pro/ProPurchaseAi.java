@@ -1574,7 +1574,7 @@ class ProPurchaseAi {
         Comparator.comparing((Territory t) -> -TerritoryAttachment.getProduction(t))
             .thenComparing(Territory::getName));
     for (final Territory t : places) {
-      final List<Unit> held = player.getMatches(PlacementLimits.unitIsPlacedWithoutFactory());
+      final List<Unit> held = player.getMatches(PlacementLimits.unitIsPlacedWithoutFactory(t));
       if (held.isEmpty()) {
         return;
       }

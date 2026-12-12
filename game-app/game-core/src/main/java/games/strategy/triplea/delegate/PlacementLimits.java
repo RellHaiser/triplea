@@ -24,15 +24,26 @@ public final class PlacementLimits {
 
   /**
    * Land units placed without a factory, which use no factory capacity, upgrades, which are never
-   * placed themselves, and bases received by Lend-lease (Unit lendLeased).
+   * placed themselves, and bases received by Lend-lease (Unit lendLeased). Also the types their
+   * owner places by Decentralized Production ({@link SpecialProduction}).
    */
   public static Predicate<Unit> unitIsPlacedWithoutFactory() {
     return u -> {
       final UnitAttachment ua = u.getUnitAttachment();
       return ua.getUpgradesTo() != null
           || u.isLendLeased()
-          || (ua.isPlacedWithoutFactory() && !ua.isSea() && !ua.isConstruction());
+          || (ua.isPlacedWithoutFactory() && !ua.isSea() && !ua.isConstruction())
+          || SpecialProduction.decentralized(u.getOwner(), u.getType());
     };
+  }
+
+  /**
+   * As {@link #unitIsPlacedWithoutFactory()}, and the types their owner places in {@code to} by a
+   * railroad or a road ({@link SpecialProduction}).
+   */
+  public static Predicate<Unit> unitIsPlacedWithoutFactory(final Territory to) {
+    return unitIsPlacedWithoutFactory()
+        .or(u -> SpecialProduction.placedWithoutFactory(u.getOwner(), u.getType(), to));
   }
 
   /** Upgrades: bought to turn one of the player's units into another type where it stands. */
@@ -97,6 +108,10 @@ public final class PlacementLimits {
       final Collection<Unit> placedThisTurn,
       final boolean heldSinceTurnStart) {
     final UnitAttachment ua = type.getUnitAttachment();
+    if (!ua.isPlacedWithoutFactory() && !ua.isSea()) {
+      // the player's own rights (Decentralized Production, railroads, roads)
+      return SpecialProduction.capacity(player, type, to, heldSinceTurnStart);
+    }
     if (!ua.isPlacedWithoutFactory()
         || ua.isSea()
         || to.isWater()

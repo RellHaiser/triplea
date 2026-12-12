@@ -1,6 +1,8 @@
 package games.strategy.engine.data;
 
-import games.strategy.triplea.delegate.Campaign;
+import games.strategy.engine.history.Step;
+import games.strategy.triplea.delegate.SpecialProduction;
+import games.strategy.triplea.delegate.Evolution;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -66,6 +68,7 @@ import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.Alignment;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
+import games.strategy.triplea.delegate.Campaign;
 import games.strategy.triplea.delegate.ChineseConquests;
 import games.strategy.triplea.delegate.ChineseWarlords;
 import games.strategy.triplea.delegate.CivilWar;
@@ -370,6 +373,34 @@ class Gw1936SmokeTest {
     return losses;
   }
 
+  /**
+   * The placements {@code player} made, by their events "... placed in ..." under its steps (KMT
+   * and CCP have no factory: rules 12.2 and 15.2).
+   */
+  private static Map<String, Integer> placements(final GameData data, final String player) {
+    final Map<String, Integer> out = new java.util.TreeMap<>();
+    Collections.list(
+            ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+        .stream()
+        .filter(Event.class::isInstance)
+        .filter(
+            n ->
+                n.getParent() instanceof Step s
+                    && s.getPlayerId().map(p -> p.getName().equals(player)).orElse(false))
+        .map(n -> ((Event) n).getDescription())
+        .filter(d -> d.contains(" placed in "))
+        .forEach(
+            d -> {
+              for (final String part : d.substring(0, d.indexOf(" placed in ")).split(", | and ")) {
+                final String[] s = part.trim().split(" ", 2);
+                if (s.length == 2 && s[0].matches("\\d+")) {
+                  out.merge(s[1], Integer.parseInt(s[0]), Integer::sum);
+                }
+              }
+            });
+    return out;
+  }
+
   /** Engagements of units on the move, e.g. "1 submarine owned by ... engages ...". */
   private static long engagements(final GameData data, final boolean bySubmarines) {
     return Collections.list(
@@ -385,6 +416,22 @@ class Gw1936SmokeTest {
   private static void logSummary(final GameData data) {
     // upgrades used (rule 8.4): the place step's "... used in <territory>" events
     log.info("GW1936 summary: {} upgrade placements", events(data, " used in "));
+    for (final String china : List.of("KMT", "CCP")) {
+      log.info("GW1936 summary: {} placed {}", china, placements(data, china));
+    }
+    // rule 14.3.1: "... it evolves to a Major Power", with the round it happened in
+    Collections.list(
+            ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+        .stream()
+        .filter(Event.class::isInstance)
+        .filter(n -> ((Event) n).getDescription().contains("evolves to a Major Power"))
+        .forEach(
+            n ->
+                log.info(
+                    "GW1936 summary: {} ({}, {})",
+                    ((Event) n).getDescription(),
+                    n.getParent().getParent(),
+                    n.getParent()));
     log.info(
         "GW1936 summary: {} moves into port, {} out of port, {} captures of ships in port",
         events(data, " went in port from "),
@@ -8659,9 +8706,9 @@ class Gw1936SmokeTest {
   }
 
   /**
-   * Rule 14.2: the Italian Campaign in Abyssinia. Abyssinia attacks only in Eritrea; it wins when it
-   * possesses Eritrea, Italy when it possesses Abyssinia, and the first victory counts. After its
-   * victory Abyssinia Aligns with France once France is at war with a Major Power; after either
+   * Rule 14.2: the Italian Campaign in Abyssinia. Abyssinia attacks only in Eritrea; it wins when
+   * it possesses Eritrea, Italy when it possesses Abyssinia, and the first victory counts. After
+   * its victory Abyssinia Aligns with France once France is at war with a Major Power; after either
    * victory Italy and France attack each other's units there at peace, as the Monroe Doctrine's
    * attacks (the user's reading, 2026-12-10).
    */
@@ -8758,6 +8805,202 @@ class Gw1936SmokeTest {
     assertThat(home2.getUnits()).doesNotContainAnyElementsOf(french).containsAll(army);
     assertThat(home2.getOwner()).isEqualTo(italy2);
     assertThat(italy2.isAtWar(france2)).isFalse();
+  }
+
+  /**
+   * Rules 15.2, 15.7 and 1.12: KMT and CCP place infantry and cavalry in Chinese Home Country
+   * without a factory; CCP places artillery where a railroad joins a Soviet land zone (Comintern
+   * Brothers); KMT places artillery in Yunnan while the Burma Road is open, which also carries
+   * Lend-lease through the Himalayas, as the Ledo Road does from Bengal.
+   */
+  @Test
+  void chineseProductionWithoutFactories() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Evolution.inUse(data), "the full map only");
+    final GamePlayer kmt = data.getPlayerList().getPlayerId("KMT");
+    final GamePlayer ccp = player(kmt, "CCP");
+    final GamePlayer ussr = player(kmt, "USSR");
+    final GamePlayer japan = player(kmt, "Japan");
+    final GamePlayer fec = player(kmt, "FEC");
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final UnitType cavalry = data.getUnitTypeList().getUnitTypeOrThrow("cavalry");
+    final UnitType artillery = data.getUnitTypeList().getUnitTypeOrThrow("artillery");
+    final Territory shensi = territory(data, "Shensi");
+    final Territory yunnan = territory(data, "Yunnan");
+    final Territory burma = territory(data, "Burma");
+    final Territory bengal = territory(data, "Bengal");
+    data.getSequence().setRoundAndStep(1, "Place Units", ccp);
+
+    // Decentralized Production: in Chinese Home Country, held since the start of the turn
+    assertThat(PlacementLimits.factorylessCapacity(infantry, shensi, ccp, List.of(), true))
+        .isEqualTo(Integer.MAX_VALUE);
+    assertThat(PlacementLimits.factorylessCapacity(cavalry, shensi, ccp, List.of(), true))
+        .isEqualTo(Integer.MAX_VALUE);
+    assertThat(PlacementLimits.factorylessCapacity(infantry, shensi, ccp, List.of(), false))
+        .isZero();
+    assertThat(PlacementLimits.factorylessCapacity(artillery, shensi, ccp, List.of(), true))
+        .isZero();
+    assertThat(SpecialProduction.decentralized(ccp, artillery)).isFalse();
+
+    // Comintern Brothers: none until CCP possesses a land zone a railroad joins to the USSR
+    assertThat(SpecialProduction.purchaseError(ccp, artillery)).isPresent();
+    final Territory border =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && !t.isOwnedBy(ussr))
+            .filter(
+                t ->
+                    TerritoryAttachment.get(t)
+                        .map(ta -> ta.getRailroads().stream().anyMatch(n -> n.isOwnedBy(ussr)))
+                        .orElse(false))
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    data.performChange(ChangeFactory.changeOwner(border, ccp));
+    assertThat(SpecialProduction.sites(ccp, artillery)).containsExactly(border);
+    assertThat(SpecialProduction.purchaseError(ccp, artillery)).isEmpty();
+    assertThat(PlacementLimits.factorylessCapacity(artillery, border, ccp, List.of(), true))
+        .isEqualTo(Integer.MAX_VALUE);
+    assertThat(SpecialProduction.sites(ccp, infantry)).isEmpty();
+
+    // the Burma Road: from July 1938, KMT at war with Japan, KMT in Yunnan, the Allies in Burma
+    data.performChange(ChangeFactory.changeOwner(yunnan, kmt));
+    final java.util.function.Supplier<Optional<SupplyPaths.Delivery>> toYunnan =
+        () ->
+            SupplyPaths.deliveryRoute(
+                data,
+                fec,
+                kmt,
+                Set.of(yunnan),
+                false,
+                0,
+                Interdiction.seaCost(data, fec, kmt),
+                Interdiction.stepCost(data, fec));
+    assertThat(SpecialProduction.openRoads(data)).isEmpty();
+    assertThat(SpecialProduction.purchaseError(kmt, artillery)).isPresent();
+    assertThat(toYunnan.get()).as("the Himalayas are impassable").isEmpty();
+    data.getSequence().setRoundAndStep(5, "Place Units", kmt);
+    assertThat(SpecialProduction.openRoads(data)).as("not at war yet").isEmpty();
+    declareWar(data, kmt, japan);
+    assertThat(SpecialProduction.openRoads(data))
+        .containsEntry(burma, Set.of(yunnan, bengal))
+        .containsEntry(yunnan, Set.of(burma))
+        .containsEntry(bengal, Set.of(burma));
+    assertThat(SpecialProduction.sites(kmt, artillery)).containsExactly(yunnan);
+    assertThat(SpecialProduction.purchaseError(kmt, artillery)).isEmpty();
+    assertThat(toYunnan.get())
+        .hasValueSatisfying(
+            d -> {
+              assertThat(d.destination()).isEqualTo(yunnan);
+              assertThat(d.seas()).as("by land").isEmpty();
+            });
+    // the Ledo Road needs the Burma Road and the Allies in Bengal
+    data.performChange(ChangeFactory.changeOwner(bengal, japan));
+    assertThat(SpecialProduction.openRoads(data)).doesNotContainKey(bengal);
+    data.performChange(ChangeFactory.changeOwner(bengal, fec));
+    data.performChange(ChangeFactory.changeOwner(burma, japan));
+    assertThat(SpecialProduction.openRoads(data)).isEmpty();
+    assertThat(SpecialProduction.sites(kmt, artillery)).isEmpty();
+  }
+
+  /**
+   * Rule 14.3.1: KMT and CCP evolve to Major Powers when their land zones add to 13 IPP. Until then
+   * they move only in Chinese Home Country and the sea zones beside it, and do not research or move
+   * by Strategic Naval Movement. On evolving they choose a Capital and get a factory there (a Major
+   * Factory in a city), buy from their Major Power chart, may declare war on any nation, end the
+   * Chinese Truce, and keep Decentralized Production for the rest of their own Player Turn.
+   */
+  @Test
+  void chinaEvolvesToAMajorPower() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Evolution.inUse(data), "the full map only");
+    final GamePlayer kmt = data.getPlayerList().getPlayerId("KMT");
+    final GamePlayer ccp = player(kmt, "CCP");
+    final GamePlayer japan = player(kmt, "Japan");
+    final PlayerAttachment pa = PlayerAttachment.get(kmt);
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final Territory burma = territory(data, "Burma");
+    assertThat(pa.isMajorPower()).isFalse();
+    assertThat(Evolution.ipp(data, kmt)).isLessThan(13);
+    assertThat(Evolution.ipp(data, ccp)).isLessThan(13);
+    assertThat(Matches.territoryIsPassableAndNotRestricted(kmt).test(burma)).isFalse();
+    assertThat(Matches.territoryIsPassableAndNotRestricted(kmt).test(territory(data, "Yunnan")))
+        .isTrue();
+    assertThat(StagedTechnology.rolls(data, kmt)).isZero();
+    assertThat(StrategicNaval.capacity(data, kmt)).isZero();
+    assertThat(kmt.getProductionFrontier().getName()).isEqualTo("production_KMT");
+    sign(data, kmt, ccp, "Chinese Truce");
+    assertThat(Treaties.between(data, kmt, ccp)).isPresent();
+    declareWar(data, kmt, japan);
+    assertThat(
+            condition(japan, "conditionAttachment_Japan_AtWarWithMajorPower")
+                .isSatisfied(null, bridge(data, japan, 0)))
+        .as("KMT is not a Major Power yet")
+        .isFalse();
+    assertThat(
+            condition(kmt, "conditionAttachment_KMT_DeclareWar_Germany_Because2")
+                .isSatisfied(null, bridge(data, kmt, 0)))
+        .isFalse();
+
+    // KMT's land zones reach 13 IPP in its own turn
+    data.getSequence().setRoundAndStep(3, "Place Units", kmt);
+    for (final String name : PlayerAttachment.get(kmt).getHomeCountry().stream()
+        .map(Territory::getName)
+        .sorted()
+        .toList()) {
+      if (Evolution.ipp(data, kmt) >= 13) {
+        break;
+      }
+      final Territory t = territory(data, name);
+      if (!t.isOwnedBy(ccp)) {
+        data.performChange(ChangeFactory.changeOwner(t, kmt));
+      }
+    }
+    assertThat(Evolution.ipp(data, kmt)).isGreaterThanOrEqualTo(13);
+    final List<Territory> options = Evolution.capitalOptions(data, kmt);
+    final Territory capital = ProCivilWar.choose(data, kmt, CivilWarChoice.CAPITAL, options);
+    assertThat(options).contains(capital);
+    assertThat(Evolution.factory(data, kmt, capital)).isPresent();
+    final IDelegateBridge bridge = bridge(data, kmt, 0);
+    final Player remote = remote(bridge);
+    when(remote.chooseCivilWarZone(eq(kmt), eq(CivilWarChoice.CAPITAL), anyString(), any()))
+        .thenReturn(capital);
+    Evolution.update(bridge);
+    verify(remote).chooseCivilWarZone(eq(kmt), eq(CivilWarChoice.CAPITAL), anyString(), any());
+    assertThat(pa.isMajorPower()).isTrue();
+    assertThat(Evolution.hasEvolved(kmt)).isTrue();
+    assertThat(Evolution.hasEvolved(ccp)).isFalse();
+    assertThat(TerritoryAttachment.get(capital).orElseThrow().getCapital()).contains("KMT");
+    final boolean city =
+        TerritoryAttachment.get(capital).orElseThrow().getTerritoryEffect().stream()
+            .anyMatch(e -> e.getName().equals("city"));
+    assertThat(capital.getUnitCollection().getMatches(Matches.unitIsOwnedBy(kmt)))
+        .anySatisfy(
+            u -> assertThat(u.getType().getName()).isEqualTo(city ? "factory_major" : "factory_medium"));
+    assertThat(kmt.getProductionFrontier().getName()).isEqualTo("production_KMT_major");
+    assertThat(kmt.getProductionFrontier().getRules()).hasSizeGreaterThan(5);
+    assertThat(Matches.territoryIsPassableAndNotRestricted(kmt).test(burma)).isTrue();
+    assertThat(StrategicNaval.capacity(data, kmt)).isPositive();
+    // "If either faction evolves to Major Power, the truce is automatically terminated"
+    assertThat(Treaties.between(data, kmt, ccp)).isEmpty();
+    assertThat(kmt.isAtWar(ccp)).isTrue();
+    // Decentralized Production for the rest of this Player Turn only
+    assertThat(SpecialProduction.decentralized(kmt, infantry)).isTrue();
+    data.getSequence().setRoundAndStep(3, "Place Units", japan);
+    assertThat(SpecialProduction.decentralized(kmt, infantry)).isFalse();
+    // evolution happens once
+    Evolution.update(bridge);
+    verify(remote).chooseCivilWarZone(eq(kmt), eq(CivilWarChoice.CAPITAL), anyString(), any());
+    // "Any other nation: Yes, once evolved to Major Power"
+    assertThat(condition(kmt, "conditionAttachment_KMT_DeclareWar_Germany_Because2").isSatisfied(null, bridge))
+        .isTrue();
+    assertThat(condition(ccp, "conditionAttachment_CCP_DeclareWar_Germany_Because2").isSatisfied(null, bridge))
+        .isFalse();
+    // Japan at war with KMT is at war with a Major Power now (income, wartime bonuses)
+    assertThat(condition(japan, "conditionAttachment_Japan_AtWarWithMajorPower").isSatisfied(null, bridge))
+        .isTrue();
+  }
+
+  private static RulesAttachment condition(final GamePlayer player, final String name) {
+    return (RulesAttachment) Objects.requireNonNull(player.getAttachment(name), name);
   }
 
   private static GameData treatyData() {

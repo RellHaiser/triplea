@@ -90,6 +90,10 @@ public final class StagedTechnology {
   /** How many technology rolls the player has this turn. */
   public static int rolls(final GameState data, final GamePlayer player) {
     final PlayerAttachment pa = PlayerAttachment.get(player);
+    // rule 14.3.1: KMT and CCP develop technology once evolved to Major Powers
+    if (pa != null && pa.getEvolvesAt() > 0 && !pa.isMajorPower()) {
+      return 0;
+    }
     // a treaty's rolls, whatever the income (e.g. Global War 1936 rule 6.4)
     final int extra = pa == null ? 0 : pa.getExtraTechRolls();
     if (pa != null && income(data, player) < pa.getTechMinimumIncome()) {

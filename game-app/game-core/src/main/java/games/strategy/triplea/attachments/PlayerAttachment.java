@@ -167,6 +167,34 @@ public class PlayerAttachment extends DefaultAttachment {
   private @Nullable List<String> campaignPeaceAttacksIn = null;
   // rule 14.2: who won the campaign: the nation or campaignAgainst (recorded by the game)
   @Getter private @Nullable String campaignWinner = null;
+  // rule 14.3.1: the player evolves to a Major Power (Evolution) once the IPP values of its land
+  // zones add up to this (13); 0: never
+  @Getter private int evolvesAt = 0;
+  // rule 14.3.1: the free factory placed in the new Capital: the first type in a land zone with the
+  // territory effect second (factory_major:city), the third elsewhere (factory_medium)
+  private @Nullable List<String> evolutionFactories = null;
+  // rule 14.3.1: the production frontier the player buys from once evolved (its Major Power build
+  // chart)
+  @Getter private @Nullable String evolutionFrontier = null;
+  // rule 14.3.1: the round in which the player evolved during its own Player Turn (recorded by the
+  // game): it keeps decentralizedProduction for that turn
+  @Getter private int evolvedInOwnTurn = 0;
+  // rules 15.2, 15.7 Decentralized Production: unit types the player places without a factory in
+  // any land zone of its Home Country held since the start of the Player Turn, until it is a Major
+  // Power
+  private @Nullable List<String> decentralizedProduction = null;
+  // rule 15.2 Comintern Brothers: unit types the player may buy only while one of its land zones is
+  // joined by a railroad to one of railroadProductionWith's, and places there without a factory
+  private @Nullable List<String> railroadProduction = null;
+  // rule 15.2: the player whose land zones those railroads lead to (USSR)
+  @Getter private @Nullable String railroadProductionWith = null;
+  // rule 1.12: roads that join two land zones for Lend-lease Supply Paths while a condition of this
+  // player's holds, each zone:zone:condition (the Burma Road: Burma:Yunnan:<condition>)
+  private @Nullable List<String> supplyRoads = null;
+  // rule 1.12: unit types the player may buy only while a condition of its holds, and places in a
+  // land zone without a factory, each zone:condition:type:type... (Yunnan, the Burma Road open:
+  // artillery and aa_artillery)
+  private @Nullable List<String> roadProduction = null;
   // rule 14.1: a side of a civil war (CivilWar); the war ends when one side possesses all
   // these land zones (the 6 continental Spanish land zones)
   private @Nullable List<String> civilWarZones = null;
@@ -1004,6 +1032,131 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetCampaignWinner() {
     campaignWinner = null;
+  }
+
+  private void setEvolvesAt(final Integer value) {
+    evolvesAt = value;
+  }
+
+  private void setEvolutionFactories(final String value) {
+    if (evolutionFactories == null) {
+      evolutionFactories = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      evolutionFactories.add(s.intern());
+    }
+  }
+
+  private void setEvolutionFactories(final List<String> value) {
+    evolutionFactories = value;
+  }
+
+  public List<String> getEvolutionFactories() {
+    return getListProperty(evolutionFactories);
+  }
+
+  private void resetEvolutionFactories() {
+    evolutionFactories = null;
+  }
+
+  private void setEvolutionFrontier(final String value) {
+    evolutionFrontier = value.intern();
+  }
+
+  private void resetEvolutionFrontier() {
+    evolutionFrontier = null;
+  }
+
+  private void setEvolvedInOwnTurn(final Integer value) {
+    evolvedInOwnTurn = value;
+  }
+
+  private void setDecentralizedProduction(final String value) {
+    if (decentralizedProduction == null) {
+      decentralizedProduction = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      decentralizedProduction.add(s.intern());
+    }
+  }
+
+  private void setDecentralizedProduction(final List<String> value) {
+    decentralizedProduction = value;
+  }
+
+  public List<String> getDecentralizedProduction() {
+    return getListProperty(decentralizedProduction);
+  }
+
+  private void resetDecentralizedProduction() {
+    decentralizedProduction = null;
+  }
+
+  private void setRailroadProduction(final String value) {
+    if (railroadProduction == null) {
+      railroadProduction = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      railroadProduction.add(s.intern());
+    }
+  }
+
+  private void setRailroadProduction(final List<String> value) {
+    railroadProduction = value;
+  }
+
+  public List<String> getRailroadProduction() {
+    return getListProperty(railroadProduction);
+  }
+
+  private void resetRailroadProduction() {
+    railroadProduction = null;
+  }
+
+  private void setRailroadProductionWith(final String value) {
+    railroadProductionWith = value.intern();
+  }
+
+  private void resetRailroadProductionWith() {
+    railroadProductionWith = null;
+  }
+
+  private void setSupplyRoads(final String value) {
+    if (supplyRoads == null) {
+      supplyRoads = new ArrayList<>();
+    }
+    supplyRoads.add(value.intern());
+  }
+
+  private void setSupplyRoads(final List<String> value) {
+    supplyRoads = value;
+  }
+
+  public List<String> getSupplyRoads() {
+    return getListProperty(supplyRoads);
+  }
+
+  private void resetSupplyRoads() {
+    supplyRoads = null;
+  }
+
+  private void setRoadProduction(final String value) {
+    if (roadProduction == null) {
+      roadProduction = new ArrayList<>();
+    }
+    roadProduction.add(value.intern());
+  }
+
+  private void setRoadProduction(final List<String> value) {
+    roadProduction = value;
+  }
+
+  public List<String> getRoadProduction() {
+    return getListProperty(roadProduction);
+  }
+
+  private void resetRoadProduction() {
+    roadProduction = null;
   }
 
   private void setRecruitmentInHomeCountry(final Boolean value) {
@@ -2182,6 +2335,64 @@ public class PlayerAttachment extends DefaultAttachment {
           Optional.of(
               MutableProperty.ofString(
                   this::setCampaignWinner, this::getCampaignWinner, this::resetCampaignWinner));
+      case "evolvesAt" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt, this::setEvolvesAt, this::getEvolvesAt, () -> 0));
+      case "evolutionFactories" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setEvolutionFactories,
+                  this::setEvolutionFactories,
+                  this::getEvolutionFactories,
+                  this::resetEvolutionFactories));
+      case "evolutionFrontier" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setEvolutionFrontier,
+                  this::getEvolutionFrontier,
+                  this::resetEvolutionFrontier));
+      case "evolvedInOwnTurn" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setEvolvedInOwnTurn,
+                  this::getEvolvedInOwnTurn,
+                  () -> 0));
+      case "decentralizedProduction" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setDecentralizedProduction,
+                  this::setDecentralizedProduction,
+                  this::getDecentralizedProduction,
+                  this::resetDecentralizedProduction));
+      case "railroadProduction" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setRailroadProduction,
+                  this::setRailroadProduction,
+                  this::getRailroadProduction,
+                  this::resetRailroadProduction));
+      case "railroadProductionWith" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setRailroadProductionWith,
+                  this::getRailroadProductionWith,
+                  this::resetRailroadProductionWith));
+      case "supplyRoads" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setSupplyRoads,
+                  this::setSupplyRoads,
+                  this::getSupplyRoads,
+                  this::resetSupplyRoads));
+      case "roadProduction" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setRoadProduction,
+                  this::setRoadProduction,
+                  this::getRoadProduction,
+                  this::resetRoadProduction));
       case "recruitmentInHomeCountry" ->
           Optional.of(
               MutableProperty.ofMapper(

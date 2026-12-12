@@ -8,6 +8,7 @@ import games.strategy.engine.data.ProductionRule;
 import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.SpecialProduction;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -85,6 +86,10 @@ public class ProPurchaseOptionMap {
         continue;
       }
 
+      // rules 1.12, 15.2: types bought only while there is a land zone to place them
+      if (SpecialProduction.purchaseError(player, unitType).isPresent()) {
+        continue;
+      }
       // Add rule to appropriate purchase option list
       if (unitType.getUnitAttachment().getBuildStageAdvance() != null) {
         final ProPurchaseOption ppo = new ProPurchaseOption(rule, unitType, player, data, beta);
@@ -98,7 +103,8 @@ public class ProPurchaseOptionMap {
         final ProPurchaseOption ppo = new ProPurchaseOption(rule, unitType, player, data, beta);
         upgradeOptions.add(ppo);
         ProLogger.debug("Upgrade: " + ppo);
-      } else if (unitType.getUnitAttachment().isPlacedWithoutFactory()
+      } else if ((unitType.getUnitAttachment().isPlacedWithoutFactory()
+              || SpecialProduction.placedWithoutFactory(player, unitType))
           && Matches.unitTypeIsLand().test(unitType)
           && !unitType.getUnitAttachment().isConstruction()) {
         final ProPurchaseOption ppo = new ProPurchaseOption(rule, unitType, player, data, beta);

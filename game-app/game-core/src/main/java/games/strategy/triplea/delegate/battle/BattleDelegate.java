@@ -39,6 +39,7 @@ import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.Eliminations;
+import games.strategy.triplea.delegate.Evolution;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MinorAlignments;
@@ -272,6 +273,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     MinorAlignments.afterCombat(bridge);
     ChineseWarlords.afterCombat(bridge);
     Control.assign(bridge);
+    // rule 14.3.1: KMT or CCP evolves to a Major Power, perhaps by the land zones just Aligned
+    Evolution.update(bridge);
     // rules 6.5, 6.6: a peace treaty offered after a capture, the Chinese Truce after a war
     Treaties.afterCombat(bridge);
     // rule 10.10.1: land zones conquered in Chinese Home Country given away

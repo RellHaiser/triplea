@@ -377,7 +377,8 @@ public final class Treaties {
             || signed.isEmpty()
             || on.contains(declarer.getName())
             || hit.isEmpty()
-            || pa.getTreatiesOffered().contains(signed.get().getName())) {
+            || pa.getTreatiesOffered().contains(signed.get().getName())
+            || endedByMajorPower(signed.get(), p, action)) {
           continue;
         }
         final List<String> offered = new ArrayList<>(pa.getTreatiesOffered());
@@ -397,6 +398,59 @@ public final class Treaties {
                 + ". Propose it?";
         if (remote != null && remote.acceptAction(p, question, true)) {
           make(bridge, p, action);
+        }
+      }
+    }
+  }
+
+  /**
+   * Whether {@code treaty}, which {@code action} of {@code player} signs, ends with a Major Power
+   * and one of its players is one (rule 14.3.1: the Chinese Truce can no longer be signed).
+   */
+  private static boolean endedByMajorPower(
+      final RelationshipType treaty,
+      final GamePlayer player,
+      final PoliticalActionAttachment action) {
+    final RelationshipTypeAttachment rta = attachment(treaty);
+    if (rta == null || !rta.isEndsWithMajorPower()) {
+      return false;
+    }
+    final Set<GamePlayer> parties = new LinkedHashSet<>(others(action, player));
+    parties.add(player);
+    return parties.stream()
+        .map(PlayerAttachment::get)
+        .anyMatch(pa -> pa != null && pa.isMajorPower());
+  }
+
+  /**
+   * Rule 14.3.1: {@code player} has become a Major Power; its treaties in force that end with one
+   * end, as the political action that ends each would end it (the Chinese Truce: war).
+   */
+  public static void majorPowerEvolved(final IDelegateBridge bridge, final GamePlayer player) {
+    final GameData data = bridge.getData();
+    for (final Pact pact : inForce(data)) {
+      final RelationshipTypeAttachment rta = pact.attachment();
+      if (rta == null
+          || !rta.isEndsWithMajorPower()
+          || !(pact.a().equals(player) || pact.b().equals(player))) {
+        continue;
+      }
+      for (final GamePlayer p : List.of(pact.a(), pact.b())) {
+        final Optional<PoliticalActionAttachment> ending =
+            PoliticalActionAttachment.getPoliticalActionAttachments(p).stream()
+                .filter(a -> ends(data, a).filter(pact.type()::equals).isPresent())
+                .findFirst();
+        if (ending.isPresent()) {
+          bridge
+              .getHistoryWriter()
+              .startEvent(
+                  "The "
+                      + pact.type().getName()
+                      + " ends: "
+                      + player.getName().replace('_', ' ')
+                      + " is a Major Power");
+          PoliticsDelegate.changeRelationships(bridge, p, ending.get());
+          break;
         }
       }
     }
