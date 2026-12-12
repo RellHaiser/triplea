@@ -7,6 +7,7 @@ import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AirPatrol;
+import games.strategy.triplea.delegate.Barbarossa;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
 import java.util.ArrayList;
@@ -207,10 +208,15 @@ class MainDefenseCombatValue implements CombatValue {
           modifiers.addAll(supportFromFriends.giveSupportModifiersToUnit(unit));
         }
         modifiers.addAll(supportFromEnemies.giveSupportModifiersToUnit(unit));
-        return StrengthValue.of(gameDiceSides, CombatModifiers.apply(strength, modifiers));
+        return StrengthValue.of(
+            gameDiceSides,
+            CombatModifiers.outside(
+                strength,
+                CombatModifiers.apply(strength, modifiers),
+                -Barbarossa.defensePenalty(unit, enemyUnits)));
       }
       StrengthValue strengthValue =
-          StrengthValue.of(gameDiceSides, strength)
+          StrengthValue.of(gameDiceSides, strength - Barbarossa.defensePenalty(unit, enemyUnits))
               .add(
                   TerritoryEffectHelper.getTerritoryCombatBonus(
                       unit.getType(), territoryEffects, true));

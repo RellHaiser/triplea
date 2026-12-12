@@ -5,6 +5,7 @@ import games.strategy.engine.data.TerritoryEffect;
 import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AirPatrol;
+import games.strategy.triplea.delegate.Barbarossa;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.battle.BattleState;
@@ -233,15 +234,20 @@ class MainOffenseCombatValue implements CombatValue {
                 unit.getType(), territoryEffects, false));
         modifiers.addAll(supportFromFriends.giveSupportModifiersToUnit(unit));
         modifiers.addAll(supportFromEnemies.giveSupportModifiersToUnit(unit));
+        final int base = ua.getAttack(unit.getOwner());
         return StrengthValue.of(
-            gameDiceSides, CombatModifiers.apply(ua.getAttack(unit.getOwner()), modifiers));
+            gameDiceSides,
+            CombatModifiers.outside(
+                base,
+                CombatModifiers.apply(base, modifiers),
+                Barbarossa.attackBonus(unit, enemyUnits)));
       }
       int strength = ua.getAttack(unit.getOwner()) + patrolBonus + firstWaveBonus;
       if (ua.getIsMarine() != 0 && unit.getWasAmphibious()) {
         strength += ua.getIsMarine();
       }
 
-      return StrengthValue.of(gameDiceSides, strength)
+      return StrengthValue.of(gameDiceSides, strength + Barbarossa.attackBonus(unit, enemyUnits))
           .add(
               TerritoryEffectHelper.getTerritoryCombatBonus(
                   unit.getType(), territoryEffects, false))

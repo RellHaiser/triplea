@@ -20,6 +20,7 @@ import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.PairedAttacks;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.formatter.MyFormatter;
@@ -2305,7 +2306,10 @@ public class UnitAttachment extends DefaultAttachment {
 
   public int getAttack(final GamePlayer player) {
     final int bonus = getTechTracker().getAttackBonus(player, getUnitType());
-    return Math.min(getData().getDiceSides(), Math.max(0, attack + bonus));
+    // a nation's own attack value (e.g. Global War 1936 rule 15.3, Soviet Militia)
+    final int base =
+        player == null ? attack : PairedAttacks.attack(player, getUnitType()).orElse(attack);
+    return Math.min(getData().getDiceSides(), Math.max(0, base + bonus));
   }
 
   private void resetAttack() {

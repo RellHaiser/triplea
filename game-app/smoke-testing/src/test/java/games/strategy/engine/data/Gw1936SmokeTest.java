@@ -66,10 +66,12 @@ import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.Abilities;
 import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.Alignment;
+import games.strategy.triplea.delegate.Barbarossa;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.Campaign;
@@ -103,6 +105,7 @@ import games.strategy.triplea.delegate.ObjectiveBonuses;
 import games.strategy.triplea.delegate.ObjectivePlacements;
 import games.strategy.triplea.delegate.Objectives;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
+import games.strategy.triplea.delegate.PairedAttacks;
 import games.strategy.triplea.delegate.Passages;
 import games.strategy.triplea.delegate.PlaceDelegate;
 import games.strategy.triplea.delegate.PlacementLimits;
@@ -114,6 +117,7 @@ import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipCrews;
 import games.strategy.triplea.delegate.ShipLimits;
 import games.strategy.triplea.delegate.ShipRepairs;
+import games.strategy.triplea.delegate.SlowMobilization;
 import games.strategy.triplea.delegate.SpecialProduction;
 import games.strategy.triplea.delegate.SphereOfInfluence;
 import games.strategy.triplea.delegate.StagedTechnology;
@@ -129,6 +133,7 @@ import games.strategy.triplea.delegate.UndoableMove;
 import games.strategy.triplea.delegate.UndoablePlacement;
 import games.strategy.triplea.delegate.VictoryPoints;
 import games.strategy.triplea.delegate.WarByMove;
+import games.strategy.triplea.delegate.WarDiscount;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.BattleTracker;
 import games.strategy.triplea.delegate.battle.IBattle;
@@ -368,6 +373,18 @@ class Gw1936SmokeTest {
         events(data, " builds at full price again: "),
         events(data, " up one stage from its strategic objective "),
         events(data, ", at a factory of "));
+    log.info(
+        "GW1936 summary: special abilities: {} Operation Barbarossa, {} attack limits, {} For the"
+            + " Motherland discounts, {} Slow Mobilization ended; records {}",
+        events(data, " uses Operation Barbarossa: "),
+        events(data, "-possessed land zone this Player Turn ("),
+        events(data, " uses For the Motherland: "),
+        events(data, " has been at war for one Player Turn: "),
+        data.getPlayerList().getPlayers().stream()
+            .map(PlayerAttachment::get)
+            .filter(pa -> pa != null && !pa.getAbilitiesUsed().isEmpty())
+            .map(pa -> pa.getAbilitiesUsed().toString())
+            .toList());
   }
 
   /** Stage payments made (rule 8.3): the purchase step's "... becomes ..." lines. */
@@ -8646,6 +8663,316 @@ class Gw1936SmokeTest {
    * Winter War's technology stages (and Stage III waiting for its date), Triumph of Capitalism's
    * unit placed at a British factory, and Impero Italiano's permanent air Supply Path.
    */
+  /**
+   * Milestone 7 step 8a: Operation Barbarossa (rule 15.1), For the Motherland (15.3) and Slow
+   * Mobilization (15.6).
+   */
+  @Test
+  void combatAbilitiesOfGermanyTheUssrAndFrance() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Abilities.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer ussr = player(germany, "USSR");
+    final GamePlayer mongolia = player(germany, "Mongolia");
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+
+    // Operation Barbarossa: +1 for German land and air units against Soviet defenders, -1 for
+    // the Soviet defenders, in the German Combat Phase after Germany declares war on the USSR
+    final Territory site =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.isOwnedBy(ussr))
+            .findFirst()
+            .orElseThrow();
+    final List<Unit> german = new ArrayList<>();
+    german.addAll(data.getUnitTypeList().getUnitTypeOrThrow("infantry").createTemp(1, germany));
+    german.addAll(data.getUnitTypeList().getUnitTypeOrThrow("fighter").createTemp(1, germany));
+    final List<Unit> soviet =
+        new ArrayList<>(data.getUnitTypeList().getUnitTypeOrThrow("infantry").createTemp(1, ussr));
+    final List<Unit> mongol =
+        data.getUnitTypeList().getUnitTypeOrThrow("infantry").createTemp(1, mongolia);
+    final List<Unit> ships =
+        data.getUnitTypeList().getUnitTypeOrThrow("destroyer").createTemp(1, germany);
+    data.getSequence().setRoundAndStep(1, "Combat", germany);
+    final List<Integer> before =
+        List.of(
+            strengthAgainst(data, german, soviet, site, true, german.get(0)),
+            strengthAgainst(data, german, soviet, site, true, german.get(1)),
+            strengthAgainst(data, soviet, german, site, false, soviet.get(0)),
+            strengthAgainst(data, ships, soviet, site, true, ships.get(0)));
+    declareWar(data, germany, ussr);
+    assertThat(strengthAgainst(data, german, soviet, site, true, german.get(0)))
+        .as("war without Germany's declaration")
+        .isEqualTo(before.get(0));
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(germany), List.of(ussr), "declaredWarOn"));
+    assertThat(strengthAgainst(data, german, soviet, site, true, german.get(0)))
+        .isEqualTo(before.get(0) + 1);
+    assertThat(strengthAgainst(data, german, soviet, site, true, german.get(1)))
+        .isEqualTo(before.get(1) + 1);
+    assertThat(strengthAgainst(data, soviet, german, site, false, soviet.get(0)))
+        .isEqualTo(before.get(2) - 1);
+    assertThat(strengthAgainst(data, ships, soviet, site, true, ships.get(0)))
+        .as("not naval units")
+        .isEqualTo(before.get(3));
+    final List<Unit> mixed = new ArrayList<>(soviet);
+    mixed.addAll(mongol);
+    assertThat(strengthAgainst(data, german, mixed, site, true, german.get(0)))
+        .as("any Soviet defender")
+        .isEqualTo(before.get(0) + 1);
+    assertThat(strengthAgainst(data, mixed, german, site, false, mongol.get(0)))
+        .as("only Soviet units take the -1")
+        .isEqualTo(strengthAgainst(data, mongol, List.of(), site, false, mongol.get(0)));
+    assertThat(strengthAgainst(data, german, mongol, site, true, german.get(0)))
+        .as("no Soviet defender")
+        .isEqualTo(before.get(0));
+    data.getSequence().setRoundAndStep(1, "Combat", ussr);
+    assertThat(strengthAgainst(data, soviet, german, site, true, soviet.get(0)))
+        .as("the Soviet attack in its own turn")
+        .isEqualTo(strengthAgainst(data, soviet, List.of(), site, true, soviet.get(0)));
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(ussr), List.of(germany), "declaredWarOn"));
+    data.getSequence().setRoundAndStep(1, "Combat", germany);
+    assertThat(strengthAgainst(data, german, soviet, site, true, german.get(0)))
+        .as("the USSR declared war first")
+        .isEqualTo(before.get(0));
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(ussr), List.of(), "declaredWarOn"));
+    Abilities.atStepStart(bridge);
+    assertThat(Abilities.recorded(germany, "Operation Barbarossa")).contains("1");
+    data.getSequence().setRoundAndStep(2, "Combat", germany);
+    assertThat(strengthAgainst(data, german, soviet, site, true, german.get(0)))
+        .as("once per game")
+        .isEqualTo(before.get(0));
+
+    // the USSR's next Player Turn: at most one German-possessed land zone attacked
+    final List<Territory[]> fronts = new ArrayList<>();
+    final Set<Territory> taken = new HashSet<>();
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (t.isWater()
+          || !Set.of("Poland", "Estonia", "Latvia", "Lithuania", "Romania", "Finland")
+              .contains(t.getOwner().getName())
+          || taken.contains(t)) {
+        continue;
+      }
+      final Optional<Territory> next =
+          data.getMap().getNeighbors(t).stream()
+              .filter(n -> !n.isWater() && n.isOwnedBy(ussr) && !taken.contains(n))
+              .findFirst();
+      if (next.isPresent() && fronts.size() < 2) {
+        fronts.add(new Territory[] {t, next.get()});
+        taken.add(t);
+        taken.add(next.get());
+      }
+    }
+    assertThat(fronts).hasSize(2);
+    for (final Territory[] f : fronts) {
+      data.performChange(ChangeFactory.changeOwner(f[0], germany));
+      data.performChange(
+          ChangeFactory.removeUnits(
+              f[0], f[0].getMatches(Matches.unitIsInfrastructure().negate())));
+    }
+    final List<Unit> first = create(data, fronts.get(0)[1], ussr, "infantry", 1);
+    final List<Unit> second = create(data, fronts.get(1)[1], ussr, "infantry", 1);
+    final MoveDescription intoFirst =
+        new MoveDescription(first, new Route(fronts.get(0)[1], fronts.get(0)[0]));
+    final MoveDescription intoSecond =
+        new MoveDescription(second, new Route(fronts.get(1)[1], fronts.get(1)[0]));
+    data.getSequence().setRoundAndStep(1, "Combat Move", ussr);
+    Abilities.atStepStart(bridge(data, ussr, 0));
+    assertThat(Abilities.recorded(germany, "Operation Barbarossa#zones").orElse(""))
+        .startsWith("1|")
+        .contains(fronts.get(0)[0].getName())
+        .contains(fronts.get(1)[0].getName());
+    final MoveValidator combat = new MoveValidator(data, false);
+    assertThat(Barbarossa.moveError(data, ussr, first, intoFirst.getRoute())).isNull();
+    data.performChange(ChangeFactory.changeOwner(fronts.get(0)[0], ussr));
+    assertThat(combat.validateMove(intoSecond, ussr, List.of()).getError())
+        .contains("Operation Barbarossa");
+    data.getSequence().setRoundAndStep(2, "Combat Move", ussr);
+    assertThat(Barbarossa.moveError(data, ussr, second, intoSecond.getRoute()))
+        .as("only its next Player Turn")
+        .isNull();
+
+    // For the Motherland: units 1 IPP less in the first Production Phase at war with a Major Power
+    final GameData fresh = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer soviets = player(fresh.getPlayerList().getPlayerId("Germany"), "USSR");
+    final GamePlayer germans = fresh.getPlayerList().getPlayerId("Germany");
+    final Resource pus = fresh.getResourceList().getResourceOrThrow("PUs");
+    final Function<GamePlayer, Map<String, Integer>> prices =
+        p -> {
+          final Map<String, Integer> out = new HashMap<>();
+          p.getProductionFrontier()
+              .getRules()
+              .forEach(r -> out.put(r.getAnyResultKey().getName(), r.getCosts().getInt(pus)));
+          return out;
+        };
+    final IDelegateBridge sovietBridge = bridge(fresh, soviets, 0);
+    fresh.getSequence().setRoundAndStep(1, "Production", soviets);
+    final Map<String, Integer> full = prices.apply(soviets);
+    WarDiscount.purchaseStart(sovietBridge, soviets);
+    assertThat(prices.apply(soviets)).as("at peace").isEqualTo(full);
+    declareWar(fresh, germans, soviets);
+    WarDiscount.purchaseStart(sovietBridge, soviets);
+    final Map<String, Integer> cheaper = prices.apply(soviets);
+    assertThat(cheaper.keySet()).isEqualTo(full.keySet());
+    if (full.containsKey("militia")) {
+      assertThat(cheaper.get("militia")).isEqualTo(full.get("militia") - 1);
+    }
+    assertThat(cheaper.get("infantry")).isEqualTo(full.get("infantry") - 1);
+    assertThat(cheaper.get("fighter")).isEqualTo(full.get("fighter") - 1);
+    for (final String facility : List.of("factory_minor", "airbase")) {
+      if (full.containsKey(facility)) {
+        assertThat(cheaper.get(facility)).as(facility).isEqualTo(full.get(facility));
+      }
+    }
+    WarDiscount.purchaseEnd(sovietBridge, soviets);
+    assertThat(prices.apply(soviets)).isEqualTo(full);
+    fresh.getSequence().setRoundAndStep(2, "Production", soviets);
+    WarDiscount.purchaseStart(sovietBridge, soviets);
+    assertThat(prices.apply(soviets)).as("only the first").isEqualTo(full);
+
+    // For the Motherland: Soviet Militia attack at 1, in Soviet Home Country, paired 1:1
+    final UnitType militia = fresh.getUnitTypeList().getUnitTypeOrThrow("militia");
+    assertThat(militia.getUnitAttachment().getAttack(soviets)).isEqualTo(1);
+    assertThat(militia.getUnitAttachment().getAttack(germans)).isZero();
+    final Unit sovietMilitia = militia.createTemp(1, soviets).get(0);
+    assertThat(Matches.unitCanNotMoveDuringCombatMove().test(sovietMilitia)).isFalse();
+    assertThat(Matches.unitCanNotMoveDuringCombatMove().test(militia.createTemp(1, germans).get(0)))
+        .isTrue();
+    Territory home = null;
+    Territory from = null;
+    for (final Territory t : fresh.getMap().getTerritories()) {
+      if (t.isWater() || !t.isOwnedBy(soviets) || !PlayerAttachment.isHomeCountry(soviets, t)) {
+        continue;
+      }
+      final Optional<Territory> n =
+          fresh.getMap().getNeighbors(t).stream()
+              .filter(x -> !x.isWater() && x.isOwnedBy(soviets))
+              .filter(x -> PlayerAttachment.isHomeCountry(soviets, x))
+              .findFirst();
+      if (n.isPresent()) {
+        home = t;
+        from = n.get();
+        break;
+      }
+    }
+    assertThat(home).isNotNull();
+    fresh.performChange(ChangeFactory.changeOwner(home, germans));
+    fresh.performChange(
+        ChangeFactory.removeUnits(home, home.getMatches(Matches.unitIsInfrastructure().negate())));
+    final List<Unit> pair = create(fresh, from, soviets, "militia", 2);
+    final List<Unit> regular = create(fresh, from, soviets, "infantry", 1);
+    fresh.getSequence().setRoundAndStep(1, "Combat Move", soviets);
+    assertThat(PairedAttacks.moveError(fresh, soviets, pair, new Route(from, home)))
+        .contains("paired 1:1");
+    final List<Unit> one = List.of(pair.get(0), regular.get(0));
+    assertThat(PairedAttacks.moveError(fresh, soviets, one, new Route(from, home))).isNull();
+    final MoveValidator sovietCombat = new MoveValidator(fresh, false);
+    assertThat(
+            sovietCombat
+                .validateMove(new MoveDescription(one, new Route(from, home)), soviets, List.of())
+                .getError())
+        .isNull();
+    create(fresh, home, soviets, "infantry", 1);
+    assertThat(PairedAttacks.moveError(fresh, soviets, pair.subList(0, 1), new Route(from, home)))
+        .as("paired with the infantry already there")
+        .isNull();
+    assertThat(PairedAttacks.moveError(fresh, soviets, pair, new Route(from, home)))
+        .contains("paired 1:1");
+    final UndoableMove brought = new UndoableMove(regular, new Route(from, home));
+    final UndoableMove paired = new UndoableMove(pair.subList(0, 1), new Route(from, home));
+    PairedAttacks.addDependencies(soviets, paired, List.of(brought));
+    assertThat(brought.getCanUndo()).as("the pairing move first").isFalse();
+    final Territory own = from;
+    final Territory friendly =
+        fresh.getMap().getNeighbors(own).stream()
+            .filter(x -> !x.isWater() && x.isOwnedBy(soviets))
+            .findFirst()
+            .orElseThrow();
+    assertThat(PairedAttacks.moveError(fresh, soviets, one, new Route(own, friendly)))
+        .as("only to attack")
+        .contains("only to attack");
+
+    // Slow Mobilization: no French land attack into German or Italian Home Country until France
+    // has started and ended a Player Turn at war
+    final GameData french = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer france = player(french.getPlayerList().getPlayerId("Germany"), "France");
+    final GamePlayer reich = french.getPlayerList().getPlayerId("Germany");
+    final GamePlayer italy = player(reich, "Italy");
+    Territory border = null;
+    Territory base = null;
+    for (final Territory t : french.getMap().getTerritories()) {
+      if (t.isWater() || !t.isOwnedBy(reich) || !PlayerAttachment.isHomeCountry(reich, t)) {
+        continue;
+      }
+      final Optional<Territory> n =
+          french.getMap().getNeighbors(t).stream()
+              .filter(x -> !x.isWater() && x.isOwnedBy(france))
+              .findFirst();
+      if (n.isPresent()) {
+        border = t;
+        base = n.get();
+        break;
+      }
+    }
+    assertThat(border).isNotNull();
+    final List<Unit> poilus = create(french, base, france, "infantry", 1);
+    final Route over = new Route(base, border);
+    final IDelegateBridge frenchBridge = bridge(french, france, 0);
+    final Territory italian =
+        french.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.isOwnedBy(italy))
+            .filter(t -> PlayerAttachment.isHomeCountry(italy, t))
+            .findFirst()
+            .orElseThrow();
+    assertThat(SlowMobilization.closed(france, italian)).as("at peace: a border clash").isFalse();
+    french.getSequence().setRoundAndStep(1, "Politics", france);
+    Abilities.atStepStart(frenchBridge);
+    declareWar(french, france, reich);
+    declareWar(french, france, italy);
+    assertThat(SlowMobilization.closed(france, italian)).isTrue();
+    french.getSequence().setRoundAndStep(1, "Combat Move", france);
+    assertThat(
+            new MoveValidator(french, false)
+                .validateMove(new MoveDescription(poilus, over), france, List.of())
+                .getError())
+        .contains("Slow Mobilization");
+    french.getSequence().setRoundAndStep(1, "Collect Income", france);
+    Abilities.atStepStart(frenchBridge);
+    assertThat(SlowMobilization.closed(france, border)).as("war declared during the turn").isTrue();
+    french.getSequence().setRoundAndStep(2, "Politics", france);
+    Abilities.atStepStart(frenchBridge);
+    french.getSequence().setRoundAndStep(2, "Collect Income", france);
+    Abilities.atStepStart(frenchBridge);
+    assertThat(Abilities.recorded(france, "Slow Mobilization")).contains("mobilized");
+    assertThat(SlowMobilization.closed(france, border)).isFalse();
+    assertThat(SlowMobilization.moveError(france, poilus, over)).isNull();
+  }
+
+  private static int strengthAgainst(
+      final GameData data,
+      final List<Unit> units,
+      final List<Unit> enemies,
+      final Territory site,
+      final boolean attacking,
+      final Unit unit) {
+    return CombatValueBuilder.mainCombatValue()
+        .enemyUnits(enemies)
+        .friendlyUnits(units)
+        .side(attacking ? BattleState.Side.OFFENSE : BattleState.Side.DEFENSE)
+        .gameSequence(data.getSequence())
+        .supportAttachments(data.getUnitTypeList().getSupportRules())
+        .lhtrHeavyBombers(false)
+        .gameDiceSides(data.getDiceSides())
+        .territoryEffects(TerritoryEffectHelper.getEffects(site))
+        .build()
+        .getPower()
+        .getValue(unit);
+  }
+
   @Test
   void strategicObjectivesGiveTheirOtherBonuses() {
     final GameData data = GameParser.parse(xml, false).orElseThrow();

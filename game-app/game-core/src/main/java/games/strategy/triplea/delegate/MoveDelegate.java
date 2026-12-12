@@ -894,6 +894,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
       currentMove.addDeclaredWarOn(WarByMove.newEnemies(player, wars));
     }
     movesToUndo.stream().filter(currentMove::needsWarOf).forEach(currentMove::addDependency);
+    PairedAttacks.addDependencies(player, currentMove, movesToUndo);
     final boolean portMove = InPort.isPortMove(move.getUnits(), route);
     currentMove.setPortMove(portMove);
     currentMove.setStrategicRail(railRoute.isPresent());

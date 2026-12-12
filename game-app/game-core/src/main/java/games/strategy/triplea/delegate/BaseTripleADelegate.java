@@ -35,6 +35,7 @@ public abstract class BaseTripleADelegate extends AbstractDelegate {
       Eliminations.ceaseWithoutUnits(bridge);
       Evolution.update(bridge);
       Objectives.update(bridge, false);
+      Abilities.atStepStart(bridge);
       Influence.atStepStart(bridge);
       ChineseWarlords.atStepStart(bridge);
       SphereOfInfluence.update(bridge);

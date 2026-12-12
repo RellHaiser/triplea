@@ -22,6 +22,14 @@ class CombatModifiers {
     return data != null && Properties.getOnlyHighestCombatModifiers(data.getProperties());
   }
 
+  /**
+   * A modifier outside the rule (rule 0.5's exceptions, e.g. Operation Barbarossa): added to the
+   * value, never below 1, and not to a unit without a value.
+   */
+  static int outside(final int baseValue, final int value, final int modifier) {
+    return baseValue <= 0 || modifier == 0 ? value : Math.max(value + modifier, 1);
+  }
+
   static int apply(final int baseValue, final Collection<Integer> modifiers) {
     if (baseValue <= 0) {
       return baseValue;

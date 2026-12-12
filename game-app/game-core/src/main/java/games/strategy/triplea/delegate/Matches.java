@@ -675,7 +675,9 @@ public final class Matches {
   }
 
   public static Predicate<Unit> unitCanNotMoveDuringCombatMove() {
-    return u -> unitTypeCanNotMoveDuringCombatMove().test(u.getType());
+    // units a special ability lets attack paired (e.g. Global War 1936 rule 15.3)
+    return u ->
+        unitTypeCanNotMoveDuringCombatMove().test(u.getType()) && !PairedAttacks.isPaired(u);
   }
 
   public static Predicate<Unit> unitCanMoveDuringCombatMove() {

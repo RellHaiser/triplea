@@ -15,6 +15,7 @@ import games.strategy.triplea.ai.pro.data.ProTerritory;
 import games.strategy.triplea.ai.pro.data.ProTerritoryManager;
 import games.strategy.triplea.ai.pro.data.ProTransport;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
+import games.strategy.triplea.ai.pro.util.ProAbilities;
 import games.strategy.triplea.ai.pro.util.ProAirliftPlanner;
 import games.strategy.triplea.ai.pro.util.ProBattleUtils;
 import games.strategy.triplea.ai.pro.util.ProCaptureChainUtils;
@@ -157,6 +158,10 @@ public class ProCombatMoveAi {
     }
 
     planParadrops();
+
+    // national special abilities: paired units, Operation Barbarossa's limit
+    ProAbilities.trimAttacks(
+        data, player, attackOptions, territoryManager.getAttackOptions().getTerritoryMap());
 
     // Calculate attack routes and perform moves
     doMove(territoryManager.getAttackOptions().getTerritoryMap(), moveDel, data, player);

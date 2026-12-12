@@ -23,6 +23,7 @@ import games.strategy.triplea.attachments.TechAbilityAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.AirPatrol;
+import games.strategy.triplea.delegate.Barbarossa;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
@@ -33,9 +34,11 @@ import games.strategy.triplea.delegate.MonroeDoctrine;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.NarrowCrossings;
 import games.strategy.triplea.delegate.NationFall;
+import games.strategy.triplea.delegate.PairedAttacks;
 import games.strategy.triplea.delegate.Passages;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipLimits;
+import games.strategy.triplea.delegate.SlowMobilization;
 import games.strategy.triplea.delegate.StrategicNaval;
 import games.strategy.triplea.delegate.StrategicRail;
 import games.strategy.triplea.delegate.TechTracker;
@@ -165,6 +168,16 @@ public class MoveValidator {
       if (limit == null) {
         limit =
             MonroeDoctrine.aiMoveError(data, player, move.getUnits(), move.getRoute(), isNonCombat);
+      }
+      if (limit == null && !isNonCombat) {
+        // national special abilities (chapter 15)
+        limit = SlowMobilization.moveError(player, move.getUnits(), move.getRoute());
+        if (limit == null) {
+          limit = PairedAttacks.moveError(data, player, move.getUnits(), move.getRoute());
+        }
+        if (limit == null) {
+          limit = Barbarossa.moveError(data, player, move.getUnits(), move.getRoute());
+        }
       }
       if (limit != null) {
         return new MoveValidationResult().setErrorReturnResult(limit);

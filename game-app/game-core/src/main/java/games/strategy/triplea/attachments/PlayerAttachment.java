@@ -228,6 +228,10 @@ public class PlayerAttachment extends DefaultAttachment {
   private @Nullable List<String> objectivesHanded = null;
   // rule 3.3: a strategic objective, "key=value" fields joined by ";" (Objectives)
   private @Nullable List<String> objective = null;
+  // chapter 15: a national special ability, "key=value" fields joined by ";" (Abilities)
+  private @Nullable List<String> ability = null;
+  // chapter 15: what the player's special abilities have done, "key=value" (recorded by the game)
+  private @Nullable List<String> abilitiesUsed = null;
   // rule 3.3: the strategic objectives completed now (recorded by the game)
   private @Nullable List<String> objectivesMet = null;
   // rule 3.3: objectives whose kept points cannot be taken away (recorded by the game)
@@ -1657,6 +1661,44 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetObjective() {
     objective = null;
+  }
+
+  private void setAbility(final String value) {
+    if (ability == null) {
+      ability = new ArrayList<>();
+    }
+    ability.add(value.intern());
+  }
+
+  private void setAbility(final List<String> value) {
+    ability = value;
+  }
+
+  public List<String> getAbility() {
+    return getListProperty(ability);
+  }
+
+  private void resetAbility() {
+    ability = null;
+  }
+
+  private void setAbilitiesUsed(final String value) {
+    if (abilitiesUsed == null) {
+      abilitiesUsed = new ArrayList<>();
+    }
+    abilitiesUsed.add(value.intern());
+  }
+
+  private void setAbilitiesUsed(final List<String> value) {
+    abilitiesUsed = value;
+  }
+
+  public List<String> getAbilitiesUsed() {
+    return getListProperty(abilitiesUsed);
+  }
+
+  private void resetAbilitiesUsed() {
+    abilitiesUsed = null;
   }
 
   private void setObjectivesMet(final String value) {
@@ -3195,6 +3237,17 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setObjective,
                   this::getObjective,
                   this::resetObjective));
+      case "ability" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAbility, this::setAbility, this::getAbility, this::resetAbility));
+      case "abilitiesUsed" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAbilitiesUsed,
+                  this::setAbilitiesUsed,
+                  this::getAbilitiesUsed,
+                  this::resetAbilitiesUsed));
       case "objectivesMet" ->
           Optional.of(
               MutableProperty.of(

@@ -75,6 +75,8 @@ public class PurchaseDelegate extends BaseTripleADelegate
     if (Objectives.inUse(data)) {
       ObjectiveBonuses.syncCheaperRules(bridge, bridge.getGamePlayer());
     }
+    // units cheaper in the first Production Phase at war (e.g. rule 15.3, For the Motherland)
+    WarDiscount.purchaseStart(bridge, bridge.getGamePlayer());
     if (needToInitialize) {
       if (Properties.getTriggers(data.getProperties())) {
         // First set up a match for what we want to have fire as a default in this delegate. List
@@ -217,6 +219,7 @@ public class PurchaseDelegate extends BaseTripleADelegate
     if (Diplomacy.inUse(getData())) {
       Diplomacy.enforce(bridge, player);
     }
+    WarDiscount.purchaseEnd(bridge, player);
     super.end();
     pendingProductionRules = null;
     needToInitialize = true;

@@ -17,9 +17,11 @@ import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.PairedAttacks;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipLimits;
 import games.strategy.triplea.delegate.ShipRepairs;
+import games.strategy.triplea.delegate.SlowMobilization;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
@@ -125,7 +127,12 @@ public final class ProMatches {
           Matches.unitIsOfTypes(
                   TerritoryEffectHelper.getUnitTypesForUnitsNotAllowedIntoTerritory(t))
               .negate();
-      return territoryMatch.test(t) && unitMatch.test(unit);
+      // national special abilities (Global War 1936 rules 15.3, 15.6)
+      final boolean abilities =
+          !isCombatMove
+              || (PairedAttacks.mayAttack(player, unit, t)
+                  && !SlowMobilization.mayNotAttack(player, unit, t));
+      return territoryMatch.test(t) && unitMatch.test(unit) && abilities;
     };
   }
 
@@ -171,7 +178,9 @@ public final class ProMatches {
     return Matches.territoryDoesNotCostMoneyToEnter(player.getData().getProperties())
         .and(
             Matches.territoryIsPassableAndNotRestrictedAndOkByRelationships(
-                player, isCombatMove, true, false, false, false));
+                player, isCombatMove, true, false, false, false))
+        // Global War 1936 rule 15.6, Slow Mobilization
+        .and(t -> !isCombatMove || !SlowMobilization.closed(player, t));
   }
 
   public static Predicate<Territory> territoryCanPotentiallyMoveLandUnits(final GamePlayer player) {
