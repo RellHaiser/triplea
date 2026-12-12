@@ -16,6 +16,7 @@ import games.strategy.triplea.delegate.EditDelegate;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MoveDelegate;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.data.MoveValidationResult;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -141,7 +142,7 @@ public final class AirMovementValidator {
                 routeEnd,
                 maxMovementLeftForTheseAirUnitsBeingValidated,
                 // where can we fly to?
-                Matches.airCanFlyOver(player, areNeutralsPassableByAir(data))));
+                canFlyOver(player, areNeutralsPassableByAir(data))));
     // we only want to consider
     landingSpots.removeAll(
         CollectionUtils.getMatches(landingSpots, Matches.seaCanMoveOver(player).negate()));
@@ -655,7 +656,7 @@ public final class AirMovementValidator {
             .getRouteForUnit(
                 currentSpot,
                 landingSpot,
-                Matches.airCanFlyOver(player, areNeutralsPassableByAir),
+                canFlyOver(player, areNeutralsPassableByAir),
                 unit,
                 player);
     return (optionalRoute.isPresent())
@@ -700,7 +701,7 @@ public final class AirMovementValidator {
         CollectionUtils.getMatches(
             data.getMap()
                 .getNeighborsByMovementCost(
-                    current, movementLeft, Matches.airCanFlyOver(player, areNeutralsPassableByAir)),
+                    current, movementLeft, canFlyOver(player, areNeutralsPassableByAir)),
             Matches.airCanLandOnThisAlliedNonConqueredLandTerritory(player));
     for (final Territory landingSpot : possibleSpots) {
       if (canAirReachThisSpot(
@@ -709,6 +710,12 @@ public final class AirMovementValidator {
       }
     }
     return false;
+  }
+
+  private static Predicate<Territory> canFlyOver(
+      final GamePlayer player, final boolean areNeutralsPassableByAir) {
+    return Matches.airCanFlyOver(player, areNeutralsPassableByAir)
+        .and(Screening.aircraftMayPass(player));
   }
 
   private static Predicate<Unit> unitCanFindLand(final GameData data, final Territory current) {

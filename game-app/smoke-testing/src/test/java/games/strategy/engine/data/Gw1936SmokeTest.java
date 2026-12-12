@@ -7,12 +7,14 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.data.gameparser.GameParser;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.engine.framework.ServerGame;
+import games.strategy.engine.framework.startup.ui.PlayerTypes;
 import games.strategy.engine.history.Event;
 import games.strategy.engine.history.IDelegateHistoryWriter;
 import games.strategy.engine.player.Player;
@@ -20,6 +22,7 @@ import games.strategy.triplea.Constants;
 import games.strategy.triplea.ResourceLoader;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.BorderFacingChoice;
+import games.strategy.triplea.ai.pro.ProAi;
 import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
 import games.strategy.triplea.ai.pro.util.ProAirPatrol;
@@ -28,10 +31,12 @@ import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProEscorts;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
+import games.strategy.triplea.ai.pro.util.ProMoveUtils;
 import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.ai.pro.util.ProPorts;
+import games.strategy.triplea.ai.pro.util.ProScreening;
 import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
@@ -64,6 +69,7 @@ import games.strategy.triplea.delegate.PlacementLimits;
 import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.PortAttacks;
 import games.strategy.triplea.delegate.PurchaseDelegate;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipCrews;
 import games.strategy.triplea.delegate.ShipRepairs;
 import games.strategy.triplea.delegate.StagedTechnology;
@@ -88,6 +94,7 @@ import games.strategy.triplea.delegate.battle.steps.fire.aa.FiringGroupSplitterA
 import games.strategy.triplea.delegate.battle.steps.fire.general.FiringGroupSplitterGeneral;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
+import games.strategy.triplea.delegate.move.validation.MoveValidator;
 import games.strategy.triplea.delegate.power.calculator.CombatValue;
 import games.strategy.triplea.delegate.power.calculator.CombatValueBuilder;
 import games.strategy.triplea.delegate.power.calculator.PowerStrengthAndRolls;
@@ -107,6 +114,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import javax.swing.tree.DefaultMutableTreeNode;
 import lombok.extern.slf4j.Slf4j;
@@ -128,7 +136,8 @@ import org.triplea.util.Tuple;
  *   ./gradlew :smoke-testing:test --tests games.strategy.engine.data.Gw1936SmokeTest
  * </pre>
  *
- * <p>Optional {@code GW1936_ROUNDS} sets how many all-AI rounds to play (default 3).
+ * <p>Optional {@code GW1936_ROUNDS} sets how many all-AI rounds to play (default 3); {@code
+ * GW1936_AI=beta} plays them with the Hard Beta AI.
  */
 @Slf4j
 @EnabledIfEnvironmentVariable(named = "GW1936_XML", matches = ".+")
@@ -179,9 +188,20 @@ class Gw1936SmokeTest {
     }
   }
 
+  private static PlayerTypes.Type hardBeta() {
+    return new PlayerTypes.Type("Hard Beta (AI)") {
+      @Override
+      public Player newPlayerWithName(final String name) {
+        return new ProAi(name, getLabel(), true);
+      }
+    };
+  }
+
   @Test
   void allAiGameRunsWithoutErrors() {
-    final ServerGame game = GameTestUtils.setUpGameWithAis(xml);
+    final ServerGame game =
+        GameTestUtils.setUpGameWithAis(
+            xml, "beta".equals(System.getenv("GW1936_AI")) ? hardBeta() : PlayerTypes.PRO_AI);
     game.setStopGameOnDelegateExecutionStop(true);
     try {
       while (!game.isGameOver() && game.getData().getSequence().getRound() <= rounds) {
@@ -329,6 +349,10 @@ class Gw1936SmokeTest {
         "GW1936 summary: {} times movers engaged by submarines, {} by others",
         engagements(data, true),
         engagements(data, false));
+    log.info(
+        "GW1936 summary: {} screening battles won, {} lost",
+        events(data, " won the screening battle in "),
+        events(data, " lost the screening battle in "));
     final List<GamePlayer> players = data.getPlayerList().getPlayers();
     for (int i = 0; i < players.size(); i++) {
       for (int j = i + 1; j < players.size(); j++) {
@@ -4954,8 +4978,9 @@ class Gw1936SmokeTest {
 
   /**
    * Rule 9.3.1: aircraft on patrol engage ships, and (the user's choice) flights, for one round. A
-   * Fighter that engages ships stops them, for a battle in the combat phase. Aircraft with an
-   * attack value among the ships force the patrol to engage.
+   * Fighter that engages ships stops them, for a battle in the combat phase; flights it always
+   * stops (enemyFightersStopAircraft). Aircraft with an attack value among the ships force the
+   * patrol to engage.
    */
   @Test
   void airPatrolsEngageMovers() {
@@ -4969,8 +4994,8 @@ class Gw1936SmokeTest {
             new Case("fighter", List.of("destroyer", "destroyer"), true, 2, true),
             new Case("medium_bomber", List.of("light_carrier", "fighter"), false, 1, false),
             new Case("fighter", List.of("light_carrier", "fighter"), false, 2, true),
-            new Case("fighter", List.of("medium_bomber", "medium_bomber"), false, 2, false),
-            new Case("fighter", List.of("medium_bomber", "medium_bomber"), true, 1, false))) {
+            new Case("medium_bomber", List.of("medium_bomber", "medium_bomber"), false, 2, false),
+            new Case("medium_bomber", List.of("medium_bomber", "medium_bomber"), true, 1, false))) {
       final GameData data = GameParser.parse(xml, false).orElseThrow();
       Assumptions.assumeTrue(AirPatrol.inUse(data), "the full map only");
       final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
@@ -5003,7 +5028,7 @@ class Gw1936SmokeTest {
       assertThat(end.getMatches(Matches.unitIsOwnedBy(germany))).as(c.toString()).hasSize(c.left());
       if (c.stopped()) {
         assertThat(moves.performMove(new MoveDescription(movers, new Route(a21, a29))))
-            .hasValueSatisfying(e -> assertThat(e).contains("engaged it"));
+            .hasValueSatisfying(e -> assertThat(e).contains("stop the ships"));
         diceByPlayer(bridge, germany, 0, 11);
         moves.end();
         fightAt(data, bridge, germany, a21);
@@ -5047,6 +5072,372 @@ class Gw1936SmokeTest {
           .isEmpty();
       assertThat(a29.getUnits()).as(c.toString()).hasSize(c.movers() - (c.engages() ? 1 : 0));
     }
+  }
+
+  /**
+   * Rule 9.4.2: enemy warships stop ships, and keep troops from landing, unless a screening force
+   * eliminates them, even if it is lost itself. Otherwise the continuing force goes back.
+   */
+  @Test
+  void screeningForcesClearTheWay() {
+    record Case(int screening, int die, int others, boolean won) {}
+
+    for (final Case c :
+        List.of(
+            new Case(2, 0, 11, true),
+            new Case(1, 0, 0, true),
+            new Case(2, 11, 0, false),
+            new Case(0, 0, 11, false))) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(Screening.inUse(data), "the full map only");
+      final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      declareWar(data, germany, britain);
+      final Territory england = territory(data, "Southern England");
+      final Territory a20 = emptySea(data, "A20");
+      final Territory a21 = emptySea(data, "A21");
+      final Territory a29 = emptySea(data, "A29");
+      create(data, a21, britain, "destroyer", 1);
+      final List<Unit> screening = create(data, a20, germany, "destroyer", c.screening());
+      final List<Unit> continuing = create(data, a20, germany, "battleship", 1);
+      final List<Unit> troops = loaded(data, a20, germany, continuing);
+      final List<Unit> fleet = new ArrayList<>(screening);
+      fleet.addAll(continuing);
+      fleet.addAll(troops);
+
+      final IDelegateBridge bridge = bridge(data, germany, 0);
+      final Player remote = remote(bridge);
+      diceByPlayer(bridge, germany, c.die(), c.others());
+      final MoveDelegate moves = combatMove(data, bridge, germany);
+      suppliedShips(data, fleet);
+      assertThat(moves.continuingForce(continuing, true)).as("no enemies in A20").isPresent();
+      assertThat(moves.performMove(new MoveDescription(fleet, new Route(a20, a21)))).isEmpty();
+      assertThat(moves.performMove(new MoveDescription(fleet, new Route(a21, a29))))
+          .hasValueSatisfying(e -> assertThat(e).contains("stop the ships"));
+      assertThat(moves.performMove(new MoveDescription(troops, new Route(a21, england))))
+          .hasValueSatisfying(e -> assertThat(e).contains("Troops cannot land"));
+      assertThat(moves.continuingForce(continuing, true)).isEmpty();
+      moves.undoMove(0);
+      assertThat(continuing).as("its move was undone").noneMatch(Screening::isDesignated);
+      assertThat(moves.performMove(new MoveDescription(fleet, new Route(a20, a21)))).isEmpty();
+      assertThat(moves.continuingForce(continuing, true)).isEmpty();
+      moves.end();
+      assertThat(continuing).allMatch(u -> u.getMovementLeft().signum() > 0);
+
+      continuingMove(data, bridge, germany);
+      assertThat(moves.delegateCurrentlyRequiresUserInput()).isEqualTo(c.won());
+      assertThat(a21.getMatches(Matches.unitIsOwnedBy(britain)))
+          .as(c.toString())
+          .hasSize(c.won() ? 0 : 1);
+      final Territory now = c.won() ? a21 : a20;
+      assertThat(now.getUnits()).as(c.toString()).containsAll(continuing).containsAll(troops);
+      if (!c.won()) {
+        assertThat(continuing).noneMatch(u -> u.getMovementLeft().signum() > 0);
+        assertThat(moves.performMove(new MoveDescription(continuing, new Route(a20, a21))))
+            .isPresent();
+        moves.end();
+        assertThat(moves.repeatsStep()).isFalse();
+        continue;
+      }
+      final List<Unit> left = a21.getMatches(screening::contains);
+      assertThat(left).hasSize(c.others() == 0 ? 0 : 2);
+      if (!left.isEmpty()) {
+        assertThat(moves.performMove(new MoveDescription(left, new Route(a21, a29))))
+            .hasValueSatisfying(e -> assertThat(e).contains("Only a continuing force"));
+        // the fleet moves on
+        final List<Unit> all = new ArrayList<>(continuing);
+        all.addAll(troops);
+        assertThat(moves.performMove(new MoveDescription(all, new Route(a21, a29)))).isEmpty();
+        assertThat(moves.undoMove(0)).isNull();
+      }
+      // or lands troops, with the support of the battleship
+      assertThat(moves.performMove(new MoveDescription(troops, new Route(a21, england)))).isEmpty();
+      moves.end();
+      assertThat(moves.repeatsStep()).isFalse();
+      fightAt(data, bridge, germany, england);
+      verify(remote).selectShoreBombard(a21);
+    }
+  }
+
+  /** Transports can pick up land units after a won screening battle, but nothing else loads. */
+  @Test
+  void continuingForcesPickUpTroops() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Screening.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    declareWar(data, germany, britain);
+    final Territory normandy = territory(data, "Normandy");
+    data.performChange(ChangeFactory.removeUnits(normandy, List.copyOf(normandy.getUnits())));
+    data.performChange(ChangeFactory.changeOwner(normandy, germany));
+    final List<Unit> infantry = create(data, normandy, germany, "infantry", 1);
+    final Territory a20 = emptySea(data, "A20");
+    final Territory a21 = emptySea(data, "A21");
+    create(data, a21, britain, "destroyer", 1);
+    final List<Unit> transport = create(data, a20, germany, "naval_transport", 1);
+    final List<Unit> fleet = create(data, a20, germany, "destroyer", 2);
+    fleet.addAll(transport);
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    remote(bridge);
+    diceByPlayer(bridge, germany, 0, 11);
+    final MoveDelegate moves = combatMove(data, bridge, germany);
+    assertThat(moves.performMove(new MoveDescription(fleet, new Route(a20, a21)))).isEmpty();
+    final MoveDescription load =
+        new MoveDescription(
+            infantry, new Route(normandy, a21), Map.of(infantry.get(0), transport.get(0)));
+    assertThat(moves.performMove(load)).isPresent();
+    assertThat(moves.continuingForce(transport, true)).isEmpty();
+    moves.end();
+    continuingMove(data, bridge, germany);
+    assertThat(moves.performMove(load)).isEmpty();
+    assertThat(infantry.get(0).getTransportedBy()).isEqualTo(transport.get(0));
+    assertThat(
+            moves.performMove(
+                new MoveDescription(infantry, new Route(a21, territory(data, "Southern England")))))
+        .isEmpty();
+  }
+
+  /** The continuing force can be divided again, and the step repeats for the next battles. */
+  @Test
+  void continuingForcesAreDividedAgain() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Screening.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    declareWar(data, germany, britain);
+    final Territory a20 = emptySea(data, "A20");
+    final Territory a21 = emptySea(data, "A21");
+    final Territory a29 = emptySea(data, "A29");
+    create(data, a21, britain, "destroyer", 1);
+    create(data, a29, britain, "destroyer", 1);
+    final List<Unit> first = create(data, a20, germany, "destroyer", 1);
+    final List<Unit> second = create(data, a20, germany, "destroyer", 1);
+    final List<Unit> transport = create(data, a20, germany, "naval_transport", 1);
+    final List<Unit> continuing = new ArrayList<>(second);
+    continuing.addAll(transport);
+    final List<Unit> fleet = new ArrayList<>(first);
+    fleet.addAll(continuing);
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    remote(bridge);
+    diceByPlayer(bridge, germany, 0, 11);
+    final MoveDelegate moves = combatMove(data, bridge, germany);
+    suppliedShips(data, fleet);
+    assertThat(moves.performMove(new MoveDescription(fleet, new Route(a20, a21)))).isEmpty();
+    assertThat(moves.continuingForce(continuing, true)).isEmpty();
+    moves.end();
+    continuingMove(data, bridge, germany);
+    assertThat(moves.performMove(new MoveDescription(continuing, new Route(a21, a29)))).isEmpty();
+    assertThat(moves.continuingForce(first, true)).as("it fought").isPresent();
+    assertThat(moves.continuingForce(transport, true)).isEmpty();
+    moves.end();
+    assertThat(moves.repeatsStep()).isTrue();
+    continuingMove(data, bridge, germany);
+    assertThat(a29.getMatches(Matches.unitIsOwnedBy(britain))).isEmpty();
+    assertThat(transport).allMatch(Screening::mayMoveOn);
+    assertThat(second).noneMatch(Screening::mayMoveOn);
+    moves.end();
+    assertThat(moves.repeatsStep()).isFalse();
+  }
+
+  /** Rules 10.7 and 10.8.1: submarines may engage the continuing force after the battle. */
+  @Test
+  void submarinesEngageTheContinuingForce() {
+    for (final boolean engage : List.of(false, true)) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(Screening.inUse(data), "the full map only");
+      final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      declareWar(data, germany, britain);
+      final Territory a20 = emptySea(data, "A20");
+      final Territory a21 = emptySea(data, "A21");
+      create(data, a21, britain, "destroyer", 1);
+      final Unit submarine = create(data, a21, britain, "submarine", 1).get(0);
+      final List<Unit> transport = create(data, a20, germany, "naval_transport", 1);
+      final List<Unit> fleet = create(data, a20, germany, "destroyer", 1);
+      fleet.addAll(transport);
+      final IDelegateBridge bridge = bridge(data, germany, 0);
+      final Player remote = remote(bridge);
+      when(remote.acceptAction(any(), anyString(), anyBoolean()))
+          .thenAnswer(i -> engage && i.getArgument(1, String.class).contains(" goes on after "));
+      diceByPlayer(bridge, germany, 0, 0);
+      final MoveDelegate moves = combatMove(data, bridge, germany);
+      assertThat(moves.performMove(new MoveDescription(fleet, new Route(a20, a21)))).isEmpty();
+      assertThat(moves.continuingForce(transport, true)).isEmpty();
+      moves.end();
+      continuingMove(data, bridge, germany);
+      assertThat(a21.getMatches(Matches.unitIsOwnedBy(germany))).hasSize(engage ? 0 : 1);
+      assertThat(a21.getMatches(Matches.unitIsOwnedBy(britain))).containsExactly(submarine);
+      assertThat(submarine.getSubmerged()).isEqualTo(engage);
+    }
+  }
+
+  /**
+   * Rules 9.3, 9.4.2 and 11.3: enemy Fighters, over land or on patrol, stop aircraft in both
+   * movement phases. A continuing force goes on when they have been shot down.
+   */
+  @Test
+  void enemyFightersStopAircraft() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Screening.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    declareWar(data, germany, britain);
+    final Territory normandy = territory(data, "Normandy");
+    data.performChange(ChangeFactory.changeOwner(normandy, germany));
+    final Territory england = territory(data, "Southern England");
+    final Territory north = territory(data, "Northern England");
+    data.performChange(ChangeFactory.removeUnits(north, List.copyOf(north.getUnits())));
+    create(data, north, britain, "infantry", 1);
+    // somewhere near to land
+    final Territory london = territory(data, "London");
+    data.performChange(ChangeFactory.removeUnits(london, List.copyOf(london.getUnits())));
+    data.performChange(ChangeFactory.changeOwner(london, germany));
+    final Territory a21 = emptySea(data, "A21");
+    final Territory a29 = emptySea(data, "A29");
+    create(data, england, britain, "fighter", 1);
+    final List<Unit> screening = create(data, normandy, germany, "fighter", 3);
+    final List<Unit> bomber = create(data, normandy, germany, "medium_bomber", 1);
+    final List<Unit> flight = new ArrayList<>(screening);
+    flight.addAll(bomber);
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    remote(bridge);
+    diceByPlayer(bridge, germany, 0, 11);
+    final MoveDelegate moves = combatMove(data, bridge, germany);
+    assertThat(
+            moves.performMove(
+                new MoveDescription(bomber, new Route(normandy, a21, england, north))))
+        .hasValueSatisfying(e -> assertThat(e).contains("Aircraft cannot fly over enemy Fighters"));
+    assertThat(moves.performMove(new MoveDescription(flight, new Route(normandy, a21, england))))
+        .isEmpty();
+    assertThat(moves.performMove(new MoveDescription(bomber, new Route(england, north))))
+        .hasValueSatisfying(e -> assertThat(e).contains("stop the aircraft"));
+    assertThat(moves.continuingForce(bomber, true)).isEmpty();
+    moves.end();
+    continuingMove(data, bridge, germany);
+    assertThat(england.getUnits()).containsAll(flight);
+    assertThat(moves.performMove(new MoveDescription(screening, new Route(england, north))))
+        .isPresent();
+    assertThat(moves.performMove(new MoveDescription(bomber, new Route(england, north)))).isEmpty();
+    moves.end();
+    fightAt(data, bridge, germany, north);
+    assertThat(north.getUnits()).containsExactlyElementsOf(bomber);
+    data.getBattleDelegate().end();
+
+    // a Fighter on patrol shuts the way over A21, but not the one over A29
+    final List<Unit> patrol = onPatrol(data, a21, britain, "fighter", 1);
+    final List<Unit> home = create(data, normandy, germany, "fighter", 1);
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", germany);
+    moves.setDelegateBridgeAndPlayer(bridge);
+    moves.start();
+    final Territory a28 = territory(data, "A28");
+    assertThat(moves.performMove(new MoveDescription(home, new Route(normandy, a21, a28))))
+        .hasValueSatisfying(e -> assertThat(e).contains("Aircraft cannot fly over enemy Fighters"));
+    assertThat(Screening.aircraftMayPass(germany).test(a21)).isFalse();
+    assertThat(Screening.aircraftMayPass(germany).test(a29)).isTrue();
+    assertThat(MoveValidator.getBestRoute(normandy, a28, data, germany, home, false))
+        .contains(new Route(normandy, a29, a28));
+    data.performChange(ChangeFactory.removeUnits(a21, patrol));
+    assertThat(Screening.aircraftMayPass(germany).test(a21)).isTrue();
+  }
+
+  /** The AI holds its transports back behind a sea battle, and lands when it is won. */
+  @Test
+  void aiLandsBehindAScreeningForce() {
+    for (final boolean won : List.of(true, false)) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(Screening.inUse(data), "the full map only");
+      final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      declareWar(data, germany, britain);
+      final Territory england = territory(data, "Southern England");
+      final Territory a20 = emptySea(data, "A20");
+      final Territory a21 = emptySea(data, "A21");
+      create(data, a21, britain, "destroyer", 1);
+      final List<Unit> fleet = create(data, a20, germany, "destroyer", 2);
+      final List<Unit> troops = loaded(data, a20, germany, fleet);
+      fleet.addAll(troops);
+      final ProData proData = new ProData();
+      proData.initializeSimulation(null, data, germany);
+      final IDelegateBridge bridge = bridge(data, germany, 0);
+      remote(bridge);
+      diceByPlayer(bridge, germany, won ? 0 : 11, won ? 11 : 0);
+      final MoveDelegate moves = combatMove(data, bridge, germany);
+      ProMoveUtils.doMove(
+          proData,
+          new ArrayList<>(
+              List.of(
+                  new MoveDescription(fleet, new Route(a20, a21)),
+                  new MoveDescription(troops, new Route(a21, england)))),
+          moves);
+      assertThat(proData.getHeldLandings()).hasSize(1);
+      final List<MoveDescription> held =
+          ProScreening.hold(data, germany, proData.getHeldLandings(), moves);
+      assertThat(held).hasSize(1);
+      moves.end();
+      continuingMove(data, bridge, germany);
+      ProScreening.land(held, moves);
+      assertThat((won ? england : a20).getUnits()).containsAll(troops);
+    }
+  }
+
+  /** The Hard Beta AI plans a landing behind a sea battle itself, and makes it. */
+  @Test
+  void betaAiPlansAScreenedLanding() {
+    final ServerGame game = GameTestUtils.setUpGameWithAis(xml, hardBeta());
+    try {
+      final GameData data = game.getData();
+      Assumptions.assumeTrue(Screening.inUse(data), "the full map only");
+      GameTestUtils.runStepsUntil(game, "gameInitDelegate");
+      final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      declareWar(data, germany, britain);
+      for (final Territory t : data.getMap().getTerritories()) {
+        data.performChange(
+            ChangeFactory.removeUnits(
+                t,
+                t.getMatches(
+                    Matches.unitIsOwnedBy(britain).and(Matches.unitIsInfrastructure().negate()))));
+      }
+      final Territory london = territory(data, "London");
+      create(data, london, britain, "infantry", 1);
+      for (final String zone : List.of("A22", "A23")) {
+        create(data, emptySea(data, zone), britain, "destroyer", 1);
+      }
+      create(data, emptySea(data, "A11"), germany, "battleship", 6);
+      GameTestUtils.runStepsUntil(game, "germanyCombatMove");
+      final Predicate<Unit> germanTroops = Matches.unitIsOwnedBy(germany).and(Matches.unitIsLand());
+      assertThat(london.anyUnitsMatch(germanTroops)).isFalse();
+      GameTestUtils.runStepsUntil(game, "germanyContinuingMove");
+      assertThat(london.anyUnitsMatch(germanTroops)).isTrue();
+    } finally {
+      game.stopGame();
+    }
+  }
+
+  /** A new transport with an infantry aboard in {@code sea}; adds the transport to the ships. */
+  private static List<Unit> loaded(
+      final GameData data, final Territory sea, final GamePlayer owner, final List<Unit> ships) {
+    final Unit transport = create(data, sea, owner, "naval_transport", 1).get(0);
+    final List<Unit> infantry = create(data, sea, owner, "infantry", 1);
+    infantry.get(0).setTransportedBy(transport);
+    ships.add(transport);
+    return infantry;
+  }
+
+  /** Makes up for the movement that ships lose out of Naval Supply. */
+  private static void suppliedShips(final GameData data, final List<Unit> ships) {
+    ships.forEach(
+        u ->
+            data.performChange(
+                ChangeFactory.unitPropertyChange(u, 1, Unit.PropertyName.BONUS_MOVEMENT)));
+  }
+
+  /** Starts {@code player}'s continuing move, with its screening battles. */
+  private static void continuingMove(
+      final GameData data, final IDelegateBridge bridge, final GamePlayer player) {
+    data.getSequence().setRoundAndStep(1, "Continuing Move", player);
+    data.getMoveDelegate().setDelegateBridgeAndPlayer(bridge);
+    data.getMoveDelegate().start();
   }
 
   /** New aircraft on Maritime Air Patrol in {@code sea}, since an earlier turn. */
@@ -5251,8 +5642,7 @@ class Gw1936SmokeTest {
     final Unit german = destroyer.create(germany);
     final Unit british = destroyer.create(britain);
     a11.getUnitCollection().addAll(List.of(german, british));
-    final var validator =
-        new games.strategy.triplea.delegate.move.validation.MoveValidator(data, true);
+    final var validator = new MoveValidator(data, true);
     final Route kiel = new Route(a11, a12);
     assertThat(validator.validateCanal(kiel, List.of(german), germany)).isNull();
     assertThat(validator.validateCanal(kiel, List.of(british), britain))

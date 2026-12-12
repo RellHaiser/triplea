@@ -260,6 +260,11 @@ public class UnitUtils {
           ChangeFactory.unitPropertyChange(
               receivingUnit, unitGivingAttributes.getPatrol(), Unit.PropertyName.PATROL));
     }
+    if (unitGivingAttributes.getContinuing() != 0) {
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(
+              receivingUnit, unitGivingAttributes.getContinuing(), Unit.PropertyName.CONTINUING));
+    }
     if (unitGivingAttributes.getRaider() > 0) {
       unitChange.add(
           ChangeFactory.unitPropertyChange(

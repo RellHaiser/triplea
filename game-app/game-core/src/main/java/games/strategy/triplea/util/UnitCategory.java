@@ -7,6 +7,7 @@ import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.attachments.UnitTypeComparator;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
+import games.strategy.triplea.delegate.Screening;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -32,6 +33,7 @@ import org.triplea.java.collections.CollectionUtils;
  *   <li>Amphibious
  *   <li>Designation as escort or raider
  *   <li>Maritime Air Patrol
+ *   <li>Being in a continuing force
  * </ul>
  */
 public class UnitCategory implements Comparable<UnitCategory> {
@@ -54,6 +56,7 @@ public class UnitCategory implements Comparable<UnitCategory> {
   private boolean disabled = false;
   @Getter private EscortsAndRaiders.Role role = EscortsAndRaiders.Role.NONE;
   @Getter private boolean onPatrol = false;
+  @Getter private boolean continuing = false;
 
   public UnitCategory(final UnitType type, final GamePlayer owner) {
     this.type = type;
@@ -83,6 +86,7 @@ public class UnitCategory implements Comparable<UnitCategory> {
     this.canRetreat = canRetreat;
     role = EscortsAndRaiders.role(unit);
     onPatrol = AirPatrol.isOnPatrol(unit);
+    continuing = Screening.isContinuing(unit);
     units.add(unit);
     createDependents(dependents);
   }
@@ -130,6 +134,7 @@ public class UnitCategory implements Comparable<UnitCategory> {
           && other.disabled == this.disabled
           && other.role == this.role
           && other.onPatrol == this.onPatrol
+          && other.continuing == this.continuing
           && other.canRetreat == this.canRetreat;
     }
     return false;
@@ -194,7 +199,8 @@ public class UnitCategory implements Comparable<UnitCategory> {
                 .thenComparingInt(UnitCategory::getBombingDamage)
                 .thenComparing(UnitCategory::getDisabled)
                 .thenComparing(UnitCategory::getRole)
-                .thenComparing(UnitCategory::isOnPatrol))
+                .thenComparing(UnitCategory::isOnPatrol)
+                .thenComparing(UnitCategory::isContinuing))
         .compare(this, other);
   }
 }

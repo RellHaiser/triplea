@@ -5,6 +5,7 @@ import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameSequence;
 import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.GameStep;
+import games.strategy.engine.data.MoveDescription;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.delegate.IDelegateBridge;
@@ -33,6 +34,7 @@ import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.ai.pro.util.ProPorts;
 import games.strategy.triplea.ai.pro.util.ProPurchaseUtils;
+import games.strategy.triplea.ai.pro.util.ProScreening;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProTransportUtils;
@@ -41,6 +43,7 @@ import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PoliticsDelegate;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.battle.AirBattle;
 import games.strategy.triplea.delegate.battle.BattleDelegate;
 import games.strategy.triplea.delegate.battle.IBattle;
@@ -89,6 +92,8 @@ public abstract class AbstractProAi extends AbstractAi {
   private final ProScrambleAi scrambleAi;
   private final ProPoliticsAi politicsAi;
   private boolean isAttackingPorts = false;
+  // landings that wait for this turn's screening battles (ProScreening)
+  private List<MoveDescription> heldLandings = List.of();
 
   // Data shared across phases
   private Map<Territory, ProTerritory> storedCombatMoveMap;
@@ -172,6 +177,11 @@ public abstract class AbstractProAi extends AbstractAi {
       final IMoveDelegate moveDel,
       final GameData data,
       final GamePlayer player) {
+    if (Screening.isContinuingMove(data)) {
+      ProScreening.land(heldLandings, moveDel);
+      heldLandings = List.of();
+      return;
+    }
     final Instant start = Instant.now();
     ProLogUi.notifyStartOfRound(data.getSequence().getRound(), player.getName());
     if (!nonCombat) {
@@ -212,6 +222,8 @@ public abstract class AbstractProAi extends AbstractAi {
         combatMoveAi.doMove(storedCombatMoveMap, moveDel, data, player);
         storedCombatMoveMap = null;
       }
+      // landings behind sea battles wait for the continuing move
+      heldLandings = ProScreening.hold(data, player, proData.getHeldLandings(), moveDel);
       // then attacks across narrow crossings
       ProNarrowCrossing.attack(proData, calc, data, player, moveDel);
       // and ships shut in port break out

@@ -16,6 +16,7 @@ import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipRepairs;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.TransportTracker;
@@ -97,9 +98,16 @@ public final class ProMatches {
         .and(Matches.territoryIsPassableAndNotRestricted(player));
   }
 
-  public static Predicate<Territory> territoryCanMoveAirUnitsAndNoAa(
+  /** Where {@code player}'s aircraft may fly on: not where enemy fighters stop them. */
+  public static Predicate<Territory> territoryCanFlyOver(
       final GameState data, final GamePlayer player, final boolean isCombatMove) {
     return territoryCanMoveAirUnits(data, player, isCombatMove)
+        .and(Screening.aircraftMayPass(player));
+  }
+
+  public static Predicate<Territory> territoryCanMoveAirUnitsAndNoAa(
+      final GameState data, final GamePlayer player, final boolean isCombatMove) {
+    return territoryCanFlyOver(data, player, isCombatMove)
         .and(Matches.territoryHasEnemyAaForFlyOver(player).negate());
   }
 

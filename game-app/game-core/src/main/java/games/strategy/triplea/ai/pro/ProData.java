@@ -3,6 +3,7 @@ package games.strategy.triplea.ai.pro;
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
+import games.strategy.engine.data.MoveDescription;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
@@ -46,6 +47,8 @@ public final class ProData {
   // land units the AI plans to land from the sea this turn (amphibious attacks it considers, its
   // own and the enemy's), so its battle simulations count them as amphibiously assaulting
   private final Set<Unit> plannedAmphibiousUnits = new HashSet<>();
+  // combat movement's landings that wait for a screening battle (ProScreening)
+  private final List<MoveDescription> heldLandings = new ArrayList<>();
   private double minCostPerHitPoint = Double.MAX_VALUE;
 
   private AbstractProAi proAi;
@@ -95,6 +98,7 @@ public final class ProData {
     this.player = player;
     this.isSimulation = isSimulation;
     plannedAmphibiousUnits.clear();
+    heldLandings.clear();
 
     if (!Properties.getLowLuck(data.getProperties())) {
       winPercentage = 90;

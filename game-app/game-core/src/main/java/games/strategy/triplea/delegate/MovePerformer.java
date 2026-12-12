@@ -363,6 +363,7 @@ public class MovePerformer implements Serializable {
             }
             change.add(ConvoyRaids.moved(arrived));
             change.add(AirPatrol.moved(arrived));
+            change.add(Screening.moved(arrived));
             // actually move the units
             final Change remove = ChangeFactory.removeUnits(route.getStart(), units);
             final Change add = ChangeFactory.addUnits(route.getEnd(), arrived);

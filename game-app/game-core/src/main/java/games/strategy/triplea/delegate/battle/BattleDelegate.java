@@ -35,6 +35,7 @@ import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PortAttacks;
 import games.strategy.triplea.delegate.RocketsFireHelper;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipCrews;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TransportTracker;
@@ -100,7 +101,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     // bombardment, etc.
     // the order of all of this stuff matters quite a bit.
     if (needToScramble) {
-      doScrambling();
+      doScrambling(t -> true);
       needToScramble = false;
     }
     if (needToCreateRockets) {
@@ -131,6 +132,62 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     }
     battleTracker.fightDefenselessBattles(bridge);
     battleTracker.fightBattleIfOnlyOne(bridge);
+  }
+
+  /**
+   * Fights the battles in the zones where the player holds back a continuing force ({@link
+   * Screening}), at the start of its continuing move. Goes on with them after loading a game.
+   */
+  public void fightScreening(final IDelegateBridge bridge) {
+    setDelegateBridgeAndPlayer(bridge);
+    final GameData data = getData();
+    if (battleTracker.getScreening().isEmpty()) {
+      final List<Territory> zones = new ArrayList<>(Screening.zones(data, player));
+      if (zones.isEmpty()) {
+        return;
+      }
+      battleTracker.clearStaleBattles();
+      for (final Territory t : zones) {
+        if (battleTracker.getPendingBattle(t, BattleType.NORMAL)
+            instanceof MustFightBattle battle) {
+          battleTracker.rememberOrigins(battle);
+        }
+      }
+      setupUnitsInSameTerritoryBattles(battleTracker, bridge, zones::contains);
+      // with the battles that have to come before them
+      for (int i = 0; i < zones.size(); i++) {
+        final IBattle battle = battleTracker.getPendingBattle(zones.get(i), BattleType.NORMAL);
+        if (battle != null) {
+          battleTracker.getDependentOn(battle).stream()
+              .map(IBattle::getTerritory)
+              .filter(t -> !zones.contains(t))
+              .distinct()
+              .forEach(
+                  t -> {
+                    zones.add(t);
+                    setupUnitsInSameTerritoryBattles(battleTracker, bridge, t::equals);
+                  });
+        }
+      }
+      if (!battleTracker.wasScreened()) {
+        resetMaxScrambleCount(bridge);
+      }
+      doScrambling(zones::contains);
+      addBombardmentSources(zones::contains);
+      battleTracker.setScreening(zones);
+    }
+    for (final Territory t : battleTracker.getScreening()) {
+      fightAfterThoseBefore(battleTracker.getPendingBattle(t, BattleType.NORMAL));
+    }
+    battleTracker.getScreening().forEach(t -> Screening.settle(bridge, battleTracker, t));
+    battleTracker.setScreening(List.of());
+  }
+
+  private void fightAfterThoseBefore(final @Nullable IBattle battle) {
+    if (battle != null) {
+      List.copyOf(battleTracker.getDependentOn(battle)).forEach(this::fightAfterThoseBefore);
+      battle.fight(bridge);
+    }
   }
 
   /** Aircraft that did not move may attack ships in port from the sea zone they are in. */
@@ -254,11 +311,14 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     // Drop any pending battle whose units have been relocated since it was set up
     // (e.g., via edit-mode moves during combat-move phase, see issue #14372).
     battleTracker.clearStaleBattles();
-    setupUnitsInSameTerritoryBattles(battleTracker, bridge);
+    setupUnitsInSameTerritoryBattles(battleTracker, bridge, t -> true);
     setupTerritoriesAbandonedToTheEnemy(battleTracker, bridge);
     // these are "blitzed" and "conquered" territories without a fight, without a pending battle
     battleTracker.clearFinishedBattles(bridge);
-    resetMaxScrambleCount(bridge);
+    if (!battleTracker.wasScreened()) {
+      // the counts are for the whole turn, with its screening battles
+      resetMaxScrambleCount(bridge);
+    }
   }
 
   /**
@@ -270,7 +330,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
    */
   public static void setUpBattlesForChangedRelationships(
       final BattleTracker battleTracker, final IDelegateBridge bridge) {
-    setupUnitsInSameTerritoryBattles(battleTracker, bridge);
+    setupUnitsInSameTerritoryBattles(battleTracker, bridge, t -> true);
     setupTerritoriesAbandonedToTheEnemy(battleTracker, bridge);
     battleTracker.clearFinishedBattles(bridge);
   }
@@ -341,6 +401,10 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
   /** Add bombardment units to battles. */
   @VisibleForTesting
   public void addBombardmentSources() {
+    addBombardmentSources(t -> true);
+  }
+
+  private void addBombardmentSources(final Predicate<Territory> battleSites) {
     final GamePlayer attacker = bridge.getGamePlayer();
     final Player remotePlayer = bridge.getRemotePlayer();
     final Predicate<Unit> ownedAndCanBombard =
@@ -348,12 +412,21 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
             .and(Matches.unitIsOwnedBy(attacker))
             .and(u -> !u.isEscort() && !ConvoyRaids.isRaiding(u));
     final Map<Territory, Collection<IBattle>> adjBombardment = getPossibleBombardingTerritories();
+    final boolean screening = Screening.inUse(getData());
     for (final Territory t : adjBombardment.keySet()) {
+      adjBombardment.get(t).removeIf(battle -> !battleSites.test(battle.getTerritory()));
       if (!battleTracker.hasPendingNonBombingBattle(t)) {
         Collection<IBattle> battles = adjBombardment.get(t);
         if (!battles.isEmpty()) {
           final Collection<Unit> bombardUnits =
               t.getUnitCollection().getMatches(ownedAndCanBombard);
+          if (screening) {
+            // not those that fought a screening battle, or bombarded in one
+            bombardUnits.removeIf(
+                u ->
+                    u.getWasInCombat()
+                        || (battleTracker.wasScreened(t) && !Screening.mayMoveOn(u)));
+          }
           final List<Unit> listedBombardUnits = new ArrayList<>(bombardUnits);
           sortUnitsToBombard(listedBombardUnits);
           // if bombarding, ask if they want to bombard
@@ -370,6 +443,10 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
                 break;
               }
               battle.addBombardingUnit(u);
+              if (screening) {
+                bridge.addChange(
+                    ChangeFactory.unitPropertyChange(u, true, Unit.PropertyName.WAS_IN_COMBAT));
+              }
             }
           }
         }
@@ -488,7 +565,9 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
    * now-hostile territories.
    */
   private static void setupUnitsInSameTerritoryBattles(
-      final BattleTracker battleTracker, final IDelegateBridge bridge) {
+      final BattleTracker battleTracker,
+      final IDelegateBridge bridge,
+      final Predicate<Territory> territories) {
     final GamePlayer player = bridge.getGamePlayer();
     final GameData data = bridge.getData();
     final boolean ignoreTransports = Properties.getIgnoreTransportInMovement(data.getProperties());
@@ -504,7 +583,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     final Predicate<Territory> enemyUnitsOrEnemyTerritory =
         anyTerritoryWithOwnAndEnemy.or(enemyTerritoryAndOwnUnits);
     final List<Territory> battleTerritories =
-        CollectionUtils.getMatches(data.getMap().getTerritories(), enemyUnitsOrEnemyTerritory);
+        CollectionUtils.getMatches(
+            data.getMap().getTerritories(), territories.and(enemyUnitsOrEnemyTerritory));
     for (final Territory territory : battleTerritories) {
       List<Unit> attackingUnits =
           territory.getUnitCollection().getMatches(Matches.unitIsOwnedBy(player));
@@ -534,6 +614,9 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       final IBattle bombingBattle = battleTracker.getPendingBombingBattle(territory);
       // we need to remove any units which are participating in bombing raids
       attackingUnits.removeAll(battleTracker.getBombingAttackers(territory));
+      if (!screen(battleTracker, bridge, territory, attackingUnits)) {
+        continue;
+      }
       final boolean engagement = Engagement.inUse(data, territory);
       if (engagement) {
         attackingUnits = Engagement.attackers(bridge, battleTracker, territory, attackingUnits);
@@ -788,7 +871,42 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     }
   }
 
-  private void doScrambling() {
+  /**
+   * Leaves units in continuing forces ({@link Screening}) out of the battle in {@code territory}
+   * and {@code attackingUnits}, and after a screening battle there all but those that moved in
+   * since. Returns whether any are left.
+   */
+  private static boolean screen(
+      final BattleTracker battleTracker,
+      final IDelegateBridge bridge,
+      final Territory territory,
+      final List<Unit> attackingUnits) {
+    final IBattle pending = battleTracker.getPendingBattle(territory, BattleType.NORMAL);
+    if (battleTracker.wasScreened(territory)) {
+      if (pending == null) {
+        return false;
+      }
+      attackingUnits.retainAll(pending.getAttackingUnits());
+    }
+    final Set<Unit> heldBack = new HashSet<>();
+    for (final Unit u : territory.getMatches(Screening::isHeldBack)) {
+      heldBack.add(u);
+      heldBack.addAll(u.getTransporting(territory));
+    }
+    if (heldBack.isEmpty()) {
+      return true;
+    }
+    attackingUnits.removeAll(heldBack);
+    if (pending instanceof MustFightBattle mustFight) {
+      mustFight.leaveOut(heldBack);
+      if (pending.getAttackingUnits().isEmpty()) {
+        cancelWithoutFighting(battleTracker, bridge, pending);
+      }
+    }
+    return !attackingUnits.isEmpty();
+  }
+
+  private void doScrambling(final Predicate<Territory> into) {
     final GameData data = getData();
     if (!ScrambleLogic.inEffect(data)) {
       return;
@@ -808,7 +926,9 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       pendingBattleSites.getNormalBattlesIncludingAirBattles().stream()
           .filter(
               to ->
-                  battleTracker.getPendingBattle(to, BattleType.NORMAL) instanceof MustFightBattle)
+                  into.test(to)
+                      && battleTracker.getPendingBattle(to, BattleType.NORMAL)
+                          instanceof MustFightBattle)
           .sorted(Comparator.comparing(Territory::getName))
           .forEach(
               to ->
@@ -826,7 +946,12 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     }
     scrambleLogic
         .getUnitsThatCanScrambleByDestination()
-        .forEach((to, scramblers) -> scrambleInto(to, scramblers, null, scrambleLogic));
+        .forEach(
+            (to, scramblers) -> {
+              if (into.test(to)) {
+                scrambleInto(to, scramblers, null, scrambleLogic);
+              }
+            });
   }
 
   /** Asks {@code decider}, or with null the defender, which units scramble, and moves them. */

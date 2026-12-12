@@ -106,11 +106,7 @@ public final class ProPortAttacks {
           }
           data.getMap()
               .getRouteForUnits(
-                  from,
-                  sea,
-                  ProMatches.territoryCanMoveAirUnits(data, player, true),
-                  List.of(u),
-                  player)
+                  from, sea, ProMatches.territoryCanFlyOver(data, player, true), List.of(u), player)
               .filter(route -> route.getMovementCost(u).compareTo(half) <= 0)
               .ifPresent(route -> routes.put(u, route));
         });

@@ -155,6 +155,10 @@ public final class AirPatrol {
     if (!combatMove) {
       return "Maritime Air Patrols start in combat movement";
     }
+    if (Screening.isDesignated(unit)
+        || (Screening.isContinuingMove(data) && !Screening.mayMoveOn(unit))) {
+      return "Only aircraft that can move now can go on Maritime Air Patrol";
+    }
     final int range = range(unit);
     final String name = unit.getType().getName();
     if (range == 0) {

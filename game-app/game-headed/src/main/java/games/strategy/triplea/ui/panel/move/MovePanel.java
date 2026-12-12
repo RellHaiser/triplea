@@ -19,12 +19,14 @@ import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.UnitComparator;
 import games.strategy.triplea.delegate.battle.ScrambleLogic;
 import games.strategy.triplea.delegate.data.MustMoveWithDetails;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
 import games.strategy.triplea.delegate.remote.IMoveDelegate;
+import games.strategy.triplea.formatter.MyFormatter;
 import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.ui.AbstractMovePanel;
 import games.strategy.triplea.ui.AirPatrolDialog;
@@ -32,6 +34,7 @@ import games.strategy.triplea.ui.ConvoyRaidsDialog;
 import games.strategy.triplea.ui.DefaultMapSelectionListener;
 import games.strategy.triplea.ui.EscortsAndRaidersDialog;
 import games.strategy.triplea.ui.MouseDetails;
+import games.strategy.triplea.ui.ScreeningDialog;
 import games.strategy.triplea.ui.SimpleUnitPanel;
 import games.strategy.triplea.ui.TripleAFrame;
 import games.strategy.triplea.ui.UndoableMovesPanel;
@@ -1621,7 +1624,16 @@ public class MovePanel extends AbstractMovePanel {
   protected List<Component> getAdditionalButtons() {
     final List<Component> buttons = new ArrayList<>();
     try (GameData.Unlocker ignored = getData().acquireReadLock()) {
-      if (!nonCombat && EscortsAndRaiders.inUse(getData())) {
+      final boolean continuingMove = Screening.isContinuingMove(getData());
+      if (!nonCombat && Screening.inUse(getData())) {
+        final JButton button = new JButton("Screening...");
+        button.setToolTipText(
+            "Hold back units where enemies stop them, to move on or land troops after the others"
+                + " fight");
+        button.addActionListener(e -> divideForces());
+        buttons.add(SwingComponents.leftBox(button));
+      }
+      if (!nonCombat && !continuingMove && EscortsAndRaiders.inUse(getData())) {
         final JButton button = new JButton("Escorts and raiders...");
         button.setToolTipText("Designate warships as escorts, and Battlecruisers as raiders");
         button.addActionListener(e -> designateEscortsAndRaiders());
@@ -1636,7 +1648,7 @@ public class MovePanel extends AbstractMovePanel {
         button.addActionListener(e -> setAirPatrols());
         buttons.add(SwingComponents.leftBox(button));
       }
-      if (!nonCombat && ConvoyRaids.inUse(getData())) {
+      if (!nonCombat && !continuingMove && ConvoyRaids.inUse(getData())) {
         final JButton button = new JButton("Convoy raids...");
         button.setToolTipText(
             "Raid enemy convoy lines with submarines, Battlecruisers and aircraft on patrol");
@@ -1645,6 +1657,71 @@ public class MovePanel extends AbstractMovePanel {
       }
     }
     return buttons;
+  }
+
+  private void divideForces() {
+    if (!getListening()) {
+      return;
+    }
+    cancelMove();
+    final List<ScreeningDialog.Option> options;
+    try (GameData.Unlocker ignored = getData().acquireReadLock()) {
+      options = screeningOptions();
+    }
+    if (options.isEmpty()) {
+      JOptionPane.showMessageDialog(
+          getTopLevelAncestor(),
+          "You have no units to hold back. Move ships into a sea zone with enemy surface ships or"
+              + " aircraft, or aircraft over enemy Fighters, first.");
+      return;
+    }
+    ScreeningDialog.choose(getTopLevelAncestor(), options)
+        .ifPresent(
+            changes -> {
+              continuingForce(changes.screening(), false);
+              continuingForce(changes.continuing(), true);
+            });
+  }
+
+  private void continuingForce(final List<Unit> units, final boolean continuing) {
+    if (!units.isEmpty()) {
+      ((IMoveDelegate) getRemoteDelegate())
+          .continuingForce(units, continuing)
+          .ifPresent(
+              error ->
+                  JOptionPane.showMessageDialog(
+                      getTopLevelAncestor(), error, "Screening", JOptionPane.ERROR_MESSAGE));
+    }
+  }
+
+  /** The player's ships and aircraft that can be held back, by zone, type, damage and cargo. */
+  private List<ScreeningDialog.Option> screeningOptions() {
+    final GameData data = getData();
+    final GamePlayer player = getCurrentPlayer();
+    final List<ScreeningDialog.Option> options = new ArrayList<>();
+    for (final Territory t : data.getMap().getTerritories()) {
+      final Map<String, List<Unit>> units = new LinkedHashMap<>();
+      t.getMatches(
+              u ->
+                  u.isOwnedBy(player) && Screening.designateError(data, player, u, t, true) == null)
+          .forEach(
+              u ->
+                  units
+                      .computeIfAbsent(
+                          u.getType().getName()
+                              + (u.getHits() > 0 ? " (damaged)" : "")
+                              + (u.getTransporting(t).isEmpty() ? "" : " (loaded)"),
+                          k -> new ArrayList<>())
+                      .add(u));
+      if (!units.isEmpty()) {
+        final Set<Unit> enemies = new LinkedHashSet<>(Screening.landingBlockers(t, player));
+        enemies.addAll(Screening.flightBlockers(t, player));
+        final String names = MyFormatter.unitsToText(enemies);
+        units.forEach(
+            (name, like) -> options.add(new ScreeningDialog.Option(t, names, name, like)));
+      }
+    }
+    return options;
   }
 
   private void setAirPatrols() {

@@ -36,6 +36,7 @@ import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.ExecutionStack;
 import games.strategy.triplea.delegate.IExecutable;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.battle.casualty.CasualtySortingUtil;
@@ -470,6 +471,10 @@ public class MustFightBattle extends DependentBattle
     // so restrict non-air to remove land units
     if (battleSite.isWater()) {
       nonAir = CollectionUtils.getMatches(nonAir, Matches.unitIsNotLand());
+    }
+    // a continuing force may move on after the screening battle
+    if (battleSite.isWater() && Screening.inUse(gameData)) {
+      return change;
     }
     // submarines may ignore enemy ships and move on
     if (battleSite.isWater()

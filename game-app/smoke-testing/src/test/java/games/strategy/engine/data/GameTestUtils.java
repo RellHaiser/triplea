@@ -52,6 +52,10 @@ public class GameTestUtils {
   }
 
   public static ServerGame setUpGameWithAis(Path xmlFilePath) {
+    return setUpGameWithAis(xmlFilePath, PlayerTypes.PRO_AI);
+  }
+
+  public static ServerGame setUpGameWithAis(Path xmlFilePath, PlayerTypes.Type ai) {
     if (!Files.exists(xmlFilePath)) {
       throw new IllegalStateException(
           "Error, expected test file to exist: " + xmlFilePath.toAbsolutePath());
@@ -62,7 +66,7 @@ public class GameTestUtils {
             .orElseThrow(() -> new RuntimeException("Error parsing file: " + xmlFilePath));
     Map<String, PlayerTypes.Type> playerTypes = new HashMap<>();
     for (var player : gameData.getPlayerList().getPlayers()) {
-      playerTypes.put(player.getName(), PlayerTypes.PRO_AI);
+      playerTypes.put(player.getName(), ai);
     }
     Set<Player> gamePlayers = gameData.getGameLoader().newPlayers(playerTypes);
     HeadlessLaunchAction launchAction = new HeadlessLaunchAction(mock(HeadlessGameServer.class));

@@ -282,11 +282,7 @@ public final class ProAirPatrol {
       final boolean combatMove) {
     return data.getMap()
         .getRouteForUnit(
-            from,
-            to,
-            ProMatches.territoryCanMoveAirUnits(data, player, combatMove),
-            aircraft,
-            player);
+            from, to, ProMatches.territoryCanFlyOver(data, player, combatMove), aircraft, player);
   }
 
   /**

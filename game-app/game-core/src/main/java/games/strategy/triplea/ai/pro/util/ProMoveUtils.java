@@ -13,6 +13,7 @@ import games.strategy.triplea.ai.AbstractAi;
 import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.data.ProTerritory;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
+import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
 import games.strategy.triplea.delegate.remote.IMoveDelegate;
@@ -453,6 +454,11 @@ public final class ProMoveUtils {
     for (final MoveDescription proposedMove : moves) {
       final MoveDescription move = withoutUnitsOverStackingLimit(proData, proposedMove);
       if (move.getUnits().isEmpty()) {
+        continue;
+      }
+      if (!GameStepPropertiesHelper.isNonCombatMove(proData.getData(), true)
+          && ProScreening.hasToWait(proData.getData(), proData.getPlayer(), move.getRoute())) {
+        proData.getHeldLandings().add(move);
         continue;
       }
       moveDel

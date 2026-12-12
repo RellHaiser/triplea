@@ -11,6 +11,7 @@ import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.EscortsAndRaiders.Role;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.formatter.MyFormatter;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -60,7 +61,8 @@ final class Engagement {
 
   /** Whether combat is being set up, rather than a change of relations in another phase. */
   static boolean isCombat(final GameData data) {
-    return GameStep.isBattleStepName(data.getSequence().getStep().getName());
+    return GameStep.isBattleStepName(data.getSequence().getStep().getName())
+        || Screening.isContinuingMove(data);
   }
 
   /** {@code present}, the player's units in the sea zone, without those that do not attack. */

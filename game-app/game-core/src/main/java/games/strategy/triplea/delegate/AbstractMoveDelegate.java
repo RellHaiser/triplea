@@ -209,6 +209,11 @@ public abstract class AbstractMoveDelegate extends BaseTripleADelegate implement
     return Optional.of("Maritime Air Patrols cannot be changed in this phase");
   }
 
+  @Override
+  public Optional<String> continuingForce(final Collection<Unit> units, final boolean continuing) {
+    return Optional.of("Continuing forces cannot be changed in this phase");
+  }
+
   /** Add more PUs lost to a territory due to bombing, rockets, etc. */
   public abstract void pusLost(Territory t, int amt);
 

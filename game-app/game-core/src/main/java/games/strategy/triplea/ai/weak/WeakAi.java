@@ -22,6 +22,7 @@ import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.battle.BattleDelegate;
 import games.strategy.triplea.delegate.data.PlaceableUnits;
@@ -119,6 +120,10 @@ public class WeakAi extends AbstractAi {
       final IMoveDelegate moveDel,
       final GameData data,
       final GamePlayer player) {
+    if (Screening.isContinuingMove(data)) {
+      // it holds back no continuing forces
+      return;
+    }
     if (nonCombat) {
       doNonCombatMove(moveDel, player, data);
     } else {

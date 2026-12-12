@@ -125,7 +125,9 @@ public final class GameStepPropertiesHelper {
     try (GameData.Unlocker ignored = data.acquireReadLock()) {
       if (data.getSequence().getStep().isNonCombat()) {
         return true;
-      } else if (isCombatDelegate(data) || doNotThrowErrorIfNotMoveDelegate) {
+      } else if (isCombatDelegate(data)
+          || doNotThrowErrorIfNotMoveDelegate
+          || Screening.isContinuingMove(data)) {
         return false;
       } else {
         throw new IllegalStateException(

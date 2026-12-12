@@ -12,6 +12,8 @@ class MoveExtendedDelegateState implements Serializable {
   // add other variables here:
   boolean needToInitialize;
   boolean needToDoRockets;
+  // the screening battles of a continuing move have been fought (Screening)
+  boolean screened;
   IntegerMap<Territory> pusLost;
   // narrow crossings (NarrowCrossings): units across each this Player Turn in earlier phases, and
   // coastal artillery shots fired this Player Turn, by unit id (null in older saves)

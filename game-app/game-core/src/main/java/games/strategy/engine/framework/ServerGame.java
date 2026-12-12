@@ -473,7 +473,7 @@ public class ServerGame extends AbstractGame {
       autoSaveAfter(currentStep.getName());
     }
     endStep();
-    if (isGameOver) {
+    if (isGameOver || currentDelegate.repeatsStep()) {
       return;
     }
     if (gameData.getSequence().next()) {

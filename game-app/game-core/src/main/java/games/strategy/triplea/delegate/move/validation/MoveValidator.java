@@ -30,6 +30,7 @@ import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.NarrowCrossings;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.StrategicNaval;
 import games.strategy.triplea.delegate.StrategicRail;
 import games.strategy.triplea.delegate.TechTracker;
@@ -133,6 +134,20 @@ public class MoveValidator {
    */
   public MoveValidationResult validateMove(
       final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    final String screening =
+        getEditMode(data.getProperties())
+            ? null
+            : Screening.moveError(
+                data,
+                player,
+                move.getUnits(),
+                move.getRoute(),
+                move.getUnitsToSeaTransports(),
+                isNonCombat,
+                undoableMoves);
+    if (screening != null) {
+      return new MoveValidationResult().setErrorReturnResult(screening);
+    }
     if (InPort.isPortMove(move.getUnits(), move.getRoute())) {
       // ships going into or out of port, and nothing else
       final String why =
@@ -1928,6 +1943,7 @@ public class MoveValidator {
     final boolean hasLand = units.stream().anyMatch(Matches.unitIsLand());
     final boolean hasSub = units.stream().anyMatch(Matches.unitCanMoveThroughEnemies());
     final boolean hasAir = units.stream().anyMatch(Matches.unitIsAir());
+    final boolean onlyAir = hasAir && units.stream().allMatch(Matches.unitIsAir());
     final boolean isNeutralsImpassable =
         Properties.getNeutralsImpassable(data.getProperties())
             || (hasAir && !Properties.getNeutralFlyoverAllowed(data.getProperties()));
@@ -1942,6 +1958,7 @@ public class MoveValidator {
             .andIf(hasAir, Matches.territoryAllowsCanMoveAirUnitsOverOwnedLand(player))
             .andIf(hasLand, Matches.territoryAllowsCanMoveLandUnitsOverOwnedLand(player))
             .andIf(isNeutralsImpassable, noNeutral)
+            .andIf(onlyAir, Screening.aircraftMayPass(player))
             .andIf(hasSub && !AirPatrol.inUse(data), noEnemyDestroyer)
             .build();
 

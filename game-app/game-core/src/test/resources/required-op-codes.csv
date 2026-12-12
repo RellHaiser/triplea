@@ -160,6 +160,7 @@
 20,games.strategy.triplea.delegate.remote.IMoveDelegate,designate,java.util.Collection,games.strategy.triplea.delegate.EscortsAndRaiders$Role
 21,games.strategy.triplea.delegate.remote.IMoveDelegate,raidConvoys,java.util.Collection,java.util.List
 22,games.strategy.triplea.delegate.remote.IMoveDelegate,patrol,java.util.Collection,boolean
+23,games.strategy.triplea.delegate.remote.IMoveDelegate,continuingForce,java.util.Collection,boolean
 5,games.strategy.triplea.delegate.remote.IMoveDelegate,getMovesMade
 6,games.strategy.triplea.delegate.remote.IMoveDelegate,getName
 1,games.strategy.triplea.delegate.remote.IMoveDelegate,end

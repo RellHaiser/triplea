@@ -13,6 +13,7 @@ import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.odds.calculator.BattleCalculatorDialog;
 import games.strategy.triplea.util.UnitCategory;
 import games.strategy.triplea.util.UnitSeparator;
@@ -261,23 +262,28 @@ public class TerritoryDetailPanel extends JPanel {
         .collect(Collectors.joining());
   }
 
-  /** The escorts, raiders and air patrols in a sea zone, e.g. "British escorts: 2 destroyer". */
+  /**
+   * The escorts, raiders, air patrols and continuing forces in a zone, e.g. "British escorts: 2
+   * destroyer".
+   */
   private String escortsAndRaiders(final Territory territory) {
-    if (!territory.isWater()) {
-      return "";
-    }
     final Map<String, Map<String, Integer>> ships = new TreeMap<>();
     try (GameData.Unlocker ignored = gameData.acquireReadLock()) {
       for (final Unit u : territory.getUnits()) {
         final EscortsAndRaiders.Role role = EscortsAndRaiders.role(u);
-        if (role != EscortsAndRaiders.Role.NONE || AirPatrol.isOnPatrol(u)) {
+        if (role != EscortsAndRaiders.Role.NONE
+            || AirPatrol.isOnPatrol(u)
+            || Screening.isContinuing(u)) {
           ships
               .computeIfAbsent(
                   u.getOwner().getName()
                       + switch (role) {
                         case ESCORT -> " escorts";
                         case RAIDER -> " raiders";
-                        case NONE -> " on Maritime Air Patrol";
+                        case NONE ->
+                            AirPatrol.isOnPatrol(u)
+                                ? " on Maritime Air Patrol"
+                                : " continuing force";
                       },
                   k -> new TreeMap<>())
               .merge(u.getType().getName(), 1, Integer::sum);

@@ -56,6 +56,15 @@ public interface IMoveDelegate
   Optional<String> patrol(Collection<Unit> units, boolean onPatrol);
 
   /**
+   * Holds units back as a continuing force, or no longer, in the zones where enemies stop them
+   * ({@link games.strategy.triplea.delegate.Screening}).
+   *
+   * @return an error message if one cannot be, when none are; empty otherwise
+   */
+  @RemoteActionCode(23)
+  Optional<String> continuingForce(Collection<Unit> units, boolean continuing);
+
+  /**
    * Get what air units must move before the end of the players turn.
    *
    * @param player referring player ID

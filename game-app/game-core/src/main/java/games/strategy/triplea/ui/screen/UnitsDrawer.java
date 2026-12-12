@@ -11,6 +11,7 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.image.MapImage;
 import games.strategy.triplea.image.UnitImageFactory;
 import games.strategy.triplea.settings.ClientSetting;
@@ -247,15 +248,20 @@ public class UnitsDrawer extends AbstractDrawable {
     }
   }
 
-  /** An E on escorts, an R on raiders and a P on aircraft on patrol, at the top left. */
+  /**
+   * An E on escorts, an R on raiders, a P on aircraft on patrol and a C on continuing forces, at
+   * the top left.
+   */
   private void displayRole(final Rectangle bounds, final Graphics2D graphics) {
-    if (unitCategory.getRole() != EscortsAndRaiders.Role.NONE || unitCategory.isOnPatrol()) {
+    if (unitCategory.getRole() != EscortsAndRaiders.Role.NONE
+        || unitCategory.isOnPatrol()
+        || unitCategory.isContinuing()) {
       drawOutlinedText(
           graphics,
           switch (unitCategory.getRole()) {
             case ESCORT -> "E";
             case RAIDER -> "R";
-            case NONE -> "P";
+            case NONE -> unitCategory.isOnPatrol() ? "P" : "C";
           },
           placementPoint.x - bounds.x,
           placementPoint.y - bounds.y + uiContext.getUnitImageFactory().getUnitImageHeight() / 4,
@@ -321,6 +327,7 @@ public class UnitsDrawer extends AbstractDrawable {
                     : Matches.unitHasNotTakenAnyBombingUnitDamage())
             .and(u -> EscortsAndRaiders.role(u) == unitCategory.getRole())
             .and(u -> AirPatrol.isOnPatrol(u) == unitCategory.isOnPatrol())
+            .and(u -> Screening.isContinuing(u) == unitCategory.isContinuing())
             .and(
                 u ->
                     borders == null

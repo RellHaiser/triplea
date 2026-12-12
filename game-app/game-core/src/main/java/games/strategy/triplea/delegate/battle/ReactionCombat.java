@@ -16,10 +16,12 @@ import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.IBattle.BattleType;
 import games.strategy.triplea.formatter.MyFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -81,17 +83,23 @@ public final class ReactionCombat {
     final GamePlayer player;
     final boolean nonCombat;
     final Territory start;
+    final String into;
     List<Unit> units;
     final Set<Unit> participants = new HashSet<>();
 
     Mover(
-        final IDelegateBridge bridge, final GamePlayer player, final MoveDescription description) {
+        final IDelegateBridge bridge,
+        final GamePlayer player,
+        final Territory start,
+        final Collection<Unit> units,
+        final String into) {
       this.bridge = bridge;
       this.data = bridge.getData();
       this.player = player;
       this.nonCombat = GameStepPropertiesHelper.isNonCombatMove(data, false);
-      this.start = description.getRoute().getStart();
-      this.units = new ArrayList<>(description.getUnits());
+      this.start = start;
+      this.into = into;
+      this.units = new ArrayList<>(units);
     }
 
     List<Unit> units(final Predicate<Unit> match) {
@@ -110,8 +118,9 @@ public final class ReactionCombat {
     if (!AirPatrol.inUse(data)) {
       return null;
     }
-    final Mover mover = new Mover(bridge, player, description);
     final Route route = description.getRoute();
+    final Mover mover =
+        new Mover(bridge, player, route.getStart(), description.getUnits(), " moving into ");
     final List<Territory> steps = new ArrayList<>();
     boolean engaged = false;
     for (final Territory sea : route.getSteps()) {
@@ -141,6 +150,33 @@ public final class ReactionCombat {
       engaged |= stopped;
     }
     return engaged ? new Outcome(description(description, mover, route), mover.participants) : null;
+  }
+
+  /**
+   * After a screening battle in {@code sea} ({@link games.strategy.triplea.delegate.Screening}),
+   * enemy submarines there may engage the continuing force, without the screening force.
+   */
+  public static void engageContinuingForce(
+      final IDelegateBridge bridge,
+      final GamePlayer player,
+      final Territory sea,
+      final List<Unit> units) {
+    if (!AirPatrol.inUse(bridge.getData())) {
+      return;
+    }
+    final Mover mover = new Mover(bridge, player, sea, units, " in ");
+    final List<Unit> submarines =
+        engaging(
+            mover,
+            sea,
+            sea.getMatches(
+                Matches.enemyUnit(player).and(u -> AirPatrol.isSubmarine(u) && !u.getSubmerged())),
+            units,
+            false);
+    if (!submarines.isEmpty()) {
+      fight(mover, sea, units, submarines);
+      submerge(bridge, sea, submarines);
+    }
   }
 
   private static MoveDescription description(
@@ -239,7 +275,13 @@ public final class ReactionCombat {
     return sea.getMatches(
         Matches.enemyUnit(mover.player)
             .and(AirPatrol::isOnPatrol)
-            .and(u -> !AirPatrol.isEngaged(u)));
+            .and(u -> !AirPatrol.isEngaged(u))
+            // with screening, fighters stop aircraft and fight them in the combat phase only
+            .and(
+                u ->
+                    !Matches.unitCanIntercept().test(u)
+                        || !Screening.inUse(mover.data)
+                        || !mover.units(ReactionCombat::isSurfaceShip).isEmpty()));
   }
 
   /** Whether a fighter among {@code aircraft} ends the move of the ships in {@code targets}. */
@@ -317,7 +359,7 @@ public final class ReactionCombat {
               MyFormatter.unitsToText(out)
                   + (out.size() > 1 ? " engage " : " engages ")
                   + MyFormatter.unitsToText(targets)
-                  + " moving into "
+                  + mover.into
                   + sea.getName(),
               new ArrayList<>(out));
     }
@@ -338,7 +380,7 @@ public final class ReactionCombat {
         .acceptAction(
             mover.player,
             mover.player.getName()
-                + " moves into "
+                + (mover.start.equals(sea) ? " goes on after the battle in " : " moves into ")
                 + sea.getName()
                 + " ("
                 + MyFormatter.unitsToTextNoOwner(targets)
@@ -482,10 +524,13 @@ public final class ReactionCombat {
     mover.units.stream()
         .filter(u -> u.getInPort() != null)
         .forEach(u -> facilities.put(u, u.getInPort()));
-    final CompositeChange there = new CompositeChange();
-    there.add(InPort.leave(facilities.keySet()));
-    there.add(ChangeFactory.moveUnits(mover.start, sea, mover.units));
-    mover.bridge.addChange(there);
+    final boolean moves = !mover.start.equals(sea);
+    if (moves) {
+      final CompositeChange there = new CompositeChange();
+      there.add(InPort.leave(facilities.keySet()));
+      there.add(ChangeFactory.moveUnits(mover.start, sea, mover.units));
+      mover.bridge.addChange(there);
+    }
 
     // apart from the turn's own battles
     final BattleTracker tracker = new BattleTracker();
@@ -512,7 +557,7 @@ public final class ReactionCombat {
       }
     }
     mover.units = left;
-    if (left.isEmpty()) {
+    if (left.isEmpty() || !moves) {
       return;
     }
     mover.bridge.addChange(

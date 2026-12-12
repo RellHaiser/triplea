@@ -89,4 +89,9 @@ public interface IDelegate {
    * @return should we run the delegate in order to receive user input, or not?
    */
   boolean delegateCurrentlyRequiresUserInput();
+
+  /** After {@link #end()}: whether the game runs the step again instead of going to the next. */
+  default boolean repeatsStep() {
+    return false;
+  }
 }

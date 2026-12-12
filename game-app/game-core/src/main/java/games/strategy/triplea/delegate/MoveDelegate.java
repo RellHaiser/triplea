@@ -60,6 +60,8 @@ public class MoveDelegate extends AbstractMoveDelegate {
   // loaded, they aren't done again
   private boolean needToInitialize = true;
   private boolean needToDoRockets = true;
+  // the screening battles of a continuing move (Screening) are still to come
+  private boolean needToScreen = true;
   private IntegerMap<Territory> pusLost = new IntegerMap<>();
   // narrow crossings (NarrowCrossings): the units across each in earlier phases of this Player
   // Turn, by key, and the coastal artillery shots fired at passing ships, by unit id
@@ -71,7 +73,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
     super.start();
     final GameData data = getData();
     if (needToInitialize) {
-      if (GameStepPropertiesHelper.isCombatMove(data)) {
+      // a continuing move is part of the same turn's combat
+      final boolean combatMove =
+          GameStepPropertiesHelper.isCombatMove(data) && !Screening.isContinuingMove(data);
+      if (combatMove) {
         // a new Player Turn
         narrowCrossingsUsed = new HashMap<>();
         coastalShots = new HashMap<>();
@@ -101,8 +106,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
               .and(TriggerAttachment.placeMatch());
       final Predicate<TriggerAttachment> moveCombatDelegateAllTriggerMatch =
           moveCombatDelegateBeforeBonusTriggerMatch.or(moveCombatDelegateAfterBonusTriggerMatch);
-      if (GameStepPropertiesHelper.isCombatMove(data)
-          && Properties.getTriggers(data.getProperties())) {
+      if (combatMove && Properties.getTriggers(data.getProperties())) {
         final Set<TriggerAttachment> toFirePossible =
             TriggerAttachment.collectForAllTriggersMatching(
                 Set.of(player), moveCombatDelegateAllTriggerMatch);
@@ -160,7 +164,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
       }
 
       // units aboard an ally's transports in port go ashore on their own turn
-      if (GameStepPropertiesHelper.isCombatMove(data) && InPort.inUse(data)) {
+      if (combatMove && InPort.inUse(data)) {
         InPort.unloadGuests(bridge, player);
         ShipCrews.goAshore(bridge, player);
         if (ScrambleLogic.isByBase(getData())) {
@@ -169,10 +173,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
         }
       }
 
-      if (GameStepPropertiesHelper.isCombatMove(data) && EscortsAndRaiders.inUse(data)) {
+      if (combatMove && EscortsAndRaiders.inUse(data)) {
         bridge.addChange(EscortsAndRaiders.startTurn(data, player));
       }
-      if (GameStepPropertiesHelper.isCombatMove(data) && ConvoyRaids.inUse(data)) {
+      if (combatMove && ConvoyRaids.inUse(data)) {
         bridge.addChange(ConvoyRaids.startTurn(data, player));
       }
 
@@ -181,8 +185,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
 
       // placing triggered units at beginning of combat move, but after bonuses and repairing, etc,
       // have been done.
-      if (GameStepPropertiesHelper.isCombatMove(data)
-          && Properties.getTriggers(data.getProperties())) {
+      if (combatMove && Properties.getTriggers(data.getProperties())) {
         final Set<TriggerAttachment> toFireAfterBonus =
             TriggerAttachment.collectForAllTriggersMatching(
                 Set.of(player), moveCombatDelegateAfterBonusTriggerMatch);
@@ -206,6 +209,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
         resetUnitStateAndDelegateState();
       }
       needToInitialize = false;
+    }
+    if (needToScreen && Screening.isContinuingMove(data)) {
+      data.getBattleDelegate().fightScreening(bridge);
+      needToScreen = false;
     }
   }
 
@@ -278,11 +285,21 @@ public class MoveDelegate extends AbstractMoveDelegate {
       // no moves left
       final List<Unit> alreadyMovedNonAirUnits =
           CollectionUtils.getMatches(
-              data.getUnits().getUnits(), Matches.unitHasMoved().and(Matches.unitIsNotAir()));
+              data.getUnits().getUnits(),
+              Matches.unitHasMoved()
+                  .and(Matches.unitIsNotAir())
+                  // a continuing force may go on after the screening battle
+                  .and(u -> !Screening.isDesignated(u)));
       bridge.addChange(ChangeFactory.markNoMovementChange(alreadyMovedNonAirUnits));
     }
     needToInitialize = true;
     needToDoRockets = true;
+    needToScreen = true;
+  }
+
+  @Override
+  public boolean repeatsStep() {
+    return Screening.isContinuingMove(getData()) && !Screening.zones(getData(), player).isEmpty();
   }
 
   @Override
@@ -291,6 +308,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
     state.superState = super.saveState();
     state.needToInitialize = needToInitialize;
     state.needToDoRockets = needToDoRockets;
+    state.screened = !needToScreen;
     state.pusLost = pusLost;
     state.narrowCrossingsUsed = narrowCrossingsUsed;
     state.coastalShots = coastalShots;
@@ -303,6 +321,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
     super.loadState(s.superState);
     needToInitialize = s.needToInitialize;
     needToDoRockets = s.needToDoRockets;
+    needToScreen = !s.screened;
     pusLost = s.pusLost;
     narrowCrossingsUsed = s.narrowCrossingsUsed == null ? new HashMap<>() : s.narrowCrossingsUsed;
     coastalShots = s.coastalShots == null ? new HashMap<>() : s.coastalShots;
@@ -315,6 +334,9 @@ public class MoveDelegate extends AbstractMoveDelegate {
 
   @Override
   public boolean delegateCurrentlyRequiresUserInput() {
+    if (Screening.isContinuingMove(getData())) {
+      return Screening.anyMayMoveOn(getData(), player);
+    }
     final Predicate<Unit> moveableUnitOwnedByMe =
         PredicateBuilder.of(Matches.unitIsOwnedBy(player))
             // right now, land units on transports have movement taken away when they their
@@ -839,6 +861,9 @@ public class MoveDelegate extends AbstractMoveDelegate {
   public Optional<String> designate(
       final Collection<Unit> units, final EscortsAndRaiders.Role role) {
     final GameData data = getData();
+    if (Screening.isContinuingMove(data)) {
+      return super.designate(units, role);
+    }
     final CompositeChange change = new CompositeChange();
     final List<Territory> seas = new ArrayList<>();
     for (final Territory sea : data.getMap().getTerritories()) {
@@ -875,6 +900,9 @@ public class MoveDelegate extends AbstractMoveDelegate {
   @Override
   public Optional<String> raidConvoys(final Collection<Unit> units, final List<String> lines) {
     final GameData data = getData();
+    if (Screening.isContinuingMove(data)) {
+      return super.raidConvoys(units, lines);
+    }
     final CompositeChange change = new CompositeChange();
     final List<String> seas = new ArrayList<>();
     for (final Territory sea : data.getMap().getTerritories()) {
@@ -942,6 +970,43 @@ public class MoveDelegate extends AbstractMoveDelegate {
               MyFormatter.unitsToText(changed)
                   + (onPatrol ? " on Maritime Air Patrol in " : " off Maritime Air Patrol in ")
                   + MyFormatter.defaultNamedToTextList(seas),
+              changed);
+      bridge.addChange(change);
+    }
+    return Optional.empty();
+  }
+
+  @Override
+  public Optional<String> continuingForce(final Collection<Unit> units, final boolean continuing) {
+    final GameData data = getData();
+    final CompositeChange change = new CompositeChange();
+    final List<Territory> zones = new ArrayList<>();
+    final List<Unit> changed = new ArrayList<>();
+    for (final Territory t : data.getMap().getTerritories()) {
+      for (final Unit u : t.getMatches(units::contains)) {
+        final String error = Screening.designateError(data, player, u, t, continuing);
+        if (error != null) {
+          return Optional.of(error);
+        }
+        if (Screening.isDesignated(u) != continuing) {
+          change.add(Screening.designate(u, continuing));
+          changed.add(u);
+          if (!zones.contains(t)) {
+            zones.add(t);
+          }
+        }
+      }
+    }
+    if (!change.isEmpty()) {
+      // the maps draw the zones again
+      change.add(ChangeFactory.unitsHit(new IntegerMap<>(), zones));
+      bridge
+          .getHistoryWriter()
+          .startEvent(
+              MyFormatter.unitsToText(changed)
+                  + (continuing ? " in" : " out of")
+                  + " the continuing force in "
+                  + MyFormatter.defaultNamedToTextList(zones),
               changed);
       bridge.addChange(change);
     }

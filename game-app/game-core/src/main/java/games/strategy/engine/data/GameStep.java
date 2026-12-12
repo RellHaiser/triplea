@@ -67,6 +67,8 @@ public class GameStep extends GameDataComponent {
     String COMBINED_TURNS = "combinedTurns";
     String REPAIR_PLAYERS = "repairPlayers";
     String ONLY_REPAIR_IF_DISABLED = "onlyRepairIfDisabled";
+    // screening battles, and the moves after them (Screening); the step has combatMove too
+    String CONTINUING_MOVE = "continuingMove";
   }
 
   /**

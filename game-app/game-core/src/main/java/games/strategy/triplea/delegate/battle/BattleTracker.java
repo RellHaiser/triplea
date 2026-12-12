@@ -96,6 +96,12 @@ public class BattleTracker implements Serializable {
   private final Map<Territory, Collection<Unit>> defendingAirThatCanNotLand = new HashMap<>();
 
   private BattleRecords battleRecords = null;
+
+  // screening (Screening): the zones of the battles being fought, those where they were fought this
+  // turn, and where the units of the continuing forces came from (null in older saves)
+  private @Nullable List<Territory> screening = null;
+  private @Nullable Set<Territory> screened = null;
+  private @Nullable Map<Unit, Territory> cameFrom = null;
   // to keep track of all relationships that have changed this turn
   // (so we can validate things like transports loading in newly created hostile zones)
   private final Collection<
@@ -127,6 +133,52 @@ public class BattleTracker implements Serializable {
 
   public boolean wasBattleFought(final Territory t) {
     return foughtBattles.contains(t);
+  }
+
+  /** The zones of the screening battles now being fought. */
+  List<Territory> getScreening() {
+    return screening == null ? List.of() : screening;
+  }
+
+  /** The screening battles in {@code zones} are set up; none: they are over. */
+  void setScreening(final List<Territory> zones) {
+    if (zones.isEmpty()) {
+      if (screened == null) {
+        screened = new HashSet<>();
+      }
+      screened.addAll(getScreening());
+    }
+    screening = new ArrayList<>(zones);
+  }
+
+  /** Whether any screening battles were fought this turn. */
+  boolean wasScreened() {
+    return screened != null;
+  }
+
+  /** Whether a screening battle was fought in {@code t} this turn. */
+  boolean wasScreened(final Territory t) {
+    return screened != null && screened.contains(t);
+  }
+
+  /** Remembers where the attackers of {@code battle} came from. */
+  void rememberOrigins(final MustFightBattle battle) {
+    if (cameFrom == null) {
+      cameFrom = new HashMap<>();
+    }
+    battle
+        .getAttackingFromMap()
+        .forEach(
+            (from, units) -> {
+              if (!from.equals(battle.getTerritory())) {
+                units.forEach(u -> cameFrom.put(u, from));
+              }
+            });
+  }
+
+  /** Where {@code unit}, in a continuing force, came from; null if it started its turn there. */
+  public @Nullable Territory getCameFrom(final Unit unit) {
+    return cameFrom == null ? null : cameFrom.get(unit);
   }
 
   public boolean noBombardAllowedFromHere(final Territory t) {
@@ -1322,6 +1374,9 @@ public class BattleTracker implements Serializable {
     defendingAirThatCanNotLand.clear();
     noBombardAllowed.clear();
     relationshipChangesThisTurn.clear();
+    screening = null;
+    screened = null;
+    cameFrom = null;
   }
 
   void addToDefendingAirThatCanNotLand(
