@@ -109,6 +109,10 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     if (ObjectivePlacements.inUse(getData())) {
       ObjectivePlacements.place(bridge, bridge.getGamePlayer(), t -> !wasConquered(t));
     }
+    // technology stages strategic objectives give (e.g. Global War 1936 rule 3.3, Winter War)
+    if (Objectives.inUse(getData())) {
+      ObjectiveBonuses.moveTechnologies(bridge, bridge.getGamePlayer());
+    }
     super.end();
     doAfterEnd();
   }

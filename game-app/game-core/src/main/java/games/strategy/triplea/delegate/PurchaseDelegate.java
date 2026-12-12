@@ -71,6 +71,10 @@ public class PurchaseDelegate extends BaseTripleADelegate
     if (ObjectivePlacements.inUse(data)) {
       ObjectivePlacements.hand(bridge, bridge.getGamePlayer());
     }
+    // strategic objectives' cheaper units (e.g. Global War 1936 rule 3.3, Kido Butai)
+    if (Objectives.inUse(data)) {
+      ObjectiveBonuses.syncCheaperRules(bridge, bridge.getGamePlayer());
+    }
     if (needToInitialize) {
       if (Properties.getTriggers(data.getProperties())) {
         // First set up a match for what we want to have fire as a default in this delegate. List

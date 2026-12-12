@@ -50,7 +50,16 @@ public final class ProObjectivePlacement {
               .orElse(null);
       final RecruitmentOption seaFacing =
           units.stream().filter(o -> isBorderDefense(o) && seaOnly(o)).findFirst().orElse(null);
-      option = landFacing != null ? landFacing : seaFacing != null ? seaFacing : units.get(0);
+      // otherwise the strongest unit (e.g. rule 3.3's Triumph of Capitalism)
+      final RecruitmentOption strongest =
+          units.stream()
+              .filter(o -> !isBorderDefense(o))
+              .max(
+                  java.util.Comparator.comparingInt(
+                      (RecruitmentOption o) ->
+                          attachment(o).getAttack(nation) + attachment(o).getDefense(nation)))
+              .orElse(units.get(0));
+      option = landFacing != null ? landFacing : seaFacing != null ? seaFacing : strongest;
     }
     final List<Territory> ranked = rank(data, nation, option);
     final List<Territory> where = new ArrayList<>();

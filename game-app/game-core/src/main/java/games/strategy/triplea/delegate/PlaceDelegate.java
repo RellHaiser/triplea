@@ -22,5 +22,10 @@ public class PlaceDelegate extends AbstractPlaceDelegate {
     if (ObjectivePlacements.inUse(getData())) {
       ObjectivePlacements.hand(bridge, bridge.getGamePlayer());
     }
+    // purchased units placed at another nation's factories (e.g. Global War 1936 rule 3.3,
+    // Triumph of Capitalism)
+    if (Objectives.inUse(getData())) {
+      ObjectiveBonuses.placeBought(bridge, bridge.getGamePlayer());
+    }
   }
 }

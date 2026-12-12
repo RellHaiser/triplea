@@ -16,6 +16,7 @@ import games.strategy.triplea.ai.pro.util.ProInfluence;
 import games.strategy.triplea.ai.pro.util.ProObjectivePlacement;
 import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.ai.pro.util.ProRecruitment;
+import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
@@ -395,6 +396,13 @@ public abstract class AbstractAi extends AbstractBasePlayer {
   public @Nullable RecruitmentOption chooseObjectivePlacement(
       final GamePlayer nation, final String question, final List<RecruitmentOption> options) {
     return ProObjectivePlacement.choose(nation.getData(), nation, options);
+  }
+
+  /** Rule 3.3 (Winter War): see {@link ProStagedTechUtils#pickFreeStage}. */
+  @Override
+  public int chooseObjectiveTechnology(
+      final GamePlayer nation, final String question, final List<String> technologies) {
+    return ProStagedTechUtils.pickFreeStage(nation.getData(), nation, technologies);
   }
 
   /** Rules 15.2, 15.4: see {@link ProInfluence}. */

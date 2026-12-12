@@ -55,7 +55,8 @@ import lombok.experimental.UtilityClass;
  *   <li>Bonuses while completed: "naval" more Strategic Naval Movements ({@link StrategicNaval}),
  *       "rail" more Strategic Rail Movements in every region or in "railRegion" ({@link
  *       StrategicRail}); "placeEach" and "placeN": units and facilities to place ({@link
- *       ObjectivePlacements}).
+ *       ObjectivePlacements}); cheaper units, technology rolls and stages, purchased units placed
+ *       at another nation's factories and Supply Paths by air ({@link ObjectiveBonuses}).
  * </ul>
  */
 @UtilityClass
@@ -90,7 +91,17 @@ public final class Objectives {
           "naval",
           "rail",
           "railRegion",
-          "placeEach");
+          "placeEach",
+          "cheaper",
+          "cheaperRules",
+          "techRolls",
+          "techStages",
+          "techFrom",
+          "placeBought",
+          "placeBoughtAt",
+          "airPath",
+          "airPathBases",
+          "airPathBlockedBy");
   private static final Set<String> CONDITIONS =
       Set.of(
           "possess",
@@ -262,6 +273,7 @@ public final class Objectives {
       final List<String> met = new ArrayList<>(pa.getObjectivesMet());
       final List<String> kept = new ArrayList<>(pa.getObjectivesKept());
       final List<String> lost = new ArrayList<>(pa.getObjectivesLost());
+      final List<String> placed = new ArrayList<>(pa.getObjectivesPlaced());
       for (final Objective o : objectives) {
         if (lost.contains(o.name())) {
           continue;
@@ -298,6 +310,11 @@ public final class Objectives {
                       + o.points()
                       + (o.points() == 1 ? " victory point)" : " victory points)"));
         }
+        // a permanent bonus ({@link ObjectiveBonuses}: the air path) stays once completed
+        final String permanent = ObjectiveBonuses.permanentRecord(o);
+        if (now && permanent != null && !placed.contains(permanent)) {
+          placed.add(permanent);
+        }
         if (now && o.kept() > 0 && !kept.contains(o.name()) && keeps(o)) {
           kept.add(o.name());
           bridge
@@ -320,6 +337,9 @@ public final class Objectives {
       }
       if (!lost.equals(pa.getObjectivesLost())) {
         change.add(ChangeFactory.attachmentPropertyChange(pa, lost, "objectivesLost"));
+      }
+      if (!placed.equals(pa.getObjectivesPlaced())) {
+        change.add(ChangeFactory.attachmentPropertyChange(pa, placed, "objectivesPlaced"));
       }
     }
     if (!change.isEmpty()) {

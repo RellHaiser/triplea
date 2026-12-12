@@ -145,7 +145,10 @@ public final class SupplyPaths {
       }
     }
     land.addAll(byLand(landed, held));
-    return new Supply(Set.copyOf(land), Set.copyOf(range.keySet()), Set.copyOf(blockaded));
+    // by air between bases (e.g. Global War 1936 rule 3.3, Impero Italiano)
+    final Set<Territory> reached =
+        ObjectiveBonuses.airHops(data, player, land, held, t -> byLand(List.of(t), held));
+    return new Supply(Set.copyOf(reached), Set.copyOf(range.keySet()), Set.copyOf(blockaded));
   }
 
   /**
@@ -173,7 +176,11 @@ public final class SupplyPaths {
       final ToDoubleBiFunction<Territory, Territory> stepCost) {
     final Predicate<Territory> held = held(data, player);
     final Set<Territory> land = byLand(homeCountry(data, player, held), held);
-    if (land.contains(target)) {
+    // a path by land, or by air between bases, which cannot be interdicted (e.g. Global War 1936
+    // rule 3.3, Impero Italiano)
+    if (land.contains(target)
+        || ObjectiveBonuses.airHops(data, player, land, held, t -> byLand(List.of(t), held))
+            .contains(target)) {
       return Optional.of(List.of());
     }
     final Set<Territory> blockaded = blockaded(data, player);
@@ -187,7 +194,15 @@ public final class SupplyPaths {
                 sea,
                 k ->
                     facing.getOrDefault(k, List.of()).stream()
-                            .anyMatch(f -> byLand(List.of(f.zone()), held).contains(target))
+                            .anyMatch(
+                                f ->
+                                    ObjectiveBonuses.airHops(
+                                            data,
+                                            player,
+                                            byLand(List.of(f.zone()), held),
+                                            held,
+                                            t -> byLand(List.of(t), held))
+                                        .contains(target))
                         ? Optional.of(target)
                         : Optional.empty());
     return cheapest(data, land, facilities, facing, blockaded, held, landing, seaCost, stepCost)

@@ -998,6 +998,32 @@ public class TripleAPlayer extends AbstractBasePlayer {
         "Strategic objective: " + nation.getName().replace('_', ' '), question, options);
   }
 
+  @Override
+  public int chooseObjectiveTechnology(
+      final GamePlayer nation, final String question, final List<String> technologies) {
+    if (technologies.isEmpty() || getPlayerBridge().isGameOver()) {
+      return -1;
+    }
+    final String title = "Strategic objective: " + nation.getName().replace('_', ' ');
+    return Interruptibles.awaitResult(
+            () ->
+                SwingAction.invokeAndWaitResult(
+                    () -> {
+                      final Object chosen =
+                          JOptionPane.showInputDialog(
+                              ui,
+                              question,
+                              title,
+                              JOptionPane.QUESTION_MESSAGE,
+                              null,
+                              technologies.toArray(),
+                              technologies.get(0));
+                      return chosen == null ? -1 : technologies.indexOf(chosen);
+                    }))
+        .result
+        .orElse(-1);
+  }
+
   /** One of {@code options}; for units, with the land zone each unit goes to. */
   private @Nullable RecruitmentOption chooseUnitsOption(
       final String title, final String question, final List<RecruitmentOption> options) {

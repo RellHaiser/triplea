@@ -271,6 +271,15 @@ public interface Player extends IRemote {
       GamePlayer nation, String question, List<RecruitmentOption> options);
 
   /**
+   * Global War 1936 rule 3.3 (Winter War): the technology a strategic objective moves up one stage,
+   * one of {@code technologies}.
+   *
+   * @return its index; -1 for the first
+   */
+  @RemoteActionCode(39)
+  int chooseObjectiveTechnology(GamePlayer nation, String question, List<String> technologies);
+
+  /**
    * Global War 1936 rules 4.10, 15.1: a land zone for a civil war's volunteers or Condor Legion,
    * one of {@code options}.
    *

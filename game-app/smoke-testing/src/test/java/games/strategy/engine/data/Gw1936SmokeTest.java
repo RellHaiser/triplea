@@ -99,6 +99,7 @@ import games.strategy.triplea.delegate.MonroeDoctrine;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.NarrowCrossings;
 import games.strategy.triplea.delegate.NationFall;
+import games.strategy.triplea.delegate.ObjectiveBonuses;
 import games.strategy.triplea.delegate.ObjectivePlacements;
 import games.strategy.triplea.delegate.Objectives;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
@@ -360,6 +361,13 @@ class Gw1936SmokeTest {
     log.info(
         "GW1936 summary: {} strategic objective placements",
         events(data, " from its strategic objective "));
+    log.info(
+        "GW1936 summary: {} cheaper Capital Ship swaps, {} back to full price, {} technology"
+            + " stages and {} units at another nation's factory from strategic objectives",
+        events(data, " builds for less per stage by its strategic objective "),
+        events(data, " builds at full price again: "),
+        events(data, " up one stage from its strategic objective "),
+        events(data, ", at a factory of "));
   }
 
   /** Stage payments made (rule 8.3): the purchase step's "... becomes ..." lines. */
@@ -8631,6 +8639,206 @@ class Gw1936SmokeTest {
     assertThat(ussr.getUnitCollection().countMatches(of.apply(ussr, "jet_fighter"))).isZero();
     assertThat(ussr.getUnitCollection().countMatches(of.apply(ussr, "strategic_rocket")))
         .isEqualTo(1);
+  }
+
+  /**
+   * Rule 3.3's other bonuses: Kido Butai's cheaper Capital Ships, Rapid Industrialization's roll,
+   * Winter War's technology stages (and Stage III waiting for its date), Triumph of Capitalism's
+   * unit placed at a British factory, and Impero Italiano's permanent air Supply Path.
+   */
+  @Test
+  void strategicObjectivesGiveTheirOtherBonuses() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Objectives.inUse(data), "the full map only");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer ussr = player(japan, "USSR");
+    final GamePlayer usa = player(japan, "USA");
+    final GamePlayer britain = player(japan, "Great_Britain");
+    final GamePlayer italy = player(japan, "Italy");
+    data.getSequence().setRoundAndStep(1, "Place Units", japan);
+    final Player remote = mock(Player.class);
+    final List<List<RecruitmentOption>> offered = new ArrayList<>();
+    final List<Function<List<RecruitmentOption>, RecruitmentOption>> answer = new ArrayList<>();
+    when(remote.chooseObjectivePlacement(any(), anyString(), any()))
+        .thenAnswer(
+            invocation -> {
+              final List<RecruitmentOption> options = invocation.getArgument(2);
+              offered.add(options);
+              return answer.isEmpty() ? null : answer.get(0).apply(options);
+            });
+    final List<List<String>> technologies = new ArrayList<>();
+    when(remote.chooseObjectiveTechnology(any(), anyString(), any()))
+        .thenAnswer(
+            invocation -> {
+              technologies.add(List.copyOf(invocation.getArgument(2, List.class)));
+              return 1;
+            });
+    final Function<GamePlayer, IDelegateBridge> bridgeOf =
+        p -> {
+          final IDelegateBridge b = bridge(data, p, 0);
+          when(b.getRemotePlayer(any())).thenReturn(remote);
+          return b;
+        };
+
+    // Kido Butai: Capital Ships 1 IPP less a stage while completed, then full price again
+    final Resource pus = data.getResourceList().getResourceOrThrow("PUs");
+    final Function<GamePlayer, Map<String, Integer>> prices =
+        p -> {
+          final Map<String, Integer> out = new HashMap<>();
+          p.getProductionFrontier()
+              .getRules()
+              .forEach(r -> out.put(r.getAnyResultKey().getName(), r.getCosts().getInt(pus)));
+          return out;
+        };
+    final Map<String, Integer> full = prices.apply(japan);
+    assertThat(full).containsKey("battleship_queue3").containsKey("advance_battleship_queue2");
+    setMet(data, japan, "Kido Butai");
+    ObjectiveBonuses.syncCheaperRules(bridgeOf.apply(japan), japan);
+    final Map<String, Integer> cheaper = prices.apply(japan);
+    assertThat(cheaper.keySet()).isEqualTo(full.keySet());
+    assertThat(cheaper.get("battleship_queue3")).isEqualTo(full.get("battleship_queue3") - 1);
+    assertThat(cheaper.get("advance_battleship_queue2"))
+        .isEqualTo(full.get("advance_battleship_queue2") - 1);
+    assertThat(cheaper.get("fleet_carrier_queue3")).isEqualTo(full.get("fleet_carrier_queue3") - 1);
+    assertThat(cheaper.get("destroyer")).isEqualTo(full.get("destroyer"));
+    // not for the USA, which has not completed Big Blue Fleet
+    assertThat(prices.apply(usa).get("battleship_queue3")).isEqualTo(full.get("battleship_queue3"));
+    setMet(data, japan);
+    ObjectiveBonuses.syncCheaperRules(bridgeOf.apply(japan), japan);
+    assertThat(prices.apply(japan)).isEqualTo(full);
+
+    // Rapid Industrialization: one technology roll, below 15 IPP too
+    final int rolls = StagedTechnology.rolls(data, ussr);
+    setMet(data, ussr, "Rapid Industrialization");
+    assertThat(StagedTechnology.rolls(data, ussr)).isEqualTo(rolls + 1);
+
+    // Winter War: two of the three up one stage, chosen by the USSR, once
+    final List<String> three =
+        List.of("Advanced Artillery", "Advanced Mechanized Infantry", "Heavy Armor");
+    final Function<GamePlayer, Map<String, Integer>> stages =
+        p -> {
+          final Map<String, Integer> out = new HashMap<>();
+          StagedTechnology.options(data, p).stream()
+              .filter(o -> three.contains(o.getName()))
+              .forEach(o -> out.put(o.getName(), o.stage()));
+          return out;
+        };
+    assertThat(stages.apply(ussr).values()).containsOnly(0);
+    setMet(data, ussr, "Winter War");
+    ObjectiveBonuses.moveTechnologies(bridgeOf.apply(ussr), ussr);
+    assertThat(technologies).hasSize(2);
+    assertThat(technologies.get(0)).containsExactlyInAnyOrderElementsOf(three);
+    assertThat(technologies.get(1)).hasSize(2).doesNotContain(technologies.get(0).get(1));
+    final Map<String, Integer> moved = stages.apply(ussr);
+    assertThat(moved.values()).containsExactlyInAnyOrder(0, 1, 1);
+    assertThat(moved.get(technologies.get(0).get(1))).isEqualTo(1);
+    assertThat(PlayerAttachment.get(ussr).getObjectivesPlaced())
+        .filteredOn(s -> s.startsWith("Winter War#tech:"))
+        .hasSize(2);
+    ObjectiveBonuses.moveTechnologies(bridgeOf.apply(ussr), ussr);
+    assertThat(stages.apply(ussr)).isEqualTo(moved);
+    // the AI picks one of those offered
+    assertThat(ProStagedTechUtils.pickFreeStage(data, ussr, three)).isBetween(0, 2);
+    // Stage III before July 1939: nothing yet, and nothing recorded
+    final GameData fresh = GameParser.parse(xml, false).orElseThrow();
+    fresh.getSequence().setRoundAndStep(1, "Place Units", japan);
+    final GamePlayer soviets = fresh.getPlayerList().getPlayerId("USSR");
+    final IDelegateBridge freshBridge = bridge(fresh, soviets, 0);
+    when(freshBridge.getRemotePlayer(any())).thenReturn(remote);
+    for (final StagedTechnology.Option o : StagedTechnology.options(fresh, soviets)) {
+      if (three.contains(o.getName())) {
+        TechTracker.addAdvance(soviets, freshBridge, o.technology().getTechs().get(0));
+        TechTracker.addAdvance(soviets, freshBridge, o.technology().getTechs().get(1));
+      }
+    }
+    setMet(fresh, soviets, "Winter War");
+    ObjectiveBonuses.moveTechnologies(freshBridge, soviets);
+    assertThat(
+            StagedTechnology.options(fresh, soviets).stream()
+                .filter(o -> three.contains(o.getName()))
+                .map(StagedTechnology.Option::stage))
+        .containsOnly(2);
+    assertThat(PlayerAttachment.get(soviets).getObjectivesPlaced())
+        .noneMatch(s -> s.startsWith("Winter War"));
+
+    // Triumph of Capitalism: one purchased land unit or aircraft at a British factory
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final UnitType fighter = data.getUnitTypeList().getUnitTypeOrThrow("fighter");
+    final UnitType destroyer = data.getUnitTypeList().getUnitTypeOrThrow("destroyer");
+    data.performChange(ChangeFactory.addUnits(usa, infantry.create(1, usa)));
+    data.performChange(ChangeFactory.addUnits(usa, fighter.create(1, usa)));
+    data.performChange(ChangeFactory.addUnits(usa, destroyer.create(1, usa)));
+    final IDelegateBridge american = bridgeOf.apply(usa);
+    offered.clear();
+    ObjectiveBonuses.placeBought(american, usa);
+    assertThat(offered).isEmpty();
+    setMet(data, usa, "Triumph of Capitalism");
+    answer.add(
+        options -> {
+          final RecruitmentOption o =
+              options.stream()
+                  .filter(x -> x.getUnitType().equals(fighter))
+                  .findFirst()
+                  .orElseThrow();
+          return o.placing(List.of(o.getZones().get(o.getZones().size() - 1)));
+        });
+    ObjectiveBonuses.placeBought(american, usa);
+    assertThat(offered).hasSize(1);
+    assertThat(offered.get(0))
+        .extracting(RecruitmentOption::getUnitType)
+        .containsExactly(infantry, fighter);
+    final List<Territory> factories = offered.get(0).get(0).getZones();
+    assertThat(factories)
+        .isNotEmpty()
+        .allMatch(t -> t.isOwnedBy(britain))
+        .allMatch(t -> PlayerAttachment.get(britain).getHomeCountry().contains(t));
+    final Territory at = factories.get(factories.size() - 1);
+    assertThat(
+            at.getUnitCollection()
+                .countMatches(u -> u.isOwnedBy(usa) && u.getType().equals(fighter)))
+        .isEqualTo(1);
+    // (the ships on its build queue are in hand too)
+    assertThat(usa.getUnitCollection().getUnits())
+        .extracting(Unit::getType)
+        .contains(infantry, destroyer)
+        .doesNotContain(fighter);
+    // the AI places the strongest
+    assertThat(ProObjectivePlacement.choose(data, usa, offered.get(0)).getUnitType()).isNotNull();
+    // declined: nothing placed
+    answer.clear();
+    ObjectiveBonuses.placeBought(american, usa);
+    assertThat(usa.getUnitCollection().countMatches(u -> u.getType().equals(infantry)))
+        .isEqualTo(1);
+
+    // Impero Italiano: Supply Paths from Airbase to Airbase, blocked by Enemy Fighters, permanent
+    declareWar(data, italy, britain);
+    final Territory sicily = territory(data, "Sicily");
+    final Territory eritrea = territory(data, "Eritrea");
+    final UnitType airbase = data.getUnitTypeList().getUnitTypeOrThrow("airbase");
+    data.performChange(ChangeFactory.addUnits(sicily, airbase.create(1, italy)));
+    data.performChange(ChangeFactory.addUnits(eritrea, airbase.create(1, italy)));
+    assertThat(SupplyPaths.of(data, italy).land()).contains(sicily).doesNotContain(eritrea);
+    data.getSequence().setRoundAndStep(1, "Place Units", italy);
+    seize(
+        data, italy, "Albania", "Cyprus", "Malta", "Crete", "Macedonia", "Peloponnese", "Thessaly");
+    Objectives.update(bridge(data, italy, 0), true);
+    assertThat(PlayerAttachment.get(italy).getObjectivesMet()).contains("Impero Italiano");
+    assertThat(SupplyPaths.of(data, italy).land()).contains(eritrea);
+    // by sea to Sicily (which may be interdicted), then by air
+    final Optional<List<Territory>> route =
+        SupplyPaths.cheapestSeaRoute(data, italy, eritrea, t -> 1.0, (a, b) -> 1.0);
+    assertThat(route).isPresent();
+    assertThat(route.get()).isNotEmpty().allMatch(Territory::isWater);
+    assertThat(data.getMap().getNeighbors(sicily))
+        .contains(route.get().get(route.get().size() - 1));
+    // lost, but the path stays
+    seize(data, britain, "Malta");
+    Objectives.update(bridge(data, italy, 0), true);
+    assertThat(PlayerAttachment.get(italy).getObjectivesMet()).doesNotContain("Impero Italiano");
+    assertThat(SupplyPaths.of(data, italy).land()).contains(eritrea);
+    // an Enemy Fighter at the far end closes it
+    data.performChange(ChangeFactory.addUnits(eritrea, fighter.create(1, britain)));
+    assertThat(SupplyPaths.of(data, italy).land()).doesNotContain(eritrea);
   }
 
   private static void setMet(final GameData data, final GamePlayer nation, final String... names) {

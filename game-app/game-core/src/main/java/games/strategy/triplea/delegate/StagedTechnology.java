@@ -95,7 +95,10 @@ public final class StagedTechnology {
       return 0;
     }
     // a treaty's rolls, whatever the income (e.g. Global War 1936 rule 6.4)
-    final int extra = pa == null ? 0 : pa.getExtraTechRolls();
+    final int extra =
+        (pa == null ? 0 : pa.getExtraTechRolls())
+            // strategic objectives' rolls (e.g. Global War 1936 rule 3.3, Rapid Industrialization)
+            + ObjectiveBonuses.techRolls(player);
     if (pa != null && income(data, player) < pa.getTechMinimumIncome()) {
       return extra;
     }
