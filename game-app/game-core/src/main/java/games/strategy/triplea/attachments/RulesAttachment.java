@@ -77,6 +77,8 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
   private @Nullable Set<GamePlayer> playersInGame = null;
   // all these players have had no land zones and no units at some time (Eliminations)
   private @Nullable Set<GamePlayer> eliminated = null;
+  // all these players have won their civil war (PlayerAttachment civilWarWon)
+  private @Nullable Set<GamePlayer> civilWarWon = null;
   // one of the players has signed all of these treaties at some time (PlayerAttachment treaties)
   private @Nullable List<String> treatySigned = null;
   // one of the players has Annexed one of these territories (PlayerAttachment annexed)
@@ -700,6 +702,22 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
     eliminated = null;
   }
 
+  private void setCivilWarWon(final String value) throws GameParseException {
+    civilWarWon = parsePlayers("civilWarWon", value);
+  }
+
+  private void setCivilWarWon(final Set<GamePlayer> value) {
+    civilWarWon = value;
+  }
+
+  public Set<GamePlayer> getCivilWarWon() {
+    return getSetProperty(civilWarWon);
+  }
+
+  private void resetCivilWarWon() {
+    civilWarWon = null;
+  }
+
   private void setPlayersInGame(final String value) throws GameParseException {
     playersInGame = parsePlayers("playersInGame", value);
   }
@@ -848,6 +866,7 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
             && getAtFullProduction().isEmpty()
             && getPlayersInGame().isEmpty()
             && getEliminated().isEmpty()
+            && getCivilWarWon().isEmpty()
             && getTreatySigned().isEmpty()
             && getAnnexed().isEmpty()
             && getLendLeaseAgainst().isEmpty()
@@ -1094,6 +1113,16 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
     if (objectiveMet && !getEliminated().isEmpty()) {
       objectiveMet =
           getEliminated().stream().allMatch(p -> Eliminations.hasBeenEliminated(data, p));
+    }
+    // check for civil wars won
+    if (objectiveMet && !getCivilWarWon().isEmpty()) {
+      objectiveMet =
+          getCivilWarWon().stream()
+              .allMatch(
+                  p -> {
+                    final PlayerAttachment pa = PlayerAttachment.get(p);
+                    return pa != null && pa.isCivilWarWon();
+                  });
     }
     // check for Lend-lease sent or destroyed
     if (objectiveMet && !getLendLeaseAgainst().isEmpty()) {
@@ -1517,6 +1546,13 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
           Optional.of(
               MutableProperty.of(
                   this::setAnnexed, this::setAnnexed, this::getAnnexed, this::resetAnnexed));
+      case "civilWarWon" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCivilWarWon,
+                  this::setCivilWarWon,
+                  this::getCivilWarWon,
+                  this::resetCivilWarWon));
       case "eliminated" ->
           Optional.of(
               MutableProperty.of(

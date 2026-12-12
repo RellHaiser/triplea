@@ -33,6 +33,7 @@ import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.BaseTripleADelegate;
 import games.strategy.triplea.delegate.ChineseConquests;
 import games.strategy.triplea.delegate.ChineseWarlords;
+import games.strategy.triplea.delegate.CivilWar;
 import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.Declarations;
@@ -261,6 +262,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     Eliminations.record(bridge);
     // rule 5.7: KMT surrenders when it possesses no land zones
     Surrender.afterCombat(bridge);
+    // rule 14.1: a civil war ends when one side possesses its zones
+    CivilWar.afterCombat(bridge);
     // rules 4.5, 4.7, 4.9: the nations attacked Align, or come under Control, at the end of the
     // Combat Phase
     MinorAlignments.afterCombat(bridge);

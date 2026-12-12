@@ -233,7 +233,7 @@ public final class ShipRepairs {
     final Set<Territory> home = pa == null ? Set.of() : pa.getHomeCountry();
     final List<Yard> yards = new ArrayList<>();
     for (final Territory t : data.getMap().getTerritories()) {
-      if (t.isWater() || !friendly(t.getOwner(), player) || tracker.wasConquered(t)) {
+      if (t.isWater() || !friendly(data, t.getOwner(), player) || tracker.wasConquered(t)) {
         continue;
       }
       if (supplied != null && !home.contains(t) && !supplied.contains(t)) {
@@ -243,7 +243,7 @@ public final class ShipRepairs {
           t.getMatches(
               Matches.unitIsNotDisabled()
                   .and(u -> u.getUnitDamage() == 0)
-                  .and(u -> friendly(u.getOwner(), player))
+                  .and(u -> friendly(data, u.getOwner(), player))
                   .and(
                       u ->
                           u.getUnitAttachment().getRepairSlots() > 0
@@ -258,12 +258,17 @@ public final class ShipRepairs {
     return yards;
   }
 
-  /** The player's own, or given its units by their owner (e.g. FEC's facilities for Britain). */
-  private static boolean friendly(final GamePlayer owner, final GamePlayer player) {
+  /**
+   * The player's own, given its units by their owner (e.g. FEC's facilities for Britain), or the
+   * facilities of the winner of a civil war the player controls (e.g. Global War 1936 rule 4.10).
+   */
+  private static boolean friendly(
+      final GameState data, final GamePlayer owner, final GamePlayer player) {
     if (owner.equals(player)) {
       return true;
     }
     final PlayerAttachment pa = PlayerAttachment.get(owner);
-    return pa != null && pa.getGiveUnitControl().contains(player);
+    return (pa != null && pa.getGiveUnitControl().contains(player))
+        || CivilWar.opensFacilities(data, owner, player);
   }
 }

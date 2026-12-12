@@ -27,6 +27,7 @@ import games.strategy.triplea.delegate.StagedTechnology;
 import games.strategy.triplea.delegate.data.BattleListing;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
+import games.strategy.triplea.delegate.data.CivilWarChoice;
 import games.strategy.triplea.delegate.data.FightBattleDetails;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
 import games.strategy.triplea.delegate.data.TechResults;
@@ -866,6 +867,41 @@ public class TripleAPlayer extends AbstractBasePlayer {
                     }))
         .result
         .orElse(-1);
+  }
+
+  @Override
+  public @Nullable Territory chooseCivilWarZone(
+      final GamePlayer player,
+      final CivilWarChoice choice,
+      final String question,
+      final List<Territory> options) {
+    if (options.isEmpty() || getPlayerBridge().isGameOver()) {
+      return null;
+    }
+    final List<String> names = options.stream().map(Territory::getName).toList();
+    final String title =
+        switch (choice) {
+          case VOLUNTEERS -> "Volunteers";
+          case CONDOR_LEGION, CONDOR_LEGION_TRANSFER, CONDOR_LEGION_RECALL -> "Condor Legion";
+        };
+    return Interruptibles.awaitResult(
+            () ->
+                SwingAction.invokeAndWaitResult(
+                    () -> {
+                      final Object chosen =
+                          JOptionPane.showInputDialog(
+                              ui,
+                              question,
+                              title,
+                              JOptionPane.QUESTION_MESSAGE,
+                              null,
+                              names.toArray(),
+                              names.get(0));
+                      final int index = chosen == null ? -1 : names.indexOf(chosen);
+                      return index >= 0 ? options.get(index) : null;
+                    }))
+        .result
+        .orElse(null);
   }
 
   @Override

@@ -98,6 +98,7 @@ public interface Constants {
   String GAME_END_CAPITALS = "Game End Capitals";
   String RECRUITMENT_ROLLS = "Recruitment Rolls";
   String RECRUITMENT_UNITS = "Recruitment Units";
+  String CIVIL_WARS = "Civil Wars";
   String DIPLOMACY_SUPPLY_STAGE = "Diplomacy Supply Stage";
   String CONTROL_RELATIONSHIP = "Control Relationship";
   String DIPLOMACY_INCOME_STAGE = "Diplomacy Income Stage";

@@ -227,6 +227,24 @@ public final class SupplyPaths {
         }
       }
     }
+    return deliveryRoute(
+        data, sender, recipient, destinations, naval, rangeBonus, seaCost, stepCost);
+  }
+
+  /**
+   * As {@link #lendLeaseRoute}, to the first of {@code destinations} (land zones the recipient
+   * possesses) reached instead of the recipient's Home Country (e.g. Global War 1936 rule 15.1: the
+   * Condor Legion goes to a land zone the Spanish Nationalists possess).
+   */
+  public static Optional<Delivery> deliveryRoute(
+      final GameData data,
+      final GamePlayer sender,
+      final GamePlayer recipient,
+      final Set<Territory> destinations,
+      final boolean naval,
+      final int rangeBonus,
+      final ToDoubleFunction<Territory> seaCost,
+      final ToDoubleBiFunction<Territory, Territory> stepCost) {
     if (destinations.isEmpty()) {
       return Optional.empty();
     }
@@ -630,6 +648,7 @@ public final class SupplyPaths {
     }
     return data.getRelationshipTracker().isAllied(owner, player)
         || Control.controls(data, player, owner)
-        || Diplomacy.supplies(data, owner, player);
+        || Diplomacy.supplies(data, owner, player)
+        || CivilWar.opensFacilities(data, owner, player);
   }
 }

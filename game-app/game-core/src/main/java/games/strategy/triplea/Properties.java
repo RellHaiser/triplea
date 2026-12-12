@@ -277,6 +277,14 @@ public final class Properties implements Constants {
    * Recruitment rolls: what a successful roll may give, "type" or "type*count" joined by ":" (e.g.
    * "infantry:militia*2"); a nation's PlayerAttachment recruitmentUnits replaces it.
    */
+  /**
+   * Civil wars (e.g. Global War 1936 rules 14.1, 4.10, 15.1): their end when one side possesses its
+   * PlayerAttachment civilWarZones, the winner's volunteers and the Condor Legion. See CivilWar.
+   */
+  public static boolean getCivilWars(final GameProperties properties) {
+    return properties.get(CIVIL_WARS, false);
+  }
+
   public static String getRecruitmentUnits(final GameProperties properties) {
     return properties.get(RECRUITMENT_UNITS, "");
   }

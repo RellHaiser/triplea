@@ -227,6 +227,10 @@ public final class LendLease {
     if (rpa == null || rpa.getHomeCountry().isEmpty()) {
       return Optional.of(recipient.getName() + " has no Home Country");
     }
+    // e.g. Global War 1936: the sheets' Lend-lease to the Spanish factions ends with their war
+    if (CivilWar.over(data, recipient)) {
+      return Optional.of(recipient.getName() + "'s civil war is over");
+    }
     final Set<GamePlayer> ours = alliance(data, sender);
     for (final GamePlayer p : ours) {
       if (data.getRelationshipTracker().isAtWar(recipient, p)) {
@@ -351,7 +355,7 @@ public final class LendLease {
   public static List<Order> pending(final GameData data, final GamePlayer sender) {
     final List<Order> out = new ArrayList<>();
     for (final Unit u : sender.getUnitCollection()) {
-      if (u.getLendLeaseTo() != null) {
+      if (u.getLendLeaseTo() != null && !CivilWar.isWaitingCondorLegion(sender, u)) {
         out.add(Order.held(u.getLendLeaseTo(), u));
       }
     }

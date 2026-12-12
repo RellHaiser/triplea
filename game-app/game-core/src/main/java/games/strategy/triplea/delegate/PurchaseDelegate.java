@@ -107,6 +107,10 @@ public class PurchaseDelegate extends BaseTripleADelegate
       if (LendLease.inUse(data)) {
         repairLendLeased();
       }
+      // e.g. Global War 1936 rule 15.1: the Condor Legion is created in the Production Phase
+      if (CivilWar.inUse(data)) {
+        CivilWar.offerCondorLegion(bridge, player);
+      }
       needToInitialize = false;
     }
   }

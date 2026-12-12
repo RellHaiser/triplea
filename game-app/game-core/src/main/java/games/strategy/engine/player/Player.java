@@ -10,6 +10,7 @@ import games.strategy.engine.message.RemoteActionCode;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
+import games.strategy.triplea.delegate.data.CivilWarChoice;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
 import java.util.Collection;
 import java.util.List;
@@ -255,6 +256,18 @@ public interface Player extends IRemote {
   @Nullable
   RecruitmentOption chooseRecruitment(
       GamePlayer nation, String question, List<RecruitmentOption> options);
+
+  /**
+   * Global War 1936 rules 4.10, 15.1: a land zone for a civil war's volunteers or Condor Legion,
+   * one of {@code options}.
+   *
+   * @return the chosen land zone; null to decline (the Condor Legion's creation or recall) or,
+   *     where a choice is needed, for the first.
+   */
+  @RemoteActionCode(35)
+  @Nullable
+  Territory chooseCivilWarZone(
+      GamePlayer player, CivilWarChoice choice, String question, List<Territory> options);
 
   @RemoteActionCode(7)
   Collection<Unit> getNumberOfFightersToMoveToNewCarrier(

@@ -10,6 +10,7 @@ import games.strategy.engine.data.Unit;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
+import games.strategy.triplea.ai.pro.util.ProCivilWar;
 import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.ai.pro.util.ProRecruitment;
 import games.strategy.triplea.attachments.PlayerAttachment;
@@ -28,6 +29,7 @@ import games.strategy.triplea.delegate.battle.IBattle.BattleType;
 import games.strategy.triplea.delegate.data.BattleListing;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
+import games.strategy.triplea.delegate.data.CivilWarChoice;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
 import games.strategy.triplea.delegate.remote.IAbstractForumPosterDelegate;
 import games.strategy.triplea.delegate.remote.IAbstractPlaceDelegate;
@@ -382,6 +384,16 @@ public abstract class AbstractAi extends AbstractBasePlayer {
   public @Nullable RecruitmentOption chooseRecruitment(
       final GamePlayer nation, final String question, final List<RecruitmentOption> options) {
     return ProRecruitment.choose(nation.getData(), nation, options);
+  }
+
+  /** Rules 4.10, 15.1: see {@link ProCivilWar}. */
+  @Override
+  public @Nullable Territory chooseCivilWarZone(
+      final GamePlayer player,
+      final CivilWarChoice choice,
+      final String question,
+      final List<Territory> options) {
+    return ProCivilWar.choose(player.getData(), player, choice, options);
   }
 
   /** Aligns no nation of its choice. */

@@ -357,10 +357,15 @@ public final class InPort {
     return null;
   }
 
-  /** A neutral's land zone, open to the player by diplomacy ({@link Diplomacy#supplies}). */
+  /**
+   * A neutral's land zone, open to the player by diplomacy ({@link Diplomacy#supplies}) or as the
+   * controller of the winner of a civil war ({@link CivilWar#opensFacilities}).
+   */
   private static boolean isNeutrals(
       final GameState data, final GamePlayer owner, final GamePlayer player) {
-    return !owner.equals(player) && Diplomacy.supplies(data, owner, player);
+    return !owner.equals(player)
+        && (Diplomacy.supplies(data, owner, player)
+            || CivilWar.opensFacilities(data, owner, player));
   }
 
   /** Whether every sea zone the facility faces is blockaded against {@code player}. */

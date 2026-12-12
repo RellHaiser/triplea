@@ -153,6 +153,41 @@ public class PlayerAttachment extends DefaultAttachment {
   @Getter private boolean recruitmentUnitsOnly = false;
   // rule 12.7: its recruits go only to land zones of its Home Country (CCP)
   @Getter private boolean recruitmentInHomeCountry = false;
+  // rule 14.1: a side of a civil war (CivilWar); the war ends when one side possesses all
+  // these land zones (the 6 continental Spanish land zones)
+  private @Nullable List<String> civilWarZones = null;
+  // rule 14.1: the other side of its civil war
+  @Getter private @Nullable String civilWarOpponent = null;
+  // rule 4.10: the Major Power that controls it after it wins its civil war: it gets its
+  // volunteers and uses its naval facilities
+  @Getter private @Nullable String civilWarController = null;
+  // rule 14.1: it has won its civil war (recorded by the game)
+  @Getter private boolean civilWarWon = false;
+  // rule 4.10: after it wins, the unit types its controller gets free in each of its Place
+  // Units Phases (the Blue Division, the International Brigade)
+  private @Nullable List<String> civilWarVolunteers = null;
+  // rule 4.10: where the volunteers are placed, besides the controller's capital (Madrid)
+  private @Nullable List<String> civilWarVolunteersIn = null;
+  // rule 4.10: no more volunteers: a land zone of civilWarVolunteersIn has been captured by an
+  // Enemy (recorded by the game)
+  @Getter private boolean civilWarVolunteersEnded = false;
+  // rule 15.1: recruitment rolls it makes besides its own in its next Place Units Phase (the
+  // Spanish Republicans' when the Condor Legion is created; recorded by the game)
+  @Getter private int extraRecruitmentRolls = 0;
+  // rule 15.1: the side of a civil war it may send the Condor Legion to (Germany: the Spanish
+  // Nationalists), once a game while the war goes on
+  @Getter private @Nullable String condorLegion = null;
+  // rule 15.1: the unit types that may become the Condor Legion (fighter)
+  private @Nullable List<String> condorLegionUnits = null;
+  // rule 15.1: what creating the Condor Legion costs, in PUs
+  @Getter private int condorLegionCost = 0;
+  // rule 15.1: who gets an extra recruitment roll when the Condor Legion is created
+  @Getter private @Nullable String condorLegionExtraRollFor = null;
+  // rule 15.1: the Condor Legion's unit id, from its creation until it is recalled (recorded by
+  // the game)
+  @Getter private @Nullable String condorLegionUnit = null;
+  // rule 15.1: the Condor Legion has been created (recorded by the game)
+  @Getter private boolean condorLegionCreated = false;
   // rule 5.7: the player surrenders by its surrendersWith, surrendersWithout or
   // surrendersWithoutLandZones (Surrender)
   @Getter private boolean surrenders = false;
@@ -711,6 +746,150 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void setRecruitmentUnitsOnly(final Boolean value) {
     recruitmentUnitsOnly = value;
+  }
+
+  private void setCivilWarZones(final String value) {
+    if (civilWarZones == null) {
+      civilWarZones = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      civilWarZones.add(s.intern());
+    }
+  }
+
+  private void setCivilWarZones(final List<String> value) {
+    civilWarZones = value;
+  }
+
+  public List<String> getCivilWarZones() {
+    return getListProperty(civilWarZones);
+  }
+
+  private void resetCivilWarZones() {
+    civilWarZones = null;
+  }
+
+  private void setCivilWarOpponent(final String value) {
+    civilWarOpponent = value.intern();
+  }
+
+  private void resetCivilWarOpponent() {
+    civilWarOpponent = null;
+  }
+
+  private void setCivilWarController(final String value) {
+    civilWarController = value.intern();
+  }
+
+  private void resetCivilWarController() {
+    civilWarController = null;
+  }
+
+  private void setCivilWarWon(final Boolean value) {
+    civilWarWon = value;
+  }
+
+  private void setCivilWarVolunteers(final String value) {
+    if (civilWarVolunteers == null) {
+      civilWarVolunteers = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      civilWarVolunteers.add(s.intern());
+    }
+  }
+
+  private void setCivilWarVolunteers(final List<String> value) {
+    civilWarVolunteers = value;
+  }
+
+  public List<String> getCivilWarVolunteers() {
+    return getListProperty(civilWarVolunteers);
+  }
+
+  private void resetCivilWarVolunteers() {
+    civilWarVolunteers = null;
+  }
+
+  private void setCivilWarVolunteersIn(final String value) {
+    if (civilWarVolunteersIn == null) {
+      civilWarVolunteersIn = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      civilWarVolunteersIn.add(s.intern());
+    }
+  }
+
+  private void setCivilWarVolunteersIn(final List<String> value) {
+    civilWarVolunteersIn = value;
+  }
+
+  public List<String> getCivilWarVolunteersIn() {
+    return getListProperty(civilWarVolunteersIn);
+  }
+
+  private void resetCivilWarVolunteersIn() {
+    civilWarVolunteersIn = null;
+  }
+
+  private void setCivilWarVolunteersEnded(final Boolean value) {
+    civilWarVolunteersEnded = value;
+  }
+
+  private void setExtraRecruitmentRolls(final Integer value) {
+    extraRecruitmentRolls = value;
+  }
+
+  private void setCondorLegion(final String value) {
+    condorLegion = value.intern();
+  }
+
+  private void resetCondorLegion() {
+    condorLegion = null;
+  }
+
+  private void setCondorLegionUnits(final String value) {
+    if (condorLegionUnits == null) {
+      condorLegionUnits = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      condorLegionUnits.add(s.intern());
+    }
+  }
+
+  private void setCondorLegionUnits(final List<String> value) {
+    condorLegionUnits = value;
+  }
+
+  public List<String> getCondorLegionUnits() {
+    return getListProperty(condorLegionUnits);
+  }
+
+  private void resetCondorLegionUnits() {
+    condorLegionUnits = null;
+  }
+
+  private void setCondorLegionCost(final Integer value) {
+    condorLegionCost = value;
+  }
+
+  private void setCondorLegionExtraRollFor(final String value) {
+    condorLegionExtraRollFor = value.intern();
+  }
+
+  private void resetCondorLegionExtraRollFor() {
+    condorLegionExtraRollFor = null;
+  }
+
+  private void setCondorLegionUnit(final String value) {
+    condorLegionUnit = value.intern();
+  }
+
+  private void resetCondorLegionUnit() {
+    condorLegionUnit = null;
+  }
+
+  private void setCondorLegionCreated(final Boolean value) {
+    condorLegionCreated = value;
   }
 
   private void setRecruitmentInHomeCountry(final Boolean value) {
@@ -1761,6 +1940,97 @@ public class PlayerAttachment extends DefaultAttachment {
                   DefaultAttachment::getBool,
                   this::setRecruitmentUnitsOnly,
                   this::isRecruitmentUnitsOnly,
+                  () -> false));
+      case "civilWarZones" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCivilWarZones,
+                  this::setCivilWarZones,
+                  this::getCivilWarZones,
+                  this::resetCivilWarZones));
+      case "civilWarOpponent" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setCivilWarOpponent,
+                  this::getCivilWarOpponent,
+                  this::resetCivilWarOpponent));
+      case "civilWarController" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setCivilWarController,
+                  this::getCivilWarController,
+                  this::resetCivilWarController));
+      case "civilWarWon" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setCivilWarWon,
+                  this::isCivilWarWon,
+                  () -> false));
+      case "civilWarVolunteers" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCivilWarVolunteers,
+                  this::setCivilWarVolunteers,
+                  this::getCivilWarVolunteers,
+                  this::resetCivilWarVolunteers));
+      case "civilWarVolunteersIn" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCivilWarVolunteersIn,
+                  this::setCivilWarVolunteersIn,
+                  this::getCivilWarVolunteersIn,
+                  this::resetCivilWarVolunteersIn));
+      case "civilWarVolunteersEnded" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setCivilWarVolunteersEnded,
+                  this::isCivilWarVolunteersEnded,
+                  () -> false));
+      case "extraRecruitmentRolls" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setExtraRecruitmentRolls,
+                  this::getExtraRecruitmentRolls,
+                  () -> 0));
+      case "condorLegion" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setCondorLegion, this::getCondorLegion, this::resetCondorLegion));
+      case "condorLegionUnits" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCondorLegionUnits,
+                  this::setCondorLegionUnits,
+                  this::getCondorLegionUnits,
+                  this::resetCondorLegionUnits));
+      case "condorLegionCost" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setCondorLegionCost,
+                  this::getCondorLegionCost,
+                  () -> 0));
+      case "condorLegionExtraRollFor" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setCondorLegionExtraRollFor,
+                  this::getCondorLegionExtraRollFor,
+                  this::resetCondorLegionExtraRollFor));
+      case "condorLegionUnit" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setCondorLegionUnit,
+                  this::getCondorLegionUnit,
+                  this::resetCondorLegionUnit));
+      case "condorLegionCreated" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setCondorLegionCreated,
+                  this::isCondorLegionCreated,
                   () -> false));
       case "recruitmentInHomeCountry" ->
           Optional.of(

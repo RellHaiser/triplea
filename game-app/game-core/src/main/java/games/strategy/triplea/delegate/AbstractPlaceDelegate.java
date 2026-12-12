@@ -84,6 +84,10 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     if (Interdiction.inUse(getData())) {
       Interdiction.interdictPlacements(bridge, bridge.getGamePlayer(), placements);
     }
+    // then the Condor Legion goes to Spain (e.g. Global War 1936 rule 15.1)
+    if (CivilWar.inUse(getData())) {
+      CivilWar.transferCondorLegion(bridge, bridge.getGamePlayer());
+    }
     // then its declared Lend-lease is delivered (e.g. Global War 1936 rule 12.4)
     if (LendLease.inUse(getData())) {
       LendLease.deliver(bridge, bridge.getGamePlayer());
@@ -96,6 +100,10 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     // then the recruitment roll of a Controlled Minor Power (e.g. Global War 1936 rule 12.7)
     if (Recruitment.inUse(getData())) {
       Recruitment.roll(bridge, bridge.getGamePlayer(), t -> !wasConquered(t));
+    }
+    // then the volunteers from a civil war's winner (e.g. Global War 1936 rule 4.10)
+    if (CivilWar.inUse(getData())) {
+      CivilWar.volunteers(bridge, bridge.getGamePlayer());
     }
     super.end();
     doAfterEnd();

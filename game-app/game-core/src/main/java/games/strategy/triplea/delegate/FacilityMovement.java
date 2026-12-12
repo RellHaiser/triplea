@@ -137,7 +137,8 @@ public final class FacilityMovement {
     if (ua.getGivesMovement().getInt(unit.getType()) <= 0
         || giver.equals(unit)
         || !Matches.unitIsNotDisabled().test(giver)
-        || !Matches.alliedUnit(player).test(giver)
+        || !(Matches.alliedUnit(player).test(giver)
+            || CivilWar.opensFacilities(data, giver.getOwner(), player))
         || !supply.land().contains(land)) {
       return false;
     }

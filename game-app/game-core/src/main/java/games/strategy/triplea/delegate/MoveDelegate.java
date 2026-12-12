@@ -289,6 +289,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
     if (GameStepPropertiesHelper.isNonCombatMove(data, true)) {
       ChineseConquests.afterNonCombat(bridge);
     }
+    // rule 15.1: the Condor Legion may be recalled in the Non-combat Movement Phase
+    if (GameStepPropertiesHelper.isNonCombatMove(data, true) && CivilWar.inUse(data)) {
+      CivilWar.recallCondorLegion(bridge, bridge.getGamePlayer());
+    }
 
     // do at the end of the round, if we do it at the start of non combat, then we may do it in the
     // middle of the round,

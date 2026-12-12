@@ -1,8 +1,9 @@
 package games.strategy.engine.data;
 
-import games.strategy.triplea.ai.pro.util.ProRecruitment;
-import games.strategy.triplea.delegate.data.RecruitmentOption;
-import games.strategy.triplea.delegate.Recruitment;
+import java.util.Objects;
+import games.strategy.triplea.ai.pro.util.ProCivilWar;
+import games.strategy.triplea.delegate.data.CivilWarChoice;
+import games.strategy.triplea.delegate.CivilWar;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -46,6 +47,7 @@ import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.ai.pro.util.ProPorts;
+import games.strategy.triplea.ai.pro.util.ProRecruitment;
 import games.strategy.triplea.ai.pro.util.ProScreening;
 import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
@@ -93,6 +95,7 @@ import games.strategy.triplea.delegate.PlacementLimits;
 import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.PortAttacks;
 import games.strategy.triplea.delegate.PurchaseDelegate;
+import games.strategy.triplea.delegate.Recruitment;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipCrews;
 import games.strategy.triplea.delegate.ShipLimits;
@@ -125,6 +128,7 @@ import games.strategy.triplea.delegate.battle.steps.fire.aa.FiringGroupSplitterA
 import games.strategy.triplea.delegate.battle.steps.fire.general.FiringGroupSplitterGeneral;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
+import games.strategy.triplea.delegate.data.RecruitmentOption;
 import games.strategy.triplea.delegate.move.validation.AirMovementValidator;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
 import games.strategy.triplea.delegate.power.calculator.CombatValue;
@@ -8399,10 +8403,8 @@ class Gw1936SmokeTest {
     final Unit factory = data.getUnitTypeList().getUnitTypeOrThrow("factory_minor").create(siam);
     data.performChange(ChangeFactory.addUnits(siamZone, List.of(factory)));
     data.performChange(
-        ChangeFactory.bombingUnitDamage(
-            IntegerMap.of(Map.of(factory, 2)), List.of(siamZone)));
-    final List<RecruitmentOption> options =
-        Recruitment.options(data, siam, t -> !t.equals(malaya));
+        ChangeFactory.bombingUnitDamage(IntegerMap.of(Map.of(factory, 2)), List.of(siamZone)));
+    final List<RecruitmentOption> options = Recruitment.options(data, siam, t -> !t.equals(malaya));
     assertThat(options)
         .extracting(RecruitmentOption::getKind)
         .containsExactly(
@@ -8444,8 +8446,7 @@ class Gw1936SmokeTest {
     assertThat(malaya.getUnitCollection().countMatches(militia)).isEqualTo(1);
     // an answer not offered gets the first option, in its first land zone
     assertThat(
-            Recruitment.valid(
-                options, options.get(0).placing(List.of(territory(data, "Burma")))))
+            Recruitment.valid(options, options.get(0).placing(List.of(territory(data, "Burma")))))
         .satisfies(o -> assertThat(o.getCount()).isEqualTo(1))
         .satisfies(o -> assertThat(o.getZones()).containsExactly(territory(data, "Hainan")));
     // the ship advances a stage; the facility is fully repaired
@@ -8465,11 +8466,193 @@ class Gw1936SmokeTest {
     declareWar(data, siam, britain);
     data.performChange(
         ChangeFactory.addUnits(
-            territory(data, "Burma"), List.of(data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(britain))));
+            territory(data, "Burma"),
+            List.of(data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(britain))));
     final RecruitmentOption threatened = ProRecruitment.choose(data, siam, options);
     assertThat(threatened.getCount()).isEqualTo(2);
     // Siam, beside Burma, rather than Hainan
     assertThat(threatened.getZones()).containsExactly(siamZone, siamZone);
+  }
+
+  @Test
+  void spanishCivilWar() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(CivilWar.inUse(data), "the full map only");
+    final GamePlayer nationalists = data.getPlayerList().getPlayerId("Spanish_Nationalists");
+    final GamePlayer republicans = data.getPlayerList().getPlayerId("Spanish_Republicans");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final Territory madrid = territory(data, "Madrid");
+    final Territory galicia = territory(data, "Galicia and León");
+    final Territory canaries = territory(data, "Canary Islands");
+    final Territory london = territory(data, "London");
+    final Territory berlin = territory(data, "Berlin");
+    assertThat(CivilWar.ongoing(data, nationalists)).isTrue();
+    assertThat(CivilWar.opponent(data, nationalists)).contains(republicans);
+
+    // the factions move only within Spain (all 11 Spanish land zones) and the seas beside it
+    final Predicate<Territory> mayEnter = Matches.territoryIsPassableAndNotRestricted(nationalists);
+    assertThat(mayEnter.test(madrid)).isTrue();
+    assertThat(mayEnter.test(canaries)).isTrue();
+    assertThat(mayEnter.test(territory(data, "Spanish Morocco"))).isTrue();
+    assertThat(mayEnter.test(territory(data, "Portugal"))).isFalse();
+    assertThat(
+            data.getMap().getNeighbors(canaries, Matches.territoryIsWater()).stream()
+                .allMatch(mayEnter))
+        .isTrue();
+    assertThat(mayEnter.test(territory(data, "A8"))).isFalse();
+    assertThat(Matches.territoryIsPassableAndNotRestricted(germany).test(territory(data, "A8")))
+        .isTrue();
+
+    // nobody may declare war on them until the war is won
+    final PoliticalActionAttachment onNationalists =
+        declaration(data, "Great_Britain", "Spanish_Nationalists");
+    assertThat(onNationalists).isNotNull();
+    final RulesAttachment won =
+        (RulesAttachment)
+            data.getPlayerList().getPlayers().stream()
+                .map(p -> p.getAttachment("conditionAttachment_Spanish_Nationalists_WonCivilWar"))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElseThrow();
+    assertThat(onNationalists.getConditions()).contains(won);
+    assertThat(won.isSatisfied(null, bridge(data, britain, 0))).isFalse();
+    // and they do not Align while it goes on
+    data.performChange(ChangeFactory.changeOwner(london, germany));
+    MinorAlignments.afterCombat(bridge(data, germany, 0));
+    assertThat(MinorAlignments.incorporated(data, nationalists)).isFalse();
+    data.performChange(ChangeFactory.changeOwner(london, britain));
+
+    // the Condor Legion: a German fighter in Supply, for 5 PUs, once a game
+    final Resource pus = data.getResourceList().getResourceOrThrow(Constants.PUS);
+    final int money = germany.getResources().getQuantity(pus);
+    final List<Territory> from = CivilWar.condorLegionZones(data, germany);
+    assertThat(from).isNotEmpty();
+    final Player remote = mock(Player.class);
+    final Map<CivilWarChoice, Territory> answers = new HashMap<>();
+    when(remote.chooseCivilWarZone(any(), any(), anyString(), any()))
+        .thenAnswer(
+            invocation -> {
+              final List<Territory> offered = invocation.getArgument(3);
+              final Territory answer = answers.get(invocation.getArgument(1, CivilWarChoice.class));
+              return answer == null ? offered.get(0) : answer;
+            });
+    final IDelegateBridge create = bridge(data, germany, 11);
+    when(create.getRemotePlayer(any())).thenReturn(remote);
+    final Predicate<Unit> germanFighter =
+        u -> u.isOwnedBy(germany) && u.getType().getName().equals("fighter");
+    final int fighters = from.get(0).getUnitCollection().countMatches(germanFighter);
+    CivilWar.offerCondorLegion(create, germany);
+    assertThat(from.get(0).getUnitCollection().countMatches(germanFighter)).isEqualTo(fighters - 1);
+    final Unit legion = CivilWar.condorLegion(data, germany).orElseThrow();
+    assertThat(germany.getUnitCollection().getUnits()).contains(legion);
+    assertThat(legion.getLendLeaseTo()).isEqualTo(nationalists);
+    assertThat(germany.getResources().getQuantity(pus)).isEqualTo(money - 5);
+    assertThat(PlayerAttachment.get(republicans).getExtraRecruitmentRolls()).isEqualTo(1);
+    assertThat(CivilWar.condorLegionZones(data, germany)).isEmpty();
+    // it is not Lend-lease
+    assertThat(LendLease.pending(data, germany)).noneMatch(o -> legion.equals(o.unit()));
+    // the Spanish Republicans' extra recruitment roll
+    final IDelegateBridge rolls = bridge(data, republicans, 0);
+    when(rolls.getRemotePlayer(any())).thenReturn(mock(Player.class));
+    when(rolls.getRandom(anyInt(), any(), any(), anyString())).thenReturn(11);
+    Recruitment.roll(rolls, republicans, t -> true);
+    verify(rolls, times(2)).getRandom(anyInt(), any(), any(), anyString());
+    assertThat(PlayerAttachment.get(republicans).getExtraRecruitmentRolls()).isZero();
+
+    // in the place step it goes to a land zone the Nationalists possess, and becomes theirs
+    final List<Territory> to = CivilWar.transferZones(data, germany, nationalists);
+    assertThat(to).allMatch(t -> t.isOwnedBy(nationalists)).isNotEmpty();
+    final Territory landing = to.contains(galicia) ? galicia : to.get(0);
+    answers.put(CivilWarChoice.CONDOR_LEGION_TRANSFER, landing);
+    CivilWar.transferCondorLegion(create, germany);
+    assertThat(landing.getUnitCollection().getUnits()).contains(legion);
+    assertThat(legion.getOwner()).isEqualTo(nationalists);
+    assertThat(legion.getLendLeaseTo()).isNull();
+    // no recall while the war goes on
+    assertThat(CivilWar.recallZones(data, germany)).isEmpty();
+    // the AI sends it where the Republicans threaten most
+    assertThat(ProCivilWar.choose(data, germany, CivilWarChoice.CONDOR_LEGION_TRANSFER, to))
+        .isIn(to);
+
+    // the end: the Nationalists possess the 6 continental land zones
+    final Unit factory =
+        madrid.getUnitCollection().getMatches(Matches.unitIsOwnedBy(republicans)).stream()
+            .filter(u -> u.getUnitAttachment().isInfrastructure())
+            .findFirst()
+            .orElseThrow();
+    data.performChange(
+        ChangeFactory.bombingUnitDamage(IntegerMap.of(Map.of(factory, 2)), List.of(madrid)));
+    for (final Territory t : CivilWar.zones(data, nationalists)) {
+      data.performChange(ChangeFactory.changeOwner(t, nationalists));
+    }
+    CivilWar.afterCombat(bridge(data, nationalists, 0));
+    assertThat(CivilWar.won(nationalists)).isTrue();
+    assertThat(CivilWar.over(data, republicans)).isTrue();
+    assertThat(PlayerAttachment.get(republicans).isEliminated()).isTrue();
+    // the Republicans' units are gone, their land zones and facilities the Nationalists', repaired
+    assertThat(
+            data.getMap().getTerritories().stream()
+                .flatMap(t -> t.getUnits().stream())
+                .noneMatch(Matches.unitIsOwnedBy(republicans)))
+        .isTrue();
+    assertThat(canaries.getOwner()).isEqualTo(nationalists);
+    assertThat(territory(data, "Rio de Oro").getOwner()).isEqualTo(nationalists);
+    assertThat(factory.getOwner()).isEqualTo(nationalists);
+    assertThat(factory.getUnitDamage()).isZero();
+    // Spain's Home Country is the 6 zones; offshore zones no longer count for recruitment
+    final PlayerAttachment spain = PlayerAttachment.get(nationalists);
+    assertThat(spain.getHomeCountry()).containsExactlyInAnyOrderElementsOf(
+        CivilWar.zones(data, nationalists));
+    // (Spain's African land zones are joined to it over land, through Asia; the islands are not)
+    assertThat(Recruitment.countedZones(data, nationalists))
+        .containsAll(CivilWar.zones(data, nationalists))
+        .contains(territory(data, "Spanish Morocco"))
+        .doesNotContain(canaries, territory(data, "Balearic Islands"));
+    assertThat(Recruitment.rolls(data, nationalists)).isTrue();
+    assertThat(Recruitment.rolls(data, republicans)).isFalse();
+    // it moves freely; war may be declared on it; no more Lend-lease
+    assertThat(nationalists.getRulesAttachment().getMovementRestrictionTerritories()).isNull();
+    assertThat(won.isSatisfied(null, bridge(data, britain, 0))).isTrue();
+    assertThat(LendLease.barred(data, germany, nationalists)).isPresent();
+    // Germany uses Spain's naval facilities as a neutral's
+    assertThat(SupplyPaths.friendly(data, nationalists, germany)).isTrue();
+    assertThat(SupplyPaths.friendly(data, nationalists, britain)).isFalse();
+
+    // Germany recalls the Condor Legion to its Home Country
+    final List<Territory> home = CivilWar.recallZones(data, germany);
+    assertThat(home).contains(berlin);
+    answers.put(CivilWarChoice.CONDOR_LEGION_RECALL, berlin);
+    CivilWar.recallCondorLegion(create, germany);
+    assertThat(berlin.getUnitCollection().getUnits()).contains(legion);
+    assertThat(legion.getOwner()).isEqualTo(germany);
+    assertThat(CivilWar.condorLegion(data, germany)).isEmpty();
+
+    // the Blue Division: an Infantry in Madrid or Berlin each German Place Units Phase
+    assertThat(CivilWar.volunteerZones(data, germany, nationalists)).containsExactly(madrid, berlin);
+    assertThat(ProCivilWar.choose(data, germany, CivilWarChoice.VOLUNTEERS, List.of(madrid, berlin)))
+        .isEqualTo(berlin);
+    answers.put(CivilWarChoice.VOLUNTEERS, madrid);
+    final Predicate<Unit> germanInfantry =
+        u -> u.isOwnedBy(germany) && u.getType().getName().equals("infantry");
+    CivilWar.volunteers(create, germany);
+    assertThat(madrid.getUnitCollection().countMatches(germanInfantry)).isEqualTo(1);
+
+    // Nationalist Spain Aligns with Germany when the Axis possesses London
+    data.performChange(ChangeFactory.changeOwner(london, germany));
+    MinorAlignments.afterCombat(bridge(data, germany, 0));
+    assertThat(MinorAlignments.incorporated(data, nationalists)).isTrue();
+    assertThat(madrid.getOwner()).isEqualTo(germany);
+    // no more volunteers once Madrid has been captured by an Enemy
+    declareWar(data, germany, britain);
+    data.performChange(ChangeFactory.changeOwner(madrid, britain));
+    CivilWar.afterCombat(bridge(data, britain, 0));
+    assertThat(spain.isCivilWarVolunteersEnded()).isTrue();
+    data.performChange(ChangeFactory.changeOwner(madrid, germany));
+    final int inBerlin = berlin.getUnitCollection().countMatches(germanInfantry);
+    CivilWar.volunteers(create, germany);
+    assertThat(madrid.getUnitCollection().countMatches(germanInfantry)).isEqualTo(1);
+    assertThat(berlin.getUnitCollection().countMatches(germanInfantry)).isEqualTo(inBerlin);
   }
 
   private static GameData treatyData() {

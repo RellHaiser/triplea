@@ -64,7 +64,10 @@ public final class Recruitment {
       return false;
     }
     final PlayerAttachment pa = PlayerAttachment.get(player);
-    if (pa == null || pa.isMajorPower() || MinorAlignments.incorporated(data, player)) {
+    if (pa == null
+        || pa.isMajorPower()
+        || pa.isEliminated()
+        || MinorAlignments.incorporated(data, player)) {
       return false;
     }
     if (!pa.isRecruits() && Control.controller(data, player).isEmpty()) {
@@ -239,22 +242,37 @@ public final class Recruitment {
     if (!rolls(data, player)) {
       return;
     }
+    rollOnce(bridge, player, heldSinceTurnStart, "recruitment roll");
+    // e.g. Global War 1936 rule 15.1: the Spanish Republicans' extra roll for the Condor Legion
+    final PlayerAttachment pa = PlayerAttachment.get(player);
+    final int extra = pa.getExtraRecruitmentRolls();
+    if (extra > 0) {
+      bridge.addChange(ChangeFactory.attachmentPropertyChange(pa, 0, "extraRecruitmentRolls"));
+      for (int i = 0; i < extra; i++) {
+        rollOnce(bridge, player, heldSinceTurnStart, "extra recruitment roll");
+      }
+    }
+  }
+
+  private static void rollOnce(
+      final IDelegateBridge bridge,
+      final GamePlayer player,
+      final Predicate<Territory> heldSinceTurnStart,
+      final String which) {
+    final GameData data = bridge.getData();
     final int zones = countedZones(data, player).size();
     if (zones == 0) {
       return;
     }
     final String name = player.getName().replace('_', ' ');
     final int die =
-        bridge.getRandom(
-                data.getDiceSides(), player, DiceType.NONCOMBAT, name + " recruitment roll")
-            + 1;
+        bridge.getRandom(data.getDiceSides(), player, DiceType.NONCOMBAT, name + " " + which) + 1;
     bridge
         .getHistoryWriter()
         .startEvent(
             String.format(
-                "%s recruitment roll: %d; it recruits on %d or less (the land zones it"
-                    + " possesses): %s",
-                name, die, zones, die <= zones ? "it recruits" : "nothing"));
+                "%s %s: %d; it recruits on %d or less (the land zones it possesses): %s",
+                name, which, die, zones, die <= zones ? "it recruits" : "nothing"));
     if (die > zones) {
       return;
     }

@@ -197,8 +197,32 @@ public final class MinorAlignments {
           when == When.TURN_START
               && stepPlayer.equals(major)
               && data.getSequence().getRound() == Integer.parseInt(rule.args().get(0));
+      case "possesses" ->
+          when == When.AFTER_COMBAT
+              && possesses(
+                  data,
+                  rule.args().get(0),
+                  players(data, rule.args().subList(1, rule.args().size())));
       default -> false;
     };
+  }
+
+  /**
+   * Whether the players possess all land zones of one of {@code groups}: groups split by ";", the
+   * zones of a group by "+" (e.g. "London;Gibraltar+Lower Egypt").
+   */
+  private static boolean possesses(
+      final GameState data, final String groups, final List<GamePlayer> players) {
+    for (final String group : groups.split(";")) {
+      final boolean all =
+          java.util.Arrays.stream(group.split("\\+"))
+              .map(n -> data.getMap().getTerritoryOrNull(n.trim()))
+              .allMatch(t -> t != null && players.contains(t.getOwner()));
+      if (all) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static boolean landUnitNextTo(
@@ -226,7 +250,9 @@ public final class MinorAlignments {
       return;
     }
     for (final GamePlayer nation : data.getPlayerList().getPlayers()) {
-      if (incorporated(data, nation)) {
+      // the sides of a civil war Align only once they have won it (e.g. Global War 1936 rule 4.10:
+      // Nationalist or Republican Spain)
+      if (incorporated(data, nation) || (CivilWar.isSide(nation) && !CivilWar.won(nation))) {
         continue;
       }
       for (final Rule rule : rules(nation)) {
@@ -255,6 +281,7 @@ public final class MinorAlignments {
           "after the Combat Phase of " + (stepPlayer == null ? "" : stepPlayer.getName());
       case "adjacentLandUnit" -> "land units next to it";
       case "round" -> "the date";
+      case "possesses" -> "the land zones possessed";
       default -> rule.condition();
     };
   }
