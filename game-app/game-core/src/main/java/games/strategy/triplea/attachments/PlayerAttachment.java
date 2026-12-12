@@ -133,6 +133,9 @@ public class PlayerAttachment extends DefaultAttachment {
   // technology rolls the player has from a treaty's trade, for its next technology step, whatever
   // its income (recorded by the game; Treaties)
   @Getter private int extraTechRolls = 0;
+  // rules 3.4, 3.4.1: on the game end roller, recorded by the game (VictoryPoints): "sudden"
+  // once the game is in Sudden Death, and "round:Alliance" for each roll an Alliance made then
+  private @Nullable List<String> gameEndRolls = null;
   // rule 5.7: the player surrenders by its surrendersWith, surrendersWithout or
   // surrendersWithoutLandZones (Surrender)
   @Getter private boolean surrenders = false;
@@ -646,6 +649,25 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetPassageUsed() {
     passageUsed = null;
+  }
+
+  private void setGameEndRolls(final String value) {
+    if (gameEndRolls == null) {
+      gameEndRolls = new ArrayList<>();
+    }
+    gameEndRolls.add(value.intern());
+  }
+
+  private void setGameEndRolls(final List<String> value) {
+    gameEndRolls = value;
+  }
+
+  public List<String> getGameEndRolls() {
+    return getListProperty(gameEndRolls);
+  }
+
+  private void resetGameEndRolls() {
+    gameEndRolls = null;
   }
 
   private void setSphereOfInfluence(final String value) throws GameParseException {
@@ -1636,6 +1658,13 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setPassageUsed,
                   this::getPassageUsed,
                   this::resetPassageUsed));
+      case "gameEndRolls" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setGameEndRolls,
+                  this::setGameEndRolls,
+                  this::getGameEndRolls,
+                  this::resetGameEndRolls));
       case "annexed" ->
           Optional.of(
               MutableProperty.of(

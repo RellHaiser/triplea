@@ -12,10 +12,12 @@ import games.strategy.engine.stats.ResourceStat;
 import games.strategy.engine.stats.TuvStat;
 import games.strategy.engine.stats.UnitsStat;
 import games.strategy.engine.stats.VictoryCityStat;
+import games.strategy.engine.stats.VictoryPointStat;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.VictoryPoints;
 import games.strategy.triplea.ui.mapdata.MapData;
 import java.awt.GridLayout;
 import java.awt.Image;
@@ -138,6 +140,10 @@ class StatPanel extends JPanel implements GameDataChangeListener {
       // only add the vps in pacific
       if (Properties.getPacificTheater(gameData.getProperties())) {
         statsList.add(new VpStat());
+      }
+      // victory points (e.g. Global War 1936 rules 3.1, 3.2)
+      if (VictoryPoints.inUse(gameData)) {
+        statsList.add(new VictoryPointStat());
       }
       StatPanel.this.stats = statsList.toArray(new IStat[0]);
     }

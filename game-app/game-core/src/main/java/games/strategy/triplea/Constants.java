@@ -93,6 +93,9 @@ public interface Constants {
   String DIPLOMACY_HIT = "Diplomacy Hit";
   String SURRENDERED_SHIPS_CAPTURED_FROM = "Surrendered Ships Captured From";
   String PASSAGES = "Passages";
+  String GAME_END_ROLLS = "Game End Rolls";
+  String GAME_END_ROLLER = "Game End Roller";
+  String GAME_END_CAPITALS = "Game End Capitals";
   String DIPLOMACY_SUPPLY_STAGE = "Diplomacy Supply Stage";
   String CONTROL_RELATIONSHIP = "Control Relationship";
   String DIPLOMACY_INCOME_STAGE = "Diplomacy Income Stage";

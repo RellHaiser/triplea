@@ -106,6 +106,7 @@ import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.Treaties;
 import games.strategy.triplea.delegate.UndoableMove;
 import games.strategy.triplea.delegate.UndoablePlacement;
+import games.strategy.triplea.delegate.VictoryPoints;
 import games.strategy.triplea.delegate.WarByMove;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.BattleTracker;
@@ -128,6 +129,7 @@ import games.strategy.triplea.delegate.power.calculator.CombatValueBuilder;
 import games.strategy.triplea.delegate.power.calculator.PowerStrengthAndRolls;
 import games.strategy.triplea.odds.calculator.AggregateResults;
 import games.strategy.triplea.odds.calculator.ConcurrentBattleCalculator;
+import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.ui.mapdata.MapData;
 import games.strategy.triplea.util.TuvCostsCalculator;
 import java.io.IOException;
@@ -156,6 +158,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mockito.Mockito;
+import org.sonatype.goodies.prefs.memory.MemoryPreferences;
 import org.triplea.java.collections.IntegerMap;
 import org.triplea.util.Tuple;
 
@@ -8248,6 +8251,89 @@ class Gw1936SmokeTest {
   private static void setIncome(final GameData data, final GamePlayer player, final int income) {
     setShortfall(data, player.getName(), 0);
     setShortfall(data, player.getName(), StagedTechnology.income(data, player) - income);
+  }
+
+  /**
+   * Rules 3.1 to 3.4.1: victory cities score for nations at war with a Major Power; from July 1944
+   * the game end die roll, less 1 for each Enemy-possessed Major Power Capital, ends the game for
+   * the leading Alliance; a tie for first goes into Sudden Death.
+   */
+  @Test
+  void victoryPointsAndTheGameEnd() {
+    ClientSetting.setPreferences(new MemoryPreferences());
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(VictoryPoints.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = data.getPlayerList().getPlayerId("France");
+    final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+    final Map<String, Integer> before = VictoryPoints.byAlliance(data);
+    assertThat(before).containsOnlyKeys("Allies", "Axis", "Comintern");
+    // Berlin and Paris score once Germany and France are at war
+    assertThat(VictoryPoints.of(data, germany)).isZero();
+    declareWar(data, germany, france);
+    assertThat(VictoryPoints.of(data, germany)).isEqualTo(1);
+    assertThat(VictoryPoints.of(data, france)).isEqualTo(1);
+    assertThat(VictoryPoints.byAlliance(data).get("Axis")).isEqualTo(before.get("Axis") + 1);
+    // the game end die roll, from July 1944
+    assertThat(VictoryPoints.target(data, 16)).isEmpty();
+    assertThat(VictoryPoints.target(data, 17)).hasValue(1);
+    assertThat(VictoryPoints.target(data, 20)).hasValue(5);
+    assertThat(VictoryPoints.target(data, 30)).hasValue(6);
+    // Paris, Enemy-possessed, lowers the roll
+    final Territory paris = territory(data, "Paris");
+    data.performChange(ChangeFactory.changeOwner(paris, germany));
+    assertThat(VictoryPoints.capitalsLost(data)).containsExactly(paris);
+    assertThat(VictoryPoints.of(data, germany)).isEqualTo(2);
+    assertThat(VictoryPoints.of(data, france)).isZero();
+    final Map<String, Integer> now = VictoryPoints.byAlliance(data);
+    assertThat(now.get("Axis")).isGreaterThan(Math.max(now.get("Allies"), now.get("Comintern")));
+
+    data.getSequence().setRoundAndStep(16, "Collect Income", usa);
+    final IDelegateBridge early = bridge(data, usa, 0);
+    VictoryPoints.endOfRound(early);
+    verify(early, never()).getRandom(anyInt(), any(), any(), anyString());
+    data.getSequence().setRoundAndStep(17, "Collect Income", usa);
+    final IDelegateBridge three = bridge(data, usa, 0);
+    when(three.getRandom(anyInt(), any(), any(), anyString())).thenReturn(2);
+    VictoryPoints.endOfRound(three);
+    assertThat(data.getEndRoundDelegate().isGameOver()).isFalse();
+    final IDelegateBridge two = bridge(data, usa, 0);
+    when(two.getRandom(anyInt(), any(), any(), anyString())).thenReturn(1);
+    VictoryPoints.endOfRound(two);
+    assertThat(data.getEndRoundDelegate().isGameOver()).isTrue();
+    assertThat(data.getEndRoundDelegate().getWinners()).contains(germany).doesNotContain(usa);
+
+    // a tie for first: Sudden Death, then the leading Alliance's roll at the end of a Player Turn
+    final GameData tied = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany2 = tied.getPlayerList().getPlayerId("Germany");
+    final GamePlayer usa2 = tied.getPlayerList().getPlayerId("USA");
+    for (final Territory t : tied.getMap().getTerritories()) {
+      if (Matches.territoryIsVictoryCity().test(t)) {
+        tied.performChange(ChangeFactory.changeOwner(t, tied.getPlayerList().getNullPlayer()));
+      }
+    }
+    tied.getSequence().setRoundAndStep(17, "Collect Income", usa2);
+    VictoryPoints.endOfRound(bridge(tied, usa2, 0));
+    assertThat(VictoryPoints.inSuddenDeath(tied)).isTrue();
+    assertThat(tied.getEndRoundDelegate().isGameOver()).isFalse();
+    final IDelegateBridge stillTied = bridge(tied, germany2, 0);
+    VictoryPoints.endOfPlayerTurn(stillTied, germany2);
+    verify(stillTied, never()).getRandom(anyInt(), any(), any(), anyString());
+    tied.performChange(ChangeFactory.changeOwner(territory(tied, "Berlin"), germany2));
+    declareWar(tied, germany2, tied.getPlayerList().getPlayerId("France"));
+    final IDelegateBridge miss = bridge(tied, germany2, 0);
+    when(miss.getRandom(anyInt(), any(), any(), anyString())).thenReturn(5);
+    VictoryPoints.endOfPlayerTurn(miss, germany2);
+    assertThat(tied.getEndRoundDelegate().isGameOver()).isFalse();
+    // once per Calendar Turn, and no end of round roll in Sudden Death
+    final IDelegateBridge again = bridge(tied, germany2, 0);
+    VictoryPoints.endOfPlayerTurn(again, germany2);
+    VictoryPoints.endOfRound(again);
+    verify(again, never()).getRandom(anyInt(), any(), any(), anyString());
+    tied.getSequence().setRoundAndStep(18, "Collect Income", germany2);
+    VictoryPoints.endOfPlayerTurn(bridge(tied, germany2, 0), germany2);
+    assertThat(tied.getEndRoundDelegate().isGameOver()).isTrue();
+    assertThat(tied.getEndRoundDelegate().getWinners()).contains(germany2);
   }
 
   private static GameData treatyData() {

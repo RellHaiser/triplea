@@ -46,6 +46,8 @@ public class EndRoundDelegate extends BaseTripleADelegate {
     if (gameOver) {
       return;
     }
+    // victory points and the game end die roll (e.g. Global War 1936 rule 3.4)
+    VictoryPoints.endOfRound(bridge);
     String victoryMessage;
     final GameState data = getData();
     if (Properties.getPacificTheater(getData().getProperties())) {

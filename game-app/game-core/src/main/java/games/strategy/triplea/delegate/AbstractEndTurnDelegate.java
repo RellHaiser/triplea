@@ -267,6 +267,8 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
         && !pa.getGiveUnitControl().isEmpty()) {
       changeUnitOwnership(bridge);
     }
+    // rule 3.4.1: in Sudden Death, a leading Alliance's game end die roll
+    VictoryPoints.endOfPlayerTurn(bridge, bridge.getGamePlayer());
     needToInitialize = false;
     showEndTurnReport(endTurnReport.toString());
   }

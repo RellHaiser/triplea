@@ -247,6 +247,25 @@ public final class Properties implements Constants {
   }
 
   /**
+   * Victory points and the game end die roll (e.g. Global War 1936 rules 3.1 to 3.4.1):
+   * "round:number,..." from each round on, the game ends on a modified roll of the number or less.
+   * Empty (the default): off.
+   */
+  public static String getGameEndRolls(final GameProperties properties) {
+    return properties.get(GAME_END_ROLLS, "");
+  }
+
+  /** The player that makes the game end die roll after its turn. */
+  public static String getGameEndRoller(final GameProperties properties) {
+    return properties.get(GAME_END_ROLLER, "");
+  }
+
+  /** "Zone:Zone:...": each of these possessed by an Enemy of its original owner lowers the roll. */
+  public static String getGameEndCapitals(final GameProperties properties) {
+    return properties.get(GAME_END_CAPITALS, "");
+  }
+
+  /**
    * Diplomacy (e.g. Global War 1936 rule 8.8), with Supply Paths: the die roll that moves a Major
    * Power's relationship with a neutral player a stage up; 0 for no diplomacy. See Diplomacy.
    */
