@@ -10,6 +10,7 @@ import games.strategy.engine.message.RemoteActionCode;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
+import games.strategy.triplea.delegate.data.RecruitmentOption;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -242,6 +243,18 @@ public interface Player extends IRemote {
    */
   @RemoteActionCode(33)
   int chooseGift(String question, List<String> nations);
+
+  /**
+   * Global War 1936 rule 12.7: what {@code nation}'s successful recruitment roll gives, one of
+   * {@code options}; for units, with the land zone each goes to ({@link
+   * RecruitmentOption#placing}).
+   *
+   * @return the chosen option, or null for nothing.
+   */
+  @RemoteActionCode(34)
+  @Nullable
+  RecruitmentOption chooseRecruitment(
+      GamePlayer nation, String question, List<RecruitmentOption> options);
 
   @RemoteActionCode(7)
   Collection<Unit> getNumberOfFightersToMoveToNewCarrier(

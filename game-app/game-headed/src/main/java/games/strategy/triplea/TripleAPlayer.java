@@ -28,6 +28,7 @@ import games.strategy.triplea.delegate.data.BattleListing;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.delegate.data.FightBattleDetails;
+import games.strategy.triplea.delegate.data.RecruitmentOption;
 import games.strategy.triplea.delegate.data.TechResults;
 import games.strategy.triplea.delegate.data.TechRoll;
 import games.strategy.triplea.delegate.remote.IAbstractForumPosterDelegate;
@@ -865,6 +866,67 @@ public class TripleAPlayer extends AbstractBasePlayer {
                     }))
         .result
         .orElse(-1);
+  }
+
+  @Override
+  public @Nullable RecruitmentOption chooseRecruitment(
+      final GamePlayer nation, final String question, final List<RecruitmentOption> options) {
+    if (options.isEmpty() || getPlayerBridge().isGameOver()) {
+      return null;
+    }
+    final String title = "Recruitment: " + nation.getName().replace('_', ' ');
+    return Interruptibles.awaitResult(
+            () ->
+                SwingAction.invokeAndWaitResult(
+                    () -> {
+                      final Object chosen =
+                          JOptionPane.showInputDialog(
+                              ui,
+                              question,
+                              title,
+                              JOptionPane.QUESTION_MESSAGE,
+                              null,
+                              options.toArray(),
+                              options.get(0));
+                      if (!(chosen instanceof RecruitmentOption option)) {
+                        return null;
+                      }
+                      if (option.getKind() != RecruitmentOption.Kind.UNITS) {
+                        return option;
+                      }
+                      // rule 12.7: each unit to a land zone of its own choosing
+                      final List<String> names =
+                          option.getZones().stream().map(Territory::getName).toList();
+                      final List<Territory> where = new ArrayList<>();
+                      for (int i = 0; i < option.getCount(); i++) {
+                        final Object zone =
+                            JOptionPane.showInputDialog(
+                                ui,
+                                "Where does "
+                                    + (option.getCount() > 1 ? "unit " + (i + 1) + " of " : "")
+                                    + option.describe()
+                                    + " go?",
+                                title,
+                                JOptionPane.QUESTION_MESSAGE,
+                                null,
+                                names.toArray(),
+                                names.get(
+                                    option
+                                        .getZones()
+                                        .indexOf(
+                                            where.isEmpty()
+                                                ? option.getZones().get(0)
+                                                : where.get(0))));
+                        final int index = zone == null ? -1 : names.indexOf(zone);
+                        where.add(
+                            index >= 0
+                                ? option.getZones().get(index)
+                                : where.isEmpty() ? option.getZones().get(0) : where.get(0));
+                      }
+                      return option.placing(where);
+                    }))
+        .result
+        .orElse(null);
   }
 
   @Override

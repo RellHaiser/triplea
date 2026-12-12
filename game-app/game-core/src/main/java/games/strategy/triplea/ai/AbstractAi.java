@@ -11,6 +11,7 @@ import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.pro.util.ProPortAttacks;
+import games.strategy.triplea.ai.pro.util.ProRecruitment;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
@@ -27,6 +28,7 @@ import games.strategy.triplea.delegate.battle.IBattle.BattleType;
 import games.strategy.triplea.delegate.data.BattleListing;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
+import games.strategy.triplea.delegate.data.RecruitmentOption;
 import games.strategy.triplea.delegate.remote.IAbstractForumPosterDelegate;
 import games.strategy.triplea.delegate.remote.IAbstractPlaceDelegate;
 import games.strategy.triplea.delegate.remote.IBattleDelegate;
@@ -373,6 +375,13 @@ public abstract class AbstractAi extends AbstractBasePlayer {
   @Override
   public int chooseGift(final String question, final List<String> nations) {
     return -1;
+  }
+
+  /** Rule 12.7: see {@link ProRecruitment}. */
+  @Override
+  public @Nullable RecruitmentOption chooseRecruitment(
+      final GamePlayer nation, final String question, final List<RecruitmentOption> options) {
+    return ProRecruitment.choose(nation.getData(), nation, options);
   }
 
   /** Aligns no nation of its choice. */

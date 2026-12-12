@@ -93,6 +93,10 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
       ShipCrews.reinforce(bridge, bridge.getGamePlayer());
       InPort.rollForCapturedShips(bridge, bridge.getGamePlayer());
     }
+    // then the recruitment roll of a Controlled Minor Power (e.g. Global War 1936 rule 12.7)
+    if (Recruitment.inUse(getData())) {
+      Recruitment.roll(bridge, bridge.getGamePlayer(), t -> !wasConquered(t));
+    }
     super.end();
     doAfterEnd();
   }

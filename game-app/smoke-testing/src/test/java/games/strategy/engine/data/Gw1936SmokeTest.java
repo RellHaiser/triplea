@@ -1,5 +1,8 @@
 package games.strategy.engine.data;
 
+import games.strategy.triplea.ai.pro.util.ProRecruitment;
+import games.strategy.triplea.delegate.data.RecruitmentOption;
+import games.strategy.triplea.delegate.Recruitment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -8334,6 +8337,139 @@ class Gw1936SmokeTest {
     VictoryPoints.endOfPlayerTurn(bridge(tied, germany2, 0), germany2);
     assertThat(tied.getEndRoundDelegate().isGameOver()).isTrue();
     assertThat(tied.getEndRoundDelegate().getWinners()).contains(germany2);
+  }
+
+  @Test
+  void recruitmentRolls() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Recruitment.inUse(data), "the full map only");
+    final GamePlayer siam = data.getPlayerList().getPlayerId("Siam");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer finland = data.getPlayerList().getPlayerId("Finland");
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer ccp = data.getPlayerList().getPlayerId("CCP");
+    final GamePlayer vichy = data.getPlayerList().getPlayerId("Vichy");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer nationalists = data.getPlayerList().getPlayerId("Spanish_Nationalists");
+    // Controlled Minor Powers roll; Major Powers and nations not Controlled do not
+    assertThat(Recruitment.rolls(data, siam)).isTrue();
+    assertThat(Recruitment.rolls(data, ccp)).isTrue();
+    assertThat(Recruitment.rolls(data, japan)).isFalse();
+    assertThat(Recruitment.rolls(data, finland)).isFalse();
+    // Finland: only while Controlled and at war with USSR (rule 6.4)
+    data.performChange(Control.change(data, finland, germany));
+    assertThat(Recruitment.rolls(data, finland)).isFalse();
+    declareWar(data, finland, ussr);
+    assertThat(Recruitment.rolls(data, finland)).isTrue();
+
+    // offshore land zones do not count; mainland conquests do
+    final Territory siamZone = territory(data, "Siam");
+    final Territory malaya = territory(data, "British Malaya");
+    assertThat(Recruitment.countedZones(data, siam)).containsExactly(siamZone);
+    data.performChange(ChangeFactory.changeOwner(malaya, siam));
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Hainan"), siam));
+    assertThat(Recruitment.countedZones(data, siam)).containsExactly(malaya, siamZone);
+    // the Spanish factions count all their land zones, islands and Africa too
+    assertThat(Recruitment.countedZones(data, nationalists)).hasSize(5);
+    // Vichy: Corsica is in its Home Country; a Foreign Legion, only where there is an IPP value
+    final Territory corsica = territory(data, "Corsica");
+    final Territory southernFrance = territory(data, "Southern France");
+    data.performChange(ChangeFactory.changeOwner(corsica, vichy));
+    data.performChange(ChangeFactory.changeOwner(southernFrance, vichy));
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Cyprus"), vichy));
+    assertThat(Recruitment.countedZones(data, vichy)).containsExactly(corsica, southernFrance);
+    assertThat(Recruitment.units(data, vichy).keySet())
+        .extracting(UnitType::getName)
+        .containsExactly("foreign_legion");
+    assertThat(Recruitment.placeableZones(data, vichy, t -> true))
+        .contains(southernFrance)
+        .allMatch(t -> TerritoryAttachment.getProduction(t) > 0);
+
+    // the options: units where it has possessed land zones since the start of the turn, the
+    // advance of a ship on its build queue, the repair of a facility
+    final UnitType queued =
+        data.getUnitTypeList().stream()
+            .filter(t -> t.getUnitAttachment().getNextBuildStage() != null)
+            .filter(t -> !t.getUnitAttachment().isInfrastructure())
+            .min(Comparator.comparing(UnitType::getName))
+            .orElseThrow();
+    final Unit ship = queued.create(siam);
+    data.performChange(ChangeFactory.addUnits(siam, List.of(ship)));
+    final Unit factory = data.getUnitTypeList().getUnitTypeOrThrow("factory_minor").create(siam);
+    data.performChange(ChangeFactory.addUnits(siamZone, List.of(factory)));
+    data.performChange(
+        ChangeFactory.bombingUnitDamage(
+            IntegerMap.of(Map.of(factory, 2)), List.of(siamZone)));
+    final List<RecruitmentOption> options =
+        Recruitment.options(data, siam, t -> !t.equals(malaya));
+    assertThat(options)
+        .extracting(RecruitmentOption::getKind)
+        .containsExactly(
+            RecruitmentOption.Kind.UNITS,
+            RecruitmentOption.Kind.UNITS,
+            RecruitmentOption.Kind.SHIP,
+            RecruitmentOption.Kind.REPAIR);
+    assertThat(options.get(0).describe()).isEqualTo("1 infantry");
+    assertThat(options.get(1).getCount()).isEqualTo(2);
+    // offshore Hainan does not count for the roll, but recruits may go there
+    assertThat(options.get(0).getZones()).containsExactly(territory(data, "Hainan"), siamZone);
+    // CCP: units only, in Chinese Home Country
+    assertThat(Recruitment.options(data, ccp, t -> true))
+        .allMatch(o -> o.getKind() == RecruitmentOption.Kind.UNITS)
+        .allMatch(o -> o.getZones().equals(List.of(territory(data, "Shensi"))));
+
+    // a roll above the land zones counted gives nothing
+    final Player remote = mock(Player.class);
+    final IDelegateBridge miss = bridge(data, siam, 0);
+    when(miss.getRemotePlayer(any())).thenReturn(remote);
+    when(miss.getRandom(anyInt(), any(), any(), anyString())).thenReturn(2);
+    Recruitment.roll(miss, siam, t -> true);
+    verify(remote, never()).chooseRecruitment(any(), anyString(), any());
+    // at or under: 2 Militia, one in each of two land zones
+    final IDelegateBridge hit = bridge(data, siam, 0);
+    when(hit.getRemotePlayer(any())).thenReturn(remote);
+    when(hit.getRandom(anyInt(), any(), any(), anyString())).thenReturn(1);
+    when(remote.chooseRecruitment(any(), anyString(), any()))
+        .thenAnswer(
+            invocation -> {
+              final List<RecruitmentOption> offered = invocation.getArgument(2);
+              return offered.get(1).placing(List.of(siamZone, malaya));
+            });
+    final Predicate<Unit> militia =
+        u -> u.getType().getName().equals("militia") && u.isOwnedBy(siam);
+    final int inSiam = siamZone.getUnitCollection().countMatches(militia);
+    Recruitment.roll(hit, siam, t -> true);
+    assertThat(siamZone.getUnitCollection().countMatches(militia)).isEqualTo(inSiam + 1);
+    assertThat(malaya.getUnitCollection().countMatches(militia)).isEqualTo(1);
+    // an answer not offered gets the first option, in its first land zone
+    assertThat(
+            Recruitment.valid(
+                options, options.get(0).placing(List.of(territory(data, "Burma")))))
+        .satisfies(o -> assertThat(o.getCount()).isEqualTo(1))
+        .satisfies(o -> assertThat(o.getZones()).containsExactly(territory(data, "Hainan")));
+    // the ship advances a stage; the facility is fully repaired
+    final IDelegateBridge take = bridge(data, siam, 0);
+    Recruitment.take(take, siam, options.get(2));
+    assertThat(siam.getUnitCollection().getUnits())
+        .extracting(Unit::getType)
+        .contains(queued.getUnitAttachment().getNextBuildStage())
+        .doesNotContain(queued);
+    Recruitment.take(take, siam, options.get(3));
+    assertThat(factory.getUnitDamage()).isZero();
+
+    // the AI: units, the most where an enemy is beside
+    final RecruitmentOption quiet = ProRecruitment.choose(data, siam, options);
+    assertThat(quiet.getKind()).isEqualTo(RecruitmentOption.Kind.UNITS);
+    assertThat(quiet.getCount()).isEqualTo(1);
+    declareWar(data, siam, britain);
+    data.performChange(
+        ChangeFactory.addUnits(
+            territory(data, "Burma"), List.of(data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(britain))));
+    final RecruitmentOption threatened = ProRecruitment.choose(data, siam, options);
+    assertThat(threatened.getCount()).isEqualTo(2);
+    // Siam, beside Burma, rather than Hainan
+    assertThat(threatened.getZones()).containsExactly(siamZone, siamZone);
   }
 
   private static GameData treatyData() {

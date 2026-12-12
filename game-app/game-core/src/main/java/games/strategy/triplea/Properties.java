@@ -266,6 +266,22 @@ public final class Properties implements Constants {
   }
 
   /**
+   * Recruitment rolls (e.g. Global War 1936 rule 12.7): Controlled Minor Powers roll in their Place
+   * Units Phase. See Recruitment.
+   */
+  public static boolean getRecruitmentRolls(final GameProperties properties) {
+    return properties.get(RECRUITMENT_ROLLS, false);
+  }
+
+  /**
+   * Recruitment rolls: what a successful roll may give, "type" or "type*count" joined by ":" (e.g.
+   * "infantry:militia*2"); a nation's PlayerAttachment recruitmentUnits replaces it.
+   */
+  public static String getRecruitmentUnits(final GameProperties properties) {
+    return properties.get(RECRUITMENT_UNITS, "");
+  }
+
+  /**
    * Diplomacy (e.g. Global War 1936 rule 8.8), with Supply Paths: the die roll that moves a Major
    * Power's relationship with a neutral player a stage up; 0 for no diplomacy. See Diplomacy.
    */

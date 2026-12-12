@@ -136,6 +136,23 @@ public class PlayerAttachment extends DefaultAttachment {
   // rules 3.4, 3.4.1: on the game end roller, recorded by the game (VictoryPoints): "sudden"
   // once the game is in Sudden Death, and "round:Alliance" for each roll an Alliance made then
   private @Nullable List<String> gameEndRolls = null;
+  // rule 12.7: makes recruitment rolls without Control by rule 4.5 (a Minor Power its
+  // scenario's controller plays, or one its national sheet gives them, e.g. CCP); others make
+  // them only while Controlled. Never a Major Power (Recruitment)
+  @Getter private boolean recruits = false;
+  // rule 12.7: what a recruitment roll may give, "type" or "type*count", instead of the
+  // game property Recruitment Units (e.g. Vichy's Foreign Legion)
+  private @Nullable List<String> recruitmentUnits = null;
+  // rule 12.7: its recruits go only to land zones with an IPP value (Vichy)
+  @Getter private boolean recruitmentNeedsValue = false;
+  // rule 12.7: counts all its land zones, offshore ones too (e.g. the Spanish factions)
+  @Getter private boolean recruitmentCountsAllZones = false;
+  // rule 12.7: makes recruitment rolls only while at war with this player (e.g. Finland, USSR)
+  @Getter private @Nullable String recruitmentAtWarWith = null;
+  // rule 12.7: a recruitment roll gives only units, no ship advance or facility repair (CCP)
+  @Getter private boolean recruitmentUnitsOnly = false;
+  // rule 12.7: its recruits go only to land zones of its Home Country (CCP)
+  @Getter private boolean recruitmentInHomeCountry = false;
   // rule 5.7: the player surrenders by its surrendersWith, surrendersWithout or
   // surrendersWithoutLandZones (Surrender)
   @Getter private boolean surrenders = false;
@@ -649,6 +666,55 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetPassageUsed() {
     passageUsed = null;
+  }
+
+  private void setRecruits(final Boolean value) {
+    recruits = value;
+  }
+
+  private void setRecruitmentUnits(final String value) {
+    if (recruitmentUnits == null) {
+      recruitmentUnits = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      recruitmentUnits.add(s.intern());
+    }
+  }
+
+  private void setRecruitmentUnits(final List<String> value) {
+    recruitmentUnits = value;
+  }
+
+  public List<String> getRecruitmentUnits() {
+    return getListProperty(recruitmentUnits);
+  }
+
+  private void resetRecruitmentUnits() {
+    recruitmentUnits = null;
+  }
+
+  private void setRecruitmentNeedsValue(final Boolean value) {
+    recruitmentNeedsValue = value;
+  }
+
+  private void setRecruitmentCountsAllZones(final Boolean value) {
+    recruitmentCountsAllZones = value;
+  }
+
+  private void setRecruitmentAtWarWith(final String value) {
+    recruitmentAtWarWith = value.intern();
+  }
+
+  private void resetRecruitmentAtWarWith() {
+    recruitmentAtWarWith = null;
+  }
+
+  private void setRecruitmentUnitsOnly(final Boolean value) {
+    recruitmentUnitsOnly = value;
+  }
+
+  private void setRecruitmentInHomeCountry(final Boolean value) {
+    recruitmentInHomeCountry = value;
   }
 
   private void setGameEndRolls(final String value) {
@@ -1658,6 +1724,51 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setPassageUsed,
                   this::getPassageUsed,
                   this::resetPassageUsed));
+      case "recruits" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool, this::setRecruits, this::isRecruits, () -> false));
+      case "recruitmentUnits" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setRecruitmentUnits,
+                  this::setRecruitmentUnits,
+                  this::getRecruitmentUnits,
+                  this::resetRecruitmentUnits));
+      case "recruitmentNeedsValue" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setRecruitmentNeedsValue,
+                  this::isRecruitmentNeedsValue,
+                  () -> false));
+      case "recruitmentCountsAllZones" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setRecruitmentCountsAllZones,
+                  this::isRecruitmentCountsAllZones,
+                  () -> false));
+      case "recruitmentAtWarWith" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setRecruitmentAtWarWith,
+                  this::getRecruitmentAtWarWith,
+                  this::resetRecruitmentAtWarWith));
+      case "recruitmentUnitsOnly" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setRecruitmentUnitsOnly,
+                  this::isRecruitmentUnitsOnly,
+                  () -> false));
+      case "recruitmentInHomeCountry" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setRecruitmentInHomeCountry,
+                  this::isRecruitmentInHomeCountry,
+                  () -> false));
       case "gameEndRolls" ->
           Optional.of(
               MutableProperty.of(
