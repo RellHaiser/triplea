@@ -555,7 +555,7 @@ final class ProTechAi {
       }
     }
     for (final Unit u : unitDistance.keySet()) {
-      if ((lz != null) || (ac != null && Matches.unitCanLandOnCarrier().test(u))) {
+      if ((lz != null) || (ac != null && Matches.unitCanLandOnAnyCarrier().test(u))) {
         units.add(u);
       }
     }

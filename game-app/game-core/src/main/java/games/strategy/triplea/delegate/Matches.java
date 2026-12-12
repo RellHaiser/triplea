@@ -579,6 +579,11 @@ public final class Matches {
     return unit -> unit.getUnitAttachment().getCarrierCost() != -1;
   }
 
+  /** Without aircraft that land only on certain carriers (landsOnlyOn). */
+  public static Predicate<Unit> unitCanLandOnAnyCarrier() {
+    return unit -> unit.getUnitAttachment().getAnyCarrierCost() != -1;
+  }
+
   public static Predicate<Unit> unitIsCarrier() {
     return unit -> unit.getUnitAttachment().getCarrierCapacity() != -1;
   }

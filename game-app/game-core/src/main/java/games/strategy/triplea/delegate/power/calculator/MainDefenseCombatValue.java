@@ -5,6 +5,8 @@ import games.strategy.engine.data.GameSequence;
 import games.strategy.engine.data.TerritoryEffect;
 import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.RulesAttachment;
+import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
 import java.util.ArrayList;
@@ -72,7 +74,8 @@ class MainDefenseCombatValue implements CombatValue {
         TerritoryEffectHelper.withBorderEffects(territoryEffects, attackerBorderEffects.values()),
         strengthSupportFromFriends.copy(),
         strengthSupportFromEnemies.copy(),
-        CombatModifiers.onlyHighest(gameSequence));
+        CombatModifiers.onlyHighest(gameSequence),
+        enemyUnits);
   }
 
   @Override
@@ -153,6 +156,7 @@ class MainDefenseCombatValue implements CombatValue {
     AvailableSupports supportFromFriends;
     AvailableSupports supportFromEnemies;
     boolean onlyHighestModifiers;
+    Collection<Unit> enemyUnits;
 
     MainDefenseStrength(
         final GameSequence gameSequence,
@@ -166,12 +170,24 @@ class MainDefenseCombatValue implements CombatValue {
           territoryEffects,
           supportFromFriends,
           supportFromEnemies,
-          false);
+          false,
+          List.of());
+    }
+
+    /** The unit's defense; naval transports may have more against submarines (technology). */
+    private int getDefense(final Unit unit) {
+      final UnitAttachment ua = unit.getUnitAttachment();
+      final int defense = ua.getDefense(unit.getOwner());
+      return ua.isSea()
+              && ua.getTransportCapacity() > 0
+              && enemyUnits.stream().anyMatch(AirPatrol::isSubmarine)
+          ? Math.max(defense, AirPatrol.defenseAgainstSubmarines(unit))
+          : defense;
     }
 
     @Override
     public StrengthValue getStrength(final Unit unit) {
-      int strength = unit.getUnitAttachment().getDefense(unit.getOwner());
+      int strength = getDefense(unit);
       boolean allowFriendly = true;
       if (isFirstTurnLimitedRoll(unit.getOwner())) {
         // if first turn is limited, the strength is a max of 1 and no friendly support

@@ -914,7 +914,7 @@ class ProNonCombatMoveAi {
 
       // Set non-air units in territories
       for (final Unit unit : sortedUnitMoveOptions.keySet()) {
-        if (Matches.unitCanLandOnCarrier().test(unit) || addedUnits.contains(unit)) {
+        if (Matches.unitCanLandOnAnyCarrier().test(unit) || addedUnits.contains(unit)) {
           continue;
         }
         Territory maxWinTerritory = null;
@@ -1830,7 +1830,7 @@ class ProNonCombatMoveAi {
       // Move air units to defend transports
       for (final Iterator<Unit> it = currentUnitMoveMap.keySet().iterator(); it.hasNext(); ) {
         final Unit u = it.next();
-        if (!Matches.unitCanLandOnCarrier().test(u)) {
+        if (!Matches.unitCanLandOnAnyCarrier().test(u)) {
           continue;
         }
         for (final Territory t : currentUnitMoveMap.get(u)) {

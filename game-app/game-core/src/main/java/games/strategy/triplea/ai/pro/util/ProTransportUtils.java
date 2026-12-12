@@ -285,7 +285,7 @@ public final class ProTransportUtils {
     final List<Unit> airThatCantLand = new ArrayList<>();
     for (final Unit airUnit : airUnits) {
       final UnitAttachment ua = airUnit.getUnitAttachment();
-      final int cost = ua.getCarrierCost();
+      final int cost = ua.getAnyCarrierCost();
       if (cost != -1) {
         if (cost <= capacity) {
           capacity -= cost;
@@ -312,7 +312,7 @@ public final class ProTransportUtils {
     airUnits.add(newUnit);
     for (final Unit airUnit : airUnits) {
       final UnitAttachment ua = airUnit.getUnitAttachment();
-      final int cost = ua.getCarrierCost();
+      final int cost = ua.getAnyCarrierCost();
       if (cost != -1) {
         capacity -= cost;
       }
@@ -348,7 +348,7 @@ public final class ProTransportUtils {
         CollectionUtils.getMatches(ownedNearbyUnits, ProMatches.unitIsOwnedAir(player));
     for (final Unit airUnit : airUnits) {
       final UnitAttachment ua = airUnit.getUnitAttachment();
-      final int cost = ua.getCarrierCost();
+      final int cost = ua.getAnyCarrierCost();
       if (cost != -1) {
         capacity -= cost;
       }
@@ -369,7 +369,7 @@ public final class ProTransportUtils {
         CollectionUtils.getMatches(units, ProMatches.unitIsOwnedAir(player));
     for (final Unit airUnit : airUnits) {
       final UnitAttachment ua = airUnit.getUnitAttachment();
-      final int cost = ua.getCarrierCost();
+      final int cost = ua.getAnyCarrierCost();
       if (cost != -1) {
         capacity -= cost;
       }
@@ -387,7 +387,7 @@ public final class ProTransportUtils {
   public static List<Unit> interleaveUnitsCarriersAndPlanes(
       final List<Unit> units, final int planesThatDontNeedToLand) {
     if (units.stream().noneMatch(Matches.unitIsCarrier())
-        || units.stream().noneMatch(Matches.unitCanLandOnCarrier())) {
+        || units.stream().noneMatch(Matches.unitCanLandOnAnyCarrier())) {
       return units;
     }
 
@@ -403,7 +403,7 @@ public final class ProTransportUtils {
     for (int i = result.size() - 1; i >= 0; i--) {
       final Unit unit = result.get(i);
       final UnitAttachment ua = unit.getUnitAttachment();
-      if (ua.getCarrierCost() > 0 || i == 0) { // If this is a plane or last unit
+      if (ua.getAnyCarrierCost() > 0 || i == 0) { // If this is a plane or last unit
         // If we haven't ignored enough trailing planes and not last unit
         if (processedPlaneCount < planesThatDontNeedToLand && i > 0) {
           processedPlaneCount++; // Increase number of trailing planes ignored
@@ -425,8 +425,8 @@ public final class ProTransportUtils {
               i + 1; // Tell the code to insert carrier to the right of this plane
           spaceLeftOnSeekedCarrier = seekedCarrier.getUnitAttachment().getCarrierCapacity();
         }
-        if (ua.getCarrierCost() > 0) {
-          spaceLeftOnSeekedCarrier -= ua.getCarrierCost();
+        if (ua.getAnyCarrierCost() > 0) {
+          spaceLeftOnSeekedCarrier -= ua.getAnyCarrierCost();
         }
 
         // If the carrier has been filled or overflowed or last unit
@@ -479,7 +479,7 @@ public final class ProTransportUtils {
             for (int i2 = i; i2 < carrierPlaceLocation; i2++) {
               final Unit unit2 = result.get(i2);
               final UnitAttachment ua2 = unit2.getUnitAttachment();
-              if (ua2.getCarrierCost() > 0) {
+              if (ua2.getAnyCarrierCost() > 0) {
                 planesBetweenHereAndCarrier.add(unit2);
               }
             }

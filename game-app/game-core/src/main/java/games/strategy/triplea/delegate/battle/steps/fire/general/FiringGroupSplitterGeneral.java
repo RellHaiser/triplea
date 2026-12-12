@@ -45,6 +45,8 @@ public class FiringGroupSplitterGeneral
     implements Function<BattleState, Collection<FiringGroup>>, Serializable {
   private static final long serialVersionUID = -8563922735558824822L;
 
+  private static final String AIR_SUPERIORITY = "air superiority";
+
   public enum Type {
     NORMAL,
     FIRST_STRIKE
@@ -84,15 +86,77 @@ public class FiringGroupSplitterGeneral
                     Matches.unitIsOwnedBy(battleState.getPlayer(side)))
                 .build());
 
+    final List<FiringGroup> out = new ArrayList<>();
     if (battleState.getBattleSite().isWater()) {
+      out.addAll(transportsAgainstSubmarines(canFire, enemyCombatants, battleState.isReaction()));
       final List<FiringGroup> patrolGroups =
           groupsWithAirPatrols(canFire, enemyCombatants, battleState.isReaction());
       if (!patrolGroups.isEmpty()) {
-        return patrolGroups;
+        out.addAll(patrolGroups);
+        return withAirSuperiority(battleState, out);
       }
       canFire.removeIf(u -> u.getUnitAttachment().isHitsOnlySubsAndTransports());
     }
-    return groups(groupName, canFire, enemyCombatants);
+    out.addAll(groups(groupName, canFire, enemyCombatants));
+    return withAirSuperiority(battleState, out);
+  }
+
+  /**
+   * In the first round, units with air superiority fire on their own where they can hit enemy
+   * aircraft, as these are their first casualties. The name puts them before the other units.
+   */
+  private List<FiringGroup> withAirSuperiority(
+      final BattleState battleState, final List<FiringGroup> groups) {
+    if (type != Type.NORMAL || battleState.getStatus().getRound() != 1) {
+      return groups;
+    }
+    final List<FiringGroup> first = new ArrayList<>();
+    final List<FiringGroup> others = new ArrayList<>();
+    for (final FiringGroup group : groups) {
+      final List<Unit> fighters =
+          CollectionUtils.getMatches(
+              group.getFiringUnits(), u -> u.getUnitAttachment().isAirSuperiority());
+      if (fighters.isEmpty() || group.getTargetUnits().stream().noneMatch(Matches.unitIsAir())) {
+        others.add(group);
+        continue;
+      }
+      final String name = group.getGroupName();
+      first.addAll(
+          FiringGroup.groupBySuicideOnHit(
+              AIR_SUPERIORITY
+                  + (name.startsWith(groupName) ? name.substring(groupName.length()) : " " + name),
+              fighters,
+              group.getTargetUnits()));
+      final List<Unit> rest = new ArrayList<>(group.getFiringUnits());
+      rest.removeAll(fighters);
+      if (!rest.isEmpty()) {
+        others.addAll(FiringGroup.groupBySuicideOnHit(name, rest, group.getTargetUnits()));
+      }
+    }
+    first.addAll(others);
+    return first;
+  }
+
+  /**
+   * The defending naval transports that only defend against attacking submarines, thanks to a
+   * technology (defenseAgainstSubmarines), taken out of {@code canFire}. They do not defend when
+   * the submarines were engaged while moving.
+   */
+  private List<FiringGroup> transportsAgainstSubmarines(
+      final Collection<Unit> canFire, final Collection<Unit> enemies, final boolean reaction) {
+    final List<Unit> submarines = CollectionUtils.getMatches(enemies, AirPatrol::isSubmarine);
+    if (side != DEFENSE || type != Type.NORMAL || submarines.isEmpty()) {
+      return List.of();
+    }
+    final List<Unit> transports =
+        CollectionUtils.getMatches(
+            canFire,
+            u ->
+                u.getUnitAttachment().getDefense(u.getOwner()) == 0
+                    && AirPatrol.defenseAgainstSubmarines(u) > 0
+                    && Matches.unitIsSeaTransport().test(u));
+    canFire.removeAll(transports);
+    return reaction ? List.of() : groups(groupName + " transports", transports, submarines);
   }
 
   /**
@@ -127,7 +191,8 @@ public class FiringGroupSplitterGeneral
             enemies,
             Matches.unitIsSeaTransport().and(u -> !u.getUnitAttachment().isSurfaceWarship()));
     final List<Unit> seaplaneTargets = new ArrayList<>(submarines);
-    if (!submarines.isEmpty() || transports.size() == enemies.size()) {
+    // naval transports are the last casualties
+    if (submarines.size() + transports.size() == enemies.size()) {
       seaplaneTargets.addAll(transports);
     }
     final List<FiringGroup> out = new ArrayList<>();

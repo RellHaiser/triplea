@@ -14,6 +14,7 @@ import games.strategy.triplea.delegate.move.validation.AirMovementValidator;
 import games.strategy.triplea.formatter.MyFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.function.Predicate;
 
 /** Utility for detecting and removing units that can't land at the end of a phase. */
@@ -69,12 +70,15 @@ public class AirThatCantLandUtil {
       // find the carrier capacity
       final Collection<Unit> carriers = territory.getMatches(Matches.alliedUnit(player));
       int capacity = AirMovementValidator.carrierCapacity(carriers, territory);
-      for (final Unit unit : airUnits) {
+      final List<Unit> landed = new ArrayList<>(carriers);
+      landed.removeAll(airUnits);
+      for (final Unit unit : AirMovementValidator.choosiestFirst(airUnits)) {
         final UnitAttachment ua = unit.getUnitAttachment();
         final int cost = ua.getCarrierCost();
-        if (cost == -1 || cost > capacity) {
+        if (cost == -1 || cost > capacity || !AirMovementValidator.hasCarrierFor(unit, landed)) {
           toRemove.add(unit);
         } else {
+          landed.add(unit);
           capacity -= cost;
         }
       }

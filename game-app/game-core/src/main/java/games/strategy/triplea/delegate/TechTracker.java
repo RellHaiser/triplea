@@ -154,6 +154,24 @@ public class TechTracker {
         .sum();
   }
 
+  /** The least defense they have against attacking submarines (TechAbilityAttachment). */
+  public int getDefenseAgainstSubmarines(final GamePlayer player, final UnitType type) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(taa -> taa.getDefenseAgainstSubmarines().getInt(type))
+        .max()
+        .orElse(0);
+  }
+
+  /** Whether they take no double casualties for assaulting amphibiously (TechAbilityAttachment). */
+  public boolean hasNoAmphibiousDoubleCasualties(final GamePlayer player, final UnitType type) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .anyMatch(taa -> taa.getNoAmphibiousDoubleCasualties().contains(type));
+  }
+
   /** More units the player may move by rail in each region (TechAbilityAttachment). */
   public int getRailCapacityBonus(GamePlayer player) {
     return getCurrentTechAdvances(player).stream()

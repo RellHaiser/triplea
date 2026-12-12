@@ -1910,10 +1910,13 @@ public class MoveValidator {
     final UnitAttachment ua = carrier.getUnitAttachment();
     final Collection<Unit> canCarry = new ArrayList<>();
     int available = ua.getCarrierCapacity();
-    for (final Unit plane : selectFrom) {
+    for (final Unit plane : AirMovementValidator.choosiestFirst(selectFrom)) {
       final UnitAttachment planeAttachment = plane.getUnitAttachment();
       final int cost = planeAttachment.getCarrierCost();
+      final List<Unit> onCarrier = new ArrayList<>(canCarry);
+      onCarrier.add(carrier);
       if (available >= cost
+          && AirMovementValidator.hasCarrierFor(plane, onCarrier)
           &&
           // this is to test if they started in the same sea zone or not, and it's not a very good
           // way of testing it.

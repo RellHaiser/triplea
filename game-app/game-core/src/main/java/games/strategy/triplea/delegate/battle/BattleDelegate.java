@@ -630,6 +630,13 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
         continue;
       }
       IBattle battle = battleTracker.getPendingBattle(territory, BattleType.NORMAL);
+      // whether to attack: asked below, unless units already there chose to, or troops land
+      final boolean choseToAttack =
+          engagement
+              && (battle == null
+                  || battle.getAttackingUnits().stream()
+                      .flatMap(u -> u.getUnloaded().stream())
+                      .anyMatch(Unit::getWasUnloadedInCombatPhase));
       if (battle == null
           && engagement
           && !Engagement.attacks(bridge, territory, attackingUnits, enemyUnits)) {
@@ -734,7 +741,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
         if (ignoreTransports
             && !enemyUnits.isEmpty()
             && enemyUnits.stream().allMatch(seaTransports)) {
-          if (!remotePlayer.selectAttackTransports(territory)) {
+          if (!choseToAttack && !remotePlayer.selectAttackTransports(territory)) {
             final BattleResults results = new BattleResults(battle, WhoWon.NOT_FINISHED, data);
             battleTracker
                 .getBattleRecords()
@@ -777,6 +784,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
         if (ignoreTransports
             && !enemyUnits.isEmpty()
             && enemyUnits.stream().allMatch(seaTransportsOrSubs)
+            && !choseToAttack
             && !remotePlayer.selectAttackUnits(territory)) {
           final BattleResults results = new BattleResults(battle, WhoWon.NOT_FINISHED, data);
           battleTracker
@@ -1360,15 +1368,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       // See if neighboring carriers have any capacity available
       for (final Territory currentTerritory : areSeaNeighbors) {
         // get the capacity of the carriers and cost of fighters
-        final Collection<Unit> alliedCarriers =
-            currentTerritory.getUnitCollection().getMatches(alliedCarrier);
-        final Collection<Unit> alliedPlanes =
-            currentTerritory.getUnitCollection().getMatches(alliedPlane);
-        final int alliedCarrierCapacity =
-            AirMovementValidator.carrierCapacity(alliedCarriers, currentTerritory);
-        final int alliedPlaneCost = AirMovementValidator.carrierCost(alliedPlanes);
         // if there is free capacity, add the territory to landing possibilities
-        if (alliedCarrierCapacity - alliedPlaneCost >= 1) {
+        if (!landOnCarriers(defendingAir, currentTerritory, alliedCarrier, alliedPlane).isEmpty()) {
           canLandHere.add(currentTerritory);
         }
       }
@@ -1451,23 +1452,37 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       final Predicate<Unit> alliedPlane,
       final Territory newTerritory,
       final Territory battleSite) {
-    // Get the capacity of the carriers in the selected zone
-    final Collection<Unit> alliedCarriersSelected =
-        newTerritory.getUnitCollection().getMatches(alliedCarrier);
-    final Collection<Unit> alliedPlanesSelected =
-        newTerritory.getUnitCollection().getMatches(alliedPlane);
-    final int alliedCarrierCapacitySelected =
-        AirMovementValidator.carrierCapacity(alliedCarriersSelected, newTerritory);
-    final int alliedPlaneCostSelected = AirMovementValidator.carrierCost(alliedPlanesSelected);
-    // Find the available capacity of the carriers in that territory
-    final int territoryCapacity = alliedCarrierCapacitySelected - alliedPlaneCostSelected;
-    if (territoryCapacity > 0) {
-      // move that number of planes from the battlezone
-      // TODO: this seems to assume that the air units all have 1 carrier cost!! fixme
-      final Collection<Unit> movingAir =
-          CollectionUtils.getNMatches(defendingAir, territoryCapacity, alliedDefendingAir);
+    final Collection<Unit> movingAir =
+        landOnCarriers(
+            CollectionUtils.getMatches(defendingAir, alliedDefendingAir),
+            newTerritory,
+            alliedCarrier,
+            alliedPlane);
+    if (!movingAir.isEmpty()) {
       moveAirAndLand(bridge, movingAir, defendingAir, newTerritory, battleSite);
     }
+  }
+
+  /** The aircraft among {@code air} that the carriers in {@code sea} have room for. */
+  private static List<Unit> landOnCarriers(
+      final Collection<Unit> air,
+      final Territory sea,
+      final Predicate<Unit> alliedCarrier,
+      final Predicate<Unit> alliedPlane) {
+    final List<Unit> there =
+        sea.getMatches(alliedCarrier.or(alliedPlane.and(u -> !AirPatrol.isOnPatrol(u))));
+    int room =
+        AirMovementValidator.carrierCapacity(there, sea) - AirMovementValidator.carrierCost(there);
+    final List<Unit> landing = new ArrayList<>();
+    for (final Unit u : AirMovementValidator.choosiestFirst(air)) {
+      final int cost = u.getUnitAttachment().getCarrierCost();
+      if (cost > 0 && cost <= room && AirMovementValidator.hasCarrierFor(u, there)) {
+        room -= cost;
+        there.add(u);
+        landing.add(u);
+      }
+    }
+    return landing;
   }
 
   private static void moveAirAndLand(
@@ -1853,7 +1868,9 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
         } else {
           carrierCapacity -= carrierCostForCurrentTerr;
         }
-        if (carrierCapacity < carrierCost) {
+        if (carrierCapacity < carrierCost
+            || !AirMovementValidator.hasCarrierFor(
+                strandedAir, t.getMatches(Matches.alliedUnit(alliedPlayer)))) {
           waterIter.remove();
         }
       }

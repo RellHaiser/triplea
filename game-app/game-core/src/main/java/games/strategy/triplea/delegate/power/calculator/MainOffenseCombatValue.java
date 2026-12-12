@@ -6,6 +6,7 @@ import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
+import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.battle.BattleState;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -210,6 +211,12 @@ class MainOffenseCombatValue implements CombatValue {
           TerritoryEffectHelper.withBorderEffects(
               this.territoryEffects, List.of(borderEffects.getOrDefault(unit, List.of())));
       final int patrolBonus = AirPatrol.attackBonus(unit, enemyUnits);
+      final int firstWaveBonus =
+          ua.getFirstWaveAttackBonus() != 0
+                  && unit.getWasAmphibious()
+                  && TransportTracker.landedFromFirstWaveTransport(unit)
+              ? ua.getFirstWaveAttackBonus()
+              : 0;
       if (onlyHighestModifiers) {
         final List<Integer> modifiers = new ArrayList<>();
         if (ua.getIsMarine() != 0 && unit.getWasAmphibious()) {
@@ -217,6 +224,9 @@ class MainOffenseCombatValue implements CombatValue {
         }
         if (patrolBonus != 0) {
           modifiers.add(patrolBonus);
+        }
+        if (firstWaveBonus != 0) {
+          modifiers.add(firstWaveBonus);
         }
         modifiers.addAll(
             TerritoryEffectHelper.getTerritoryCombatModifiers(
@@ -226,7 +236,7 @@ class MainOffenseCombatValue implements CombatValue {
         return StrengthValue.of(
             gameDiceSides, CombatModifiers.apply(ua.getAttack(unit.getOwner()), modifiers));
       }
-      int strength = ua.getAttack(unit.getOwner()) + patrolBonus;
+      int strength = ua.getAttack(unit.getOwner()) + patrolBonus + firstWaveBonus;
       if (ua.getIsMarine() != 0 && unit.getWasAmphibious()) {
         strength += ua.getIsMarine();
       }

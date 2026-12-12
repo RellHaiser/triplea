@@ -130,6 +130,14 @@ public final class AirPatrol {
         : 0;
   }
 
+  /** The least defense a technology gives {@code unit} against attacking submarines. */
+  public static int defenseAgainstSubmarines(final Unit unit) {
+    final GameData data = unit.getData();
+    return data == null
+        ? 0
+        : data.getTechTracker().getDefenseAgainstSubmarines(unit.getOwner(), unit.getType());
+  }
+
   /** Why {@code player} cannot put {@code unit} on or off patrol in {@code sea}; null if it can. */
   public static @Nullable String patrolError(
       final GameData data,
@@ -245,8 +253,10 @@ public final class AirPatrol {
   private static int room(final Territory sea, final Unit unit) {
     final Collection<Unit> friendly =
         sea.getMatches(Matches.alliedUnit(unit.getOwner()).and(u -> !isOnPatrol(u) && u != unit));
-    return AirMovementValidator.carrierCapacity(friendly, sea)
-        - AirMovementValidator.carrierCost(friendly);
+    return AirMovementValidator.hasCarrierFor(unit, friendly)
+        ? AirMovementValidator.carrierCapacity(friendly, sea)
+            - AirMovementValidator.carrierCost(friendly)
+        : 0;
   }
 
   /** Whether {@code unit}, over {@code sea}, has a landing spot within {@code range}. */

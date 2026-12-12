@@ -7,6 +7,7 @@ import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.Route;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
+import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.UnitAttachment;
@@ -331,11 +332,19 @@ public final class AirMovementValidator {
       landingSpotCapacity += carrierCapacity(ownedCarriersInLandingSpot, landingSpot);
       // minus capacity of air in the territory
       landingSpotCapacity -= carrierCost(airInLandingSpot);
+      // what is in the landing spot, for aircraft that land only on certain carriers
+      final List<Unit> landed = new ArrayList<>(ownedCarriersInLandingSpot);
+      landed.addAll(
+          CollectionUtils.getMatches(
+              unitsInLandingSpot, Matches.unitIsCarrier().and(alliedNotOwnedCarrierMatch)));
+      landed.addAll(airInLandingSpot);
+      airCanReach.sort(Comparator.comparing(u -> u.getUnitAttachment().getLandsOnlyOn().isEmpty()));
       final Iterator<Unit> airIter = airCanReach.iterator();
       while (airIter.hasNext()) {
         final Unit air = airIter.next();
         final int carrierCost = carrierCost(air);
-        if (landingSpotCapacity >= carrierCost) {
+        if (landingSpotCapacity >= carrierCost && hasCarrierFor(air, landed)) {
+          landed.add(air);
           landingSpotCapacity -= carrierCost;
           // we can land this one here, yay
           airThatMustLandOnCarriers.remove(air);
@@ -404,7 +413,8 @@ public final class AirMovementValidator {
               while (ownedIter.hasNext()) {
                 final Unit air = ownedIter.next();
                 final int carrierCost = carrierCost(air);
-                if (carrierSpotCapacity >= carrierCost) {
+                if (carrierSpotCapacity >= carrierCost
+                    && air.getUnitAttachment().getLandsOnlyOn().isEmpty()) {
                   carrierSpotCapacity -= carrierCost;
                   // we do not want to consider this one again
                   airNotToConsider.add(air);
@@ -474,14 +484,14 @@ public final class AirMovementValidator {
           // now test if our carrier has any room for owned fighters
           int carrierCapacity = carrierCapacity(carrier, carrierSpot);
           carrierCapacity -= carrierCost(airMovingWith);
-          final Iterator<Unit> ownedIter = ownedAirInCarrierSpot.iterator();
-          while (ownedIter.hasNext()) {
-            final Unit air = ownedIter.next();
+          for (final Unit air : choosiestFirst(ownedAirInCarrierSpot)) {
             final int carrierCost = carrierCost(air);
-            if (carrierCapacity >= carrierCost) {
+            final List<Unit> onCarrier = new ArrayList<>(airMovingWith);
+            onCarrier.add(carrier);
+            if (carrierCapacity >= carrierCost && hasCarrierFor(air, onCarrier)) {
               carrierCapacity -= carrierCost;
               airMovingWith.add(air);
-              ownedIter.remove();
+              ownedAirInCarrierSpot.remove(air);
             }
           }
           carriersToMove.put(carrier, airMovingWith);
@@ -502,13 +512,16 @@ public final class AirMovementValidator {
           movedCarriersAndTheirFighters.put(carrier, carriersToMove.get(carrier));
           landingSpotCapacity += carrierCapacity(carrier, carrierSpot);
           landingSpotCapacity -= carrierCost(carriersToMove.get(carrier));
+          landed.add(carrier);
+          landed.addAll(carriersToMove.get(carrier));
         }
         // optional for debugging
         final Iterator<Unit> reachIter = airCanReach.iterator();
         while (reachIter.hasNext()) {
           final Unit air = reachIter.next();
           final int carrierCost = carrierCost(air);
-          if (landingSpotCapacity >= carrierCost) {
+          if (landingSpotCapacity >= carrierCost && hasCarrierFor(air, landed)) {
+            landed.add(air);
             landingSpotCapacity -= carrierCost;
             // we can land this one here, yay
             airThatMustLandOnCarriers.remove(air);
@@ -593,18 +606,41 @@ public final class AirMovementValidator {
     final Collection<Unit> airThatCanLandOnThem = new ArrayList<>();
     for (final Unit carrier : carriers) {
       int carrierCapacity = carrierCapacity(carrier, territoryUnitsAreIn);
-      for (final Unit air : airUnits) {
+      final List<Unit> onCarrier = new ArrayList<>(List.of(carrier));
+      for (final Unit air : choosiestFirst(airUnits)) {
         if (airThatCanLandOnThem.contains(air)) {
           continue;
         }
         final int airCost = carrierCost(air);
-        if (carrierCapacity >= airCost) {
+        if (carrierCapacity >= airCost && hasCarrierFor(air, onCarrier)) {
           carrierCapacity -= airCost;
           airThatCanLandOnThem.add(air);
+          onCarrier.add(air);
         }
       }
     }
     return airThatCanLandOnThem;
+  }
+
+  /**
+   * Whether an aircraft that lands only on certain carriers (UnitAttachment landsOnlyOn), one on
+   * each, finds one among {@code there}: the carriers, and the aircraft that landed already. Any
+   * other aircraft needs only the room.
+   */
+  public static boolean hasCarrierFor(final Unit air, final Collection<Unit> there) {
+    final Set<UnitType> carriers = air.getUnitAttachment().getLandsOnlyOn();
+    return carriers.isEmpty()
+        || there.stream()
+                .filter(u -> !u.equals(air) && !u.getUnitAttachment().getLandsOnlyOn().isEmpty())
+                .count()
+            < there.stream().filter(u -> carriers.contains(u.getType())).count();
+  }
+
+  /** {@code airUnits} in order, those that land only on certain carriers before the others. */
+  public static List<Unit> choosiestFirst(final Collection<Unit> airUnits) {
+    final List<Unit> sorted = new ArrayList<>(airUnits);
+    sorted.sort(Comparator.comparing(u -> u.getUnitAttachment().getLandsOnlyOn().isEmpty()));
+    return sorted;
   }
 
   /**
@@ -750,7 +786,7 @@ public final class AirMovementValidator {
       // make sure we have the carrier capacity
       final int capacity = carrierCapacity(friendly, territory);
       final int cost = carrierCost(friendly);
-      return capacity >= cost;
+      return capacity >= cost && airUnits.stream().allMatch(u -> hasCarrierFor(u, friendly));
     }
 
     return data.getRelationshipTracker().canLandAirUnitsOnOwnedLand(player, territory.getOwner());

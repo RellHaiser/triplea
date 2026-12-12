@@ -5,6 +5,7 @@ import static games.strategy.triplea.delegate.battle.BattleState.UnitBattleFilte
 import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.Unit;
+import games.strategy.engine.data.properties.GameProperties;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.delegate.DiceRoll;
@@ -17,14 +18,17 @@ import games.strategy.triplea.delegate.power.calculator.CombatValueBuilder;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.stream.Collectors;
-import javax.annotation.Nullable;
+import java.util.stream.Stream;
 import lombok.NoArgsConstructor;
 import lombok.Value;
 import org.triplea.java.collections.CollectionUtils;
@@ -106,79 +110,120 @@ public class SelectMainBattleCasualties
   }
 
   private CasualtyDetails applyOnce(final IDelegateBridge bridge, final SelectCasualties step) {
+    final int hits = step.getFireRoundState().getDice().getHits();
     final List<TargetSelection.Hit> targetSelectionHits =
         step.getFireRoundState().getTargetSelectionHits();
-    if (!targetSelectionHits.isEmpty()
-        && !EditDelegate.getEditMode(step.getBattleState().getGameData().getProperties())) {
+    final boolean editMode =
+        EditDelegate.getEditMode(step.getBattleState().getGameData().getProperties());
+    if (!targetSelectionHits.isEmpty() && !editMode) {
       // the firing player chooses the Target Selection casualties, then the opposing player the
       // rest
       final CasualtyDetails chosen =
           TargetSelection.selectCasualties(bridge, step, targetSelectionHits);
       if (chosen.size() > 0) {
-        final DiceRoll dice = step.getFireRoundState().getDice();
-        final int otherHits = dice.getHits() - chosen.size();
-        if (otherHits <= 0) {
-          return chosen;
-        }
-        final Set<Unit> alreadyHit = new HashSet<>(chosen.getKilled());
-        alreadyHit.addAll(chosen.getDamaged());
-        final CasualtyDetails others =
-            select(
-                bridge,
-                step,
-                alreadyHit,
-                new DiceRoll(
-                    dice.getRolls(), otherHits, dice.getExpectedHits(), dice.getPlayerName()));
-        final List<Unit> killed = new ArrayList<>(chosen.getKilled());
-        killed.addAll(others.getKilled());
-        final List<Unit> damaged = new ArrayList<>(chosen.getDamaged());
-        damaged.addAll(others.getDamaged());
-        return new CasualtyDetails(
-            killed, damaged, chosen.getAutoCalculated() && others.getAutoCalculated());
+        final List<Unit> targets = new ArrayList<>(step.getFiringGroup().getTargetUnits());
+        return selectByTier(bridge, step, tiers(step, targets), chosen, hits - chosen.size());
       }
     }
-    return select(bridge, step, Set.of(), null);
+    if (!editMode) {
+      final TargetUnits targetUnits = getTargetUnits(step);
+      final List<List<Unit>> tiers = tiers(step, targetUnits.combatUnits);
+      if (tiers.size() > 1 && targetUnits.restrictedTransports.isEmpty()) {
+        return selectByTier(
+            bridge, step, tiers, new CasualtyDetails(List.of(), List.of(), true), hits);
+      }
+    }
+    return select(bridge, step);
   }
 
   /**
-   * Selects the casualties for the dice ({@code otherDice}, or the round's dice when null) among
-   * the targets, leaving out {@code alreadyHit}.
+   * The order in which {@code targets} are hit, each group used up before the next one: aircraft
+   * before the rest when units with air superiority fire in the first round, units with the option
+   * lastCasualty after the others, and other attacking land units after the amphibiously assaulting
+   * ones ({@link #heldBackCasualties}).
    */
-  private CasualtyDetails select(
+  private static List<List<Unit>> tiers(
+      final SelectCasualties step, final Collection<Unit> targets) {
+    List<List<Unit>> tiers = List.of(new ArrayList<>(targets));
+    if (step.getBattleState().getStatus().getRound() == 1
+        && !step.getFiringGroup().getFiringUnits().isEmpty()
+        && step.getFiringGroup().getFiringUnits().stream()
+            .allMatch(u -> u.getUnitAttachment().isAirSuperiority())) {
+      tiers = split(tiers, tier -> CollectionUtils.getMatches(tier, Matches.unitIsNotAir()));
+    }
+    tiers =
+        split(
+            tiers,
+            tier -> CollectionUtils.getMatches(tier, u -> u.getUnitAttachment().isLastCasualty()));
+    return split(tiers, tier -> heldBackCasualties(step, tier));
+  }
+
+  /** Splits each tier in two, {@code later} giving the units of it that go second. */
+  private static List<List<Unit>> split(
+      final List<List<Unit>> tiers, final Function<List<Unit>, List<Unit>> later) {
+    final List<List<Unit>> out = new ArrayList<>();
+    for (final List<Unit> tier : tiers) {
+      final List<Unit> second = later.apply(tier);
+      final List<Unit> first = new ArrayList<>(tier);
+      first.removeAll(second);
+      Stream.of(first, second).filter(units -> !units.isEmpty()).forEach(out::add);
+    }
+    return out;
+  }
+
+  /**
+   * Adds {@code hits} to the {@code chosen} casualties, taken by the {@code tiers} in order; the
+   * owner chooses where a tier is not used up. Units already damaged come last in their tier.
+   */
+  private CasualtyDetails selectByTier(
       final IDelegateBridge bridge,
       final SelectCasualties step,
-      final Set<Unit> alreadyHit,
-      final @Nullable DiceRoll otherDice) {
-    final TargetUnits targetUnits = getTargetUnits(step);
-    if (!alreadyHit.isEmpty()) {
-      targetUnits.combatUnits.removeAll(alreadyHit);
-      targetUnits.restrictedTransports.removeAll(alreadyHit);
-    }
-    final int hitCount =
-        (otherDice == null ? step.getFireRoundState().getDice() : otherDice).getHits();
-    final List<Unit> heldBack =
-        EditDelegate.getEditMode(step.getBattleState().getGameData().getProperties())
-            ? List.of()
-            : heldBackCasualties(step, targetUnits.combatUnits);
-    if (!heldBack.isEmpty()) {
-      targetUnits.combatUnits.removeAll(heldBack);
-      final int firstHitPoints = getMaxHits(targetUnits.combatUnits);
-      if (hitCount > firstHitPoints) {
-        // all the units that go first are hit; the other land units take the rest
-        final int rest = hitCount - firstHitPoints;
-        final CasualtyDetails others;
-        if (getMaxHits(heldBack) <= rest) {
-          others = new CasualtyDetails(heldBack, List.of(), true);
-        } else if (otherDice == null) {
-          others = selectFunction.apply(bridge, step, heldBack, rest);
-        } else {
-          others = selectFunction.apply(bridge, step, heldBack, rest, otherDice);
+      final List<List<Unit>> tiers,
+      final CasualtyDetails chosen,
+      final int hits) {
+    final List<Unit> killed = new ArrayList<>(chosen.getKilled());
+    final List<Unit> damaged = new ArrayList<>(chosen.getDamaged());
+    boolean autoCalculated = chosen.getAutoCalculated();
+    int left = hits;
+    for (final List<Unit> tier : tiers) {
+      if (left <= 0) {
+        break;
+      }
+      final List<Unit> unhurt = new ArrayList<>(tier);
+      unhurt.removeAll(chosen.getKilled());
+      unhurt.removeAll(chosen.getDamaged());
+      final int hitPoints = getMaxHits(unhurt);
+      if (hitPoints > left) {
+        final CasualtyDetails details = selectFunction.apply(bridge, step, unhurt, left);
+        killed.addAll(details.getKilled());
+        damaged.addAll(details.getDamaged());
+        autoCalculated &= details.getAutoCalculated();
+        break;
+      }
+      killed.addAll(unhurt);
+      left -= hitPoints;
+      for (final Unit unit : new LinkedHashSet<>(chosen.getDamaged())) {
+        if (left <= 0 || !tier.contains(unit)) {
+          continue;
         }
-        final List<Unit> killed = new ArrayList<>(targetUnits.combatUnits);
-        killed.addAll(others.getKilled());
-        return new CasualtyDetails(killed, others.getDamaged(), others.getAutoCalculated());
+        final int room =
+            getMaxHits(List.of(unit)) - Collections.frequency(chosen.getDamaged(), unit);
+        if (left >= room) {
+          damaged.removeIf(unit::equals);
+          killed.add(unit);
+        } else {
+          damaged.addAll(Collections.nCopies(left, unit));
+        }
+        left -= Math.min(left, room);
       }
     }
+    return new CasualtyDetails(killed, damaged, autoCalculated);
+  }
+
+  /** Selects the casualties for the round's dice among all the targets. */
+  private CasualtyDetails select(final IDelegateBridge bridge, final SelectCasualties step) {
+    final TargetUnits targetUnits = getTargetUnits(step);
+    final int hitCount = step.getFireRoundState().getDice().getHits();
     final int totalHitPointsAvailable = getMaxHits(targetUnits.combatUnits);
     final int hitsLeftForRestrictedTransports = hitCount - totalHitPointsAvailable;
 
@@ -190,10 +235,7 @@ public class SelectMainBattleCasualties
 
     } else if (totalHitPointsAvailable > hitCount) {
       // not all units were hit so the player needs to pick which ones are killed
-      casualtyDetails =
-          otherDice == null
-              ? selectFunction.apply(bridge, step, targetUnits.combatUnits, hitCount)
-              : selectFunction.apply(bridge, step, targetUnits.combatUnits, hitCount, otherDice);
+      casualtyDetails = selectFunction.apply(bridge, step, targetUnits.combatUnits, hitCount);
 
     } else if (totalHitPointsAvailable == hitCount || targetUnits.restrictedTransports.isEmpty()) {
       // all of the combat units were hit so kill them without asking the player
@@ -211,10 +253,7 @@ public class SelectMainBattleCasualties
           limitTransportsToSelect(
               targetUnits.restrictedTransports, hitsLeftForRestrictedTransports);
       final CasualtyDetails message =
-          otherDice == null
-              ? selectFunction.apply(bridge, step, transports, hitsLeftForRestrictedTransports)
-              : selectFunction.apply(
-                  bridge, step, transports, hitsLeftForRestrictedTransports, otherDice);
+          selectFunction.apply(bridge, step, transports, hitsLeftForRestrictedTransports);
       targetUnits.combatUnits.addAll(message.getKilled());
       casualtyDetails = new CasualtyDetails(targetUnits.combatUnits, List.of(), true);
     }
@@ -315,18 +354,16 @@ public class SelectMainBattleCasualties
         final SelectCasualties step,
         final Collection<Unit> targetsToPickFrom,
         final int diceHitOverride) {
-      return apply(
-          bridge, step, targetsToPickFrom, diceHitOverride, step.getFireRoundState().getDice());
-    }
-
-    /** As above, for the given dice instead of the round's (the hits left by Target Selection). */
-    public CasualtyDetails apply(
-        final IDelegateBridge bridge,
-        final SelectCasualties step,
-        final Collection<Unit> targetsToPickFrom,
-        final int diceHitOverride,
-        final DiceRoll dice) {
-
+      final GameProperties properties = step.getBattleState().getGameData().getProperties();
+      DiceRoll dice = step.getFireRoundState().getDice();
+      if (dice.getHits() != diceHitOverride
+          && !EditDelegate.getEditMode(properties)
+          && !Properties.getTransportCasualtiesRestricted(properties)) {
+        // CasualtySelector counts the hits of the dice
+        dice =
+            new DiceRoll(
+                dice.getRolls(), diceHitOverride, dice.getExpectedHits(), dice.getPlayerName());
+      }
       return CasualtySelector.selectCasualties(
           step.getBattleState().getPlayer(step.getSide().getOpposite()),
           targetsToPickFrom,

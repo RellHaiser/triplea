@@ -121,7 +121,7 @@ public final class AiUtils {
 
   static List<Unit> interleaveCarriersAndPlanes(final List<Unit> units) {
     if (units.stream().noneMatch(Matches.unitIsCarrier())
-        || units.stream().noneMatch(Matches.unitCanLandOnCarrier())) {
+        || units.stream().noneMatch(Matches.unitCanLandOnAnyCarrier())) {
       return units;
     }
     // Clone the current list
@@ -135,7 +135,7 @@ public final class AiUtils {
       final Unit unit = result.get(i);
       final UnitAttachment ua = unit.getUnitAttachment();
       // If this is a plane
-      if (ua.getCarrierCost() > 0) {
+      if (ua.getAnyCarrierCost() > 0) {
         // If this is the first carrier seek
         if (seekedCarrier == null) {
           final int seekedCarrierIndex =
@@ -152,7 +152,7 @@ public final class AiUtils {
           indexToPlaceCarrierAt = i + 1;
           spaceLeftOnSeekedCarrier = seekedCarrier.getUnitAttachment().getCarrierCapacity();
         }
-        spaceLeftOnSeekedCarrier -= ua.getCarrierCost();
+        spaceLeftOnSeekedCarrier -= ua.getAnyCarrierCost();
         // If the carrier has been filled or overflowed
         if (spaceLeftOnSeekedCarrier <= 0) {
           if (spaceLeftOnSeekedCarrier < 0) {
@@ -199,7 +199,7 @@ public final class AiUtils {
             for (int i2 = i; i2 < carrierPlaceLocation; i2++) {
               final Unit unit2 = result.get(i2);
               final UnitAttachment ua2 = unit2.getUnitAttachment();
-              if (ua2.getCarrierCost() > 0) {
+              if (ua2.getAnyCarrierCost() > 0) {
                 planesBetweenHereAndCarrier.add(unit2);
               }
             }

@@ -76,6 +76,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -167,6 +168,10 @@ public class MustFightBattle extends DependentBattle
   private final int maxRounds;
   // enemy escorts and raiders in the battle site that take no part in the battle (Engagement)
   @Getter private Set<Unit> notEngaged = new HashSet<>();
+
+  /** The defending aircraft whose owners keep them out of the battle. */
+  private Set<Unit> keptOut = new HashSet<>();
+
   // only raiders defend: the battle lasts one round (e.g. Global War 1936 rule 10.7)
   private boolean onlyRaidersDefend = false;
   // one round during movement, which does not change what the attackers can do this turn
@@ -383,6 +388,9 @@ public class MustFightBattle extends DependentBattle
     }
     if (notEngaged == null) {
       notEngaged = new HashSet<>();
+    }
+    if (keptOut == null) {
+      keptOut = new HashSet<>();
     }
   }
 
@@ -723,6 +731,10 @@ public class MustFightBattle extends DependentBattle
 
   @Override
   public void endBattle(final WhoWon whoWon, final IDelegateBridge bridge) {
+    if (whoWon != WhoWon.ATTACKER) {
+      defendingUnits.addAll(keptOut);
+      keptOut.clear();
+    }
     switch (whoWon) {
       case ATTACKER:
         attackerWins(bridge);
@@ -931,6 +943,7 @@ public class MustFightBattle extends DependentBattle
       endBattle(WhoWon.DEFENDER, bridge);
       return;
     }
+    keepAircraftOut(bridge);
     if (CollectionUtils.getMatches(defendingUnits, Matches.unitIsNotInfrastructure()).isEmpty()) {
       endBattle(WhoWon.ATTACKER, bridge);
       return;
@@ -970,6 +983,50 @@ public class MustFightBattle extends DependentBattle
     // push on stack in opposite order of execution
     pushFightLoopOnStack();
     stack.execute(bridge);
+  }
+
+  /** The owners of the defending aircraft on the ground or on carriers may keep them out. */
+  private void keepAircraftOut(final IDelegateBridge bridge) {
+    if (headless
+        || reaction
+        || !Properties.getDefendingAircraftMayStayOut(gameData.getProperties())) {
+      return;
+    }
+    final Map<GamePlayer, List<Unit>> aircraft = new LinkedHashMap<>();
+    defendingUnits.stream()
+        .filter(Matches.unitIsAir())
+        .filter(u -> !u.getWasScrambled() && !AirPatrol.isOnPatrol(u))
+        .forEach(u -> aircraft.computeIfAbsent(u.getOwner(), o -> new ArrayList<>()).add(u));
+    aircraft.forEach(
+        (owner, units) -> {
+          // the AI's aircraft fight
+          if (owner.isNull()
+              || owner.isAi()
+              || !bridge
+                  .getRemotePlayer(owner)
+                  .acceptAction(
+                      attacker,
+                      "Keep your aircraft in "
+                          + battleSite.getName()
+                          + " ("
+                          + MyFormatter.unitsToTextNoOwner(units)
+                          + ") out of the battle against "
+                          + MyFormatter.unitsToText(attackingUnits)
+                          + "? They are eliminated if the battle is lost.",
+                      false)) {
+            return;
+          }
+          keptOut.addAll(units);
+          defendingUnits.removeAll(units);
+          bridge
+              .getHistoryWriter()
+              .addChildToEvent(
+                  owner.getName()
+                      + " keep "
+                      + MyFormatter.unitsToTextNoOwner(units)
+                      + " out of the battle",
+                  new ArrayList<>(units));
+        });
   }
 
   private String getBattleTitle() {
@@ -1714,6 +1771,19 @@ Round 10,000 reached in a battle. Something must be wrong. Please report this to
       return;
     }
 
+    if (!keptOut.isEmpty()) {
+      // aircraft kept out of a lost battle
+      final List<Unit> lost = battleSite.getMatches(keptOut::contains);
+      keptOut.clear();
+      if (!lost.isEmpty()) {
+        bridge
+            .getHistoryWriter()
+            .addChildToEvent(
+                MyFormatter.unitsToText(lost) + " are eliminated with the battle lost", lost);
+        removeUnits(lost, bridge, battleSite, DEFENSE);
+      }
+    }
+
     // do we need to change ownership
     if (attackingUnits.stream().anyMatch(Matches.unitIsNotAir())) {
       if (Matches.isTerritoryEnemyAndNotUnownedWater(attacker).test(battleSite)) {
@@ -1764,31 +1834,29 @@ Round 10,000 reached in a battle. Something must be wrong. Please report this to
     if (defendingAir.isEmpty()) {
       return;
     }
-    int carrierCost = AirMovementValidator.carrierCost(defendingAir);
-    final int carrierCapacity = AirMovementValidator.carrierCapacity(defendingUnits, battleSite);
-    // add dependent air to carrier cost
-    carrierCost +=
-        AirMovementValidator.carrierCost(
-            CollectionUtils.getMatches(getDependentUnits(defendingUnits), unscrambledAir));
-    // all planes can land, exit
-    if (carrierCapacity >= carrierCost) {
-      return;
-    }
+    final Collection<Unit> dependentAir =
+        CollectionUtils.getMatches(getDependentUnits(defendingUnits), unscrambledAir);
+    int room =
+        AirMovementValidator.carrierCapacity(defendingUnits, battleSite)
+            - AirMovementValidator.carrierCost(dependentAir);
+    final List<Unit> landed = CollectionUtils.getMatches(defendingUnits, Matches.unitIsNotAir());
+    landed.addAll(dependentAir);
     // find out what we must remove by removing all the air that can land on carriers from
     // defendingAir
-    carrierCost = 0;
-    carrierCost +=
-        AirMovementValidator.carrierCost(
-            CollectionUtils.getMatches(getDependentUnits(defendingUnits), unscrambledAir));
-    for (final Unit currentUnit : new ArrayList<>(defendingAir)) {
+    for (final Unit currentUnit : AirMovementValidator.choosiestFirst(defendingAir)) {
       if (!Matches.unitCanLandOnCarrier().test(currentUnit)) {
         defendingAir.remove(currentUnit);
         continue;
       }
-      carrierCost += currentUnit.getUnitAttachment().getCarrierCost();
-      if (carrierCapacity >= carrierCost) {
+      final int cost = currentUnit.getUnitAttachment().getCarrierCost();
+      if (cost <= room && AirMovementValidator.hasCarrierFor(currentUnit, landed)) {
+        room -= cost;
+        landed.add(currentUnit);
         defendingAir.remove(currentUnit);
       }
+    }
+    if (defendingAir.isEmpty()) {
+      return;
     }
     // Moved this choosing to after all battles, as we legally should be able to land in a territory
     // if we win there.

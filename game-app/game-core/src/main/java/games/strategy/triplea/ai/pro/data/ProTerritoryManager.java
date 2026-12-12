@@ -1109,7 +1109,7 @@ public class ProTerritoryManager {
         final Set<Territory> potentialTerritories =
             new HashSet<>(
                 CollectionUtils.getMatches(possibleMoveTerritories, moveToTerritoryMatch));
-        if (!isCombatMove && Matches.unitCanLandOnCarrier().test(myAirUnit)) {
+        if (!isCombatMove && Matches.unitCanLandOnAnyCarrier().test(myAirUnit)) {
           potentialTerritories.addAll(
               CollectionUtils.getMatches(
                   possibleMoveTerritories, possibleCarrierTerritories::contains));
@@ -1143,7 +1143,7 @@ public class ProTerritoryManager {
                     ProMatches.territoryCanLandAirUnits(
                         player, isCombatMove, enemyTerritories, alliedTerritories));
             List<Territory> carrierTerritories = List.of();
-            if (Matches.unitCanLandOnCarrier().test(myAirUnit)) {
+            if (Matches.unitCanLandOnAnyCarrier().test(myAirUnit)) {
               carrierTerritories =
                   CollectionUtils.getMatches(
                       possibleLandingTerritories, possibleCarrierTerritories::contains);

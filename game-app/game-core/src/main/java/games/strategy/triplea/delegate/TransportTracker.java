@@ -106,6 +106,22 @@ public class TransportTracker {
     return units;
   }
 
+  /** Whether {@code unit} landed this turn from a transport with amphibiousFirstWave. */
+  public static boolean landedFromFirstWaveTransport(final Unit unit) {
+    final Unit transport = unit.getTransportedBy();
+    if (transport != null) {
+      return transport.getUnitAttachment().isAmphibiousFirstWave();
+    }
+    final Territory landedIn = unit.getUnloadedTo();
+    return landedIn != null
+        && unit.getData().getMap().getNeighbors(landedIn, Matches.territoryIsWater()).stream()
+            .flatMap(sea -> sea.getUnitCollection().stream())
+            .anyMatch(
+                t ->
+                    t.getUnitAttachment().isAmphibiousFirstWave()
+                        && t.getUnloaded().contains(unit));
+  }
+
   static Change unloadTransportChange(
       final Unit unit, final Territory territory, final boolean dependentBattle) {
     final CompositeChange change = new CompositeChange();

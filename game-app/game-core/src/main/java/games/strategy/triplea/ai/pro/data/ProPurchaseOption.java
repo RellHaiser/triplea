@@ -137,7 +137,7 @@ public class ProPurchaseOption {
             * unitAttachment.getDefenseRolls(player)
             * quantity;
     transportCost = unitAttachment.getTransportCost() * quantity;
-    carrierCost = unitAttachment.getCarrierCost() * quantity;
+    carrierCost = unitAttachment.getAnyCarrierCost() * quantity;
     isAir = unitAttachment.isAir();
     isSub = unitAttachment.getCanEvade();
     isDestroyer = unitAttachment.isDestroyer();

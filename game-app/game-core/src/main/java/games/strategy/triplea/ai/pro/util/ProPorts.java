@@ -131,7 +131,7 @@ public final class ProPorts {
           || sea.anyUnitsMatch(
               Matches.isUnitAllied(player)
                   .and(Matches.unitIsAir())
-                  .and(Matches.unitCanLandOnCarrier()))) {
+                  .and(Matches.unitCanLandOnAnyCarrier()))) {
         continue;
       }
       for (final Unit ship : sea.getMatches(Matches.unitIsOwnedBy(player))) {

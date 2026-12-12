@@ -175,6 +175,14 @@ public final class Properties implements Constants {
   }
 
   /**
+   * At the start of a battle the owners of defending aircraft there, on the ground or on carriers,
+   * may keep them out of it. If the battle is lost, they are eliminated.
+   */
+  public static boolean getDefendingAircraftMayStayOut(final GameProperties properties) {
+    return properties.get(DEFENDING_AIRCRAFT_MAY_STAY_OUT, false);
+  }
+
+  /**
    * A territory with several factories produces what they produce together, instead of what its
    * biggest factory produces.
    */

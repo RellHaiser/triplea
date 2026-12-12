@@ -2967,7 +2967,8 @@ class ProPurchaseAi {
     for (final Territory neighbor : data.getMap().getNeighbors(sea, 2)) {
       if (!neighbor.isWater()) {
         waiting.addAll(
-            neighbor.getMatches(Matches.unitIsOwnedBy(player).and(Matches.unitCanLandOnCarrier())));
+            neighbor.getMatches(
+                Matches.unitIsOwnedBy(player).and(Matches.unitCanLandOnAnyCarrier())));
       }
     }
     return waiting.subList(0, Math.min(freeDeck, waiting.size()));

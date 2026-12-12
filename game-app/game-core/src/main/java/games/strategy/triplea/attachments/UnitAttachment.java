@@ -222,11 +222,22 @@ public class UnitAttachment extends DefaultAttachment {
   // this far from where it lands; 0: it cannot
   @Getter private int patrolRange = 0;
   // in battles at sea the unit hits only submarines and naval transports, and the transports only
-  // while a submarine is there or nothing but transports is left (Seaplanes, rule 10.6)
+  // when nothing else is left (Seaplanes, rules 10.6 and 10.7)
   @Getter private boolean hitsOnlySubsAndTransports = false;
   // when defending, the submarine can be hit by aircraft on patrol but not by the destroyers
   // paired with them (Advanced Submarines, rule 10.7)
   @Getter private boolean huntedByAircraftOnly = false;
+  // Casualties (e.g. Global War 1936 rules 10.2, 10.6 and 10.7). lastCasualty: the unit is hit only
+  // once every other target is (transports). airSuperiority: in the first battle round the unit's
+  // hits are taken by enemy aircraft first (fighters).
+  @Getter private boolean lastCasualty = false;
+  @Getter private boolean airSuperiority = false;
+  // an amphibiously assaulting unit's attack bonus when it landed from an amphibiousFirstWave
+  // transport (Marines from Attack Naval Transports)
+  @Getter private int firstWaveAttackBonus = 0;
+  // the carriers this aircraft lands on, at most one of it on each; empty: any with room (Medium
+  // Bombers on Heavy Fleet Carriers)
+  private @Nullable Set<UnitType> landsOnlyOn = null;
   // Lend-lease (e.g. Global War 1936 rule 8.7, see LendLease): a unit of this type may be sent to
   // another player, as the lendLeasedAs type if set
   @Getter private boolean canBeLendLeased = false;
@@ -1071,6 +1082,43 @@ public class UnitAttachment extends DefaultAttachment {
 
   private void setHuntedByAircraftOnly(final Boolean value) {
     huntedByAircraftOnly = value;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setLastCasualty(final Boolean value) {
+    lastCasualty = value;
+    return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setAirSuperiority(final Boolean value) {
+    airSuperiority = value;
+    return this;
+  }
+
+  private void setFirstWaveAttackBonus(final Integer value) {
+    firstWaveAttackBonus = value;
+  }
+
+  private void setLandsOnlyOn(final String value) throws GameParseException {
+    landsOnlyOn = parseUnitTypes("landsOnlyOn", value, landsOnlyOn);
+  }
+
+  private void setLandsOnlyOn(final Set<UnitType> value) {
+    landsOnlyOn = value;
+  }
+
+  public Set<UnitType> getLandsOnlyOn() {
+    return getSetProperty(landsOnlyOn);
+  }
+
+  /** The carrier cost of an aircraft that lands on any carrier, else -1. */
+  public int getAnyCarrierCost() {
+    return getLandsOnlyOn().isEmpty() ? getCarrierCost() : -1;
+  }
+
+  private void resetLandsOnlyOn() {
+    landsOnlyOn = null;
   }
 
   @VisibleForTesting
@@ -3919,6 +3967,13 @@ public class UnitAttachment extends DefaultAttachment {
     addLabeledUnitTypes("Takes in Port", getTakesInPort(), formatter);
     addLabeledUnitTypes("Scrambles", getScrambles(), formatter);
     addLabeledUnitTypes("Attacks in Port", getAttacksPorts(), formatter);
+    addLabeledUnitTypes("Lands Only on", getLandsOnlyOn(), formatter);
+    if (isAirSuperiority()) {
+      formatter.append("Air Superiority", "in round 1");
+    }
+    if (isLastCasualty()) {
+      formatter.append("Last Casualty", "");
+    }
     addLabeledUnitTypes("Crew in Port Fights as", getCrewInPort(), formatter);
     addLabeledUnitTypes("Can't Be Targeted By", getCanNotBeTargetedBy(), formatter);
     if (isDestroyer()) {
@@ -4429,6 +4484,34 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setHuntedByAircraftOnly,
                   this::isHuntedByAircraftOnly,
                   () -> huntedByAircraftOnly = false));
+      case "lastCasualty" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setLastCasualty,
+                  this::isLastCasualty,
+                  () -> false));
+      case "airSuperiority" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setAirSuperiority,
+                  this::isAirSuperiority,
+                  () -> false));
+      case "firstWaveAttackBonus" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setFirstWaveAttackBonus,
+                  this::getFirstWaveAttackBonus,
+                  () -> 0));
+      case "landsOnlyOn" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setLandsOnlyOn,
+                  this::setLandsOnlyOn,
+                  this::getLandsOnlyOn,
+                  this::resetLandsOnlyOn));
       case "canBeLendLeased" ->
           Optional.of(
               MutableProperty.ofMapper(

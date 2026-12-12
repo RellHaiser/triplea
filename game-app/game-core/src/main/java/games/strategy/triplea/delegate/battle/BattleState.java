@@ -154,13 +154,18 @@ public interface BattleState {
   /**
    * The attacking units that take double casualties: those whose border effects give their type
    * double casualties (in every round), and in the first round amphibiously assaulting units with
-   * the unit option amphibiousDoubleCasualties.
+   * the unit option amphibiousDoubleCasualties, unless a technology of their owner spares them.
    */
   default Set<Unit> getDoubleCasualtyUnits() {
     final Set<Unit> units = new HashSet<>();
     if (getStatus().getRound() == 1) {
       getAmphibiousAttackers().stream()
           .filter(u -> u.getUnitAttachment().isAmphibiousDoubleCasualties())
+          .filter(
+              u ->
+                  !getGameData()
+                      .getTechTracker()
+                      .hasNoAmphibiousDoubleCasualties(u.getOwner(), u.getType()))
           .forEach(units::add);
     }
     getAttackerBorderEffects()

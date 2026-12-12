@@ -2204,6 +2204,13 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     if (cost > capacity) {
       return Optional.of("Not enough new carriers to land all the fighters");
     }
+    final List<Unit> landed = new ArrayList<>(unitsOwnedByPlayer);
+    landed.addAll(units);
+    for (final Unit air : CollectionUtils.getMatches(units, Matches.unitIsAir())) {
+      if (!AirMovementValidator.hasCarrierFor(air, landed)) {
+        return Optional.of("Not enough carriers that take " + air.getType().getName());
+      }
+    }
     return Optional.empty();
   }
 

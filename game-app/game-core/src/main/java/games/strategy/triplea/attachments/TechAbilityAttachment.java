@@ -89,6 +89,12 @@ public class TechAbilityAttachment extends DefaultAttachment {
   private @Nullable IntegerMap<UnitType> patrolRangeBonus = null;
   private @Nullable IntegerMap<UnitType> patrolRangeBonusFromBase = null;
   private @Nullable IntegerMap<UnitType> patrolAttackBonus = null;
+  // the least defense the player's units of a type have against attacking submarines, at sea (e.g.
+  // naval transports with Global War 1936's Anti-Submarine Warfare)
+  private @Nullable IntegerMap<UnitType> defenseAgainstSubmarines = null;
+  // the player's units that take no double casualties for assaulting amphibiously (UnitAttachment
+  // amphibiousDoubleCasualties; e.g. Global War 1936's Amphibious Doctrine)
+  private @Nullable Set<UnitType> noAmphibiousDoubleCasualties = null;
   // Strategic Rail Movement and Supply Paths (e.g. Global War 1936's Improved Logistics): more
   // units moved by rail in every region, rail moves across a change of gauge, and more sea zones
   // a Supply Path crosses from each naval facility
@@ -873,6 +879,34 @@ public class TechAbilityAttachment extends DefaultAttachment {
     return getIntegerMapProperty(patrolAttackBonus);
   }
 
+  private void setDefenseAgainstSubmarines(final String value) throws GameParseException {
+    if (defenseAgainstSubmarines == null) {
+      defenseAgainstSubmarines = new IntegerMap<>();
+    }
+    applyCheckedValue("defenseAgainstSubmarines", value, defenseAgainstSubmarines::put);
+  }
+
+  private void setDefenseAgainstSubmarines(final IntegerMap<UnitType> value) {
+    defenseAgainstSubmarines = value;
+  }
+
+  public IntegerMap<UnitType> getDefenseAgainstSubmarines() {
+    return getIntegerMapProperty(defenseAgainstSubmarines);
+  }
+
+  private void setNoAmphibiousDoubleCasualties(final String value) throws GameParseException {
+    noAmphibiousDoubleCasualties =
+        parseUnitTypes("noAmphibiousDoubleCasualties", value, noAmphibiousDoubleCasualties);
+  }
+
+  private void setNoAmphibiousDoubleCasualties(final Set<UnitType> value) {
+    noAmphibiousDoubleCasualties = value;
+  }
+
+  public Set<UnitType> getNoAmphibiousDoubleCasualties() {
+    return getSetProperty(noAmphibiousDoubleCasualties);
+  }
+
   private void setUnitsBecome(final String value) throws GameParseException {
     final String[] s = splitOnColon(value);
     if (s.length != 2) {
@@ -1390,6 +1424,20 @@ public class TechAbilityAttachment extends DefaultAttachment {
                   this::setPatrolAttackBonus,
                   this::getPatrolAttackBonus,
                   () -> patrolAttackBonus = null));
+      case "defenseAgainstSubmarines" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setDefenseAgainstSubmarines,
+                  this::setDefenseAgainstSubmarines,
+                  this::getDefenseAgainstSubmarines,
+                  () -> defenseAgainstSubmarines = null));
+      case "noAmphibiousDoubleCasualties" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setNoAmphibiousDoubleCasualties,
+                  this::setNoAmphibiousDoubleCasualties,
+                  this::getNoAmphibiousDoubleCasualties,
+                  () -> noAmphibiousDoubleCasualties = null));
       case "unitsBecome" ->
           Optional.of(
               MutableProperty.of(
