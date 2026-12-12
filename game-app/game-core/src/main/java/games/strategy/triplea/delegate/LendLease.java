@@ -289,8 +289,12 @@ public final class LendLease {
     final List<String> record = new ArrayList<>(pa.getLendLeaseDeclared());
     final int round = data.getSequence().getRound();
     final Set<Unit> shown = new HashSet<>();
+    final Set<GamePlayer> enemies = new LinkedHashSet<>(pa.getLendLeaseToEnemiesOf());
     for (final Order o : orders) {
       final GamePlayer r = o.recipient();
+      data.getPlayerList().getPlayers().stream()
+          .filter(p -> data.getRelationshipTracker().isAtWar(p, r))
+          .forEach(enemies::add);
       switch (o.kind()) {
         case BUY -> {
           final Unit u = o.type().create(1, sender).get(0);
@@ -321,6 +325,12 @@ public final class LendLease {
       record.add(round + ":" + r.getName());
     }
     change.add(ChangeFactory.attachmentPropertyChange(pa, record, "lendLeaseDeclared"));
+    if (enemies.size() > pa.getLendLeaseToEnemiesOf().size()) {
+      // recorded for conditions on declaring war (rule 5.1)
+      change.add(
+          ChangeFactory.attachmentPropertyChange(
+              pa, new ArrayList<>(enemies), "lendLeaseToEnemiesOf"));
+    }
     bridge
         .getHistoryWriter()
         .startEvent(

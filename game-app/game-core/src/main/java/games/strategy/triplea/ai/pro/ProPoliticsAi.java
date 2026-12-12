@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import org.triplea.java.collections.CollectionUtils;
 import org.triplea.java.collections.IntegerMap;
 
@@ -154,6 +155,8 @@ class ProPoliticsAi {
       final List<PoliticalActionAttachment> actionChoicesOther =
           AiPoliticalUtils.getPoliticalActionsOther(
               player, politicsDelegate.getTestedConditions(), data);
+      // never pay for a war on a neutral
+      actionChoicesOther.removeIf(action -> !warOnNeutral(action, player).isEmpty());
       if (!actionChoicesOther.isEmpty()) {
         Collections.shuffle(actionChoicesOther, AiRandom.get());
         final double random = AiRandom.get().nextDouble();
@@ -172,6 +175,17 @@ class ProPoliticsAi {
     }
     doActions(results);
     return results;
+  }
+
+  /** The neutral players that {@code action} puts {@code player} at war with. */
+  private static List<GamePlayer> warOnNeutral(
+      final PoliticalActionAttachment action, final GamePlayer player) {
+    return action.getRelationshipChanges().stream()
+        .filter(c -> Matches.relationshipTypeIsAtWar().test(c.relationshipType))
+        .filter(c -> c.player1.equals(player) || c.player2.equals(player))
+        .map(c -> c.player1.equals(player) ? c.player2 : c.player1)
+        .filter(ProUtils::isNeutralPlayer)
+        .collect(Collectors.toList());
   }
 
   /**

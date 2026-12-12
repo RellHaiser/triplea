@@ -27,6 +27,7 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.BaseTripleADelegate;
@@ -366,6 +367,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     }
     currentBattle = battle;
     battle.fight(bridge);
+    TriggerAttachment.fireImmediateTriggers(bridge);
     return null;
   }
 

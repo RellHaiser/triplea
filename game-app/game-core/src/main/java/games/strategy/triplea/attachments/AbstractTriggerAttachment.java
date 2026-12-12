@@ -46,6 +46,9 @@ public abstract class AbstractTriggerAttachment extends AbstractConditionsAttach
   private boolean usedThisRound = false;
   private @Nullable String notification = null;
   private @Nullable List<Tuple<String, String>> when = null;
+  // fired as soon as its conditions are met (TriggerAttachment.fireImmediateTriggers) instead of
+  // before or after a step
+  @Getter private boolean immediate = false;
 
   protected AbstractTriggerAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -158,6 +161,10 @@ public abstract class AbstractTriggerAttachment extends AbstractConditionsAttach
     notification = null;
   }
 
+  private void setImmediate(final Boolean value) {
+    immediate = value;
+  }
+
   protected void use(final IDelegateBridge bridge) {
     // instead of using up a "use" with every action, we will instead use up a "use" if the trigger
     // is fired during this round
@@ -165,7 +172,7 @@ public abstract class AbstractTriggerAttachment extends AbstractConditionsAttach
     // single use
     // we only do this for things that do not have when set. triggers with when set have their uses
     // modified elsewhere.
-    if (!usedThisRound && uses > 0 && getWhen().isEmpty()) {
+    if (!usedThisRound && uses > 0 && getWhen().isEmpty() && !immediate) {
       bridge.addChange(ChangeFactory.attachmentPropertyChange(this, true, "usedThisRound"));
     }
   }
@@ -233,6 +240,9 @@ public abstract class AbstractTriggerAttachment extends AbstractConditionsAttach
   public static Predicate<TriggerAttachment> whenOrDefaultMatch(
       final @NonNls String beforeOrAfter, final @NonNls String stepName) {
     return t -> {
+      if (t.isImmediate()) {
+        return false;
+      }
       if (beforeOrAfter == null && stepName == null && t.getWhen().isEmpty()) {
         return true;
       } else if (beforeOrAfter != null && stepName != null && !t.getWhen().isEmpty()) {
@@ -284,6 +294,10 @@ public abstract class AbstractTriggerAttachment extends AbstractConditionsAttach
           Optional.of(
               MutableProperty.ofMapper(
                   DefaultAttachment::getInt, this::setUses, this::getUses, () -> -1));
+      case "immediate" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool, this::setImmediate, this::isImmediate, () -> false));
       case "usedThisRound" ->
           Optional.of(
               MutableProperty.of(

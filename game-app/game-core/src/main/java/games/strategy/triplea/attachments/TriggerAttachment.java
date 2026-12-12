@@ -233,6 +233,32 @@ public class TriggerAttachment extends AbstractTriggerAttachment {
   }
 
   /**
+   * Fires the triggers with the option immediate whose conditions are met, such as the income
+   * increases another nation's declaration of war causes. Called after declarations of war, after
+   * battles and at the beginning and end of every step.
+   */
+  public static void fireImmediateTriggers(final IDelegateBridge bridge) {
+    final GameState data = bridge.getData();
+    if (!Properties.getTriggers(data.getProperties())) {
+      return;
+    }
+    final Set<TriggerAttachment> possible =
+        collectForAllTriggersMatching(
+            new HashSet<>(data.getPlayerList().getPlayers()),
+            availableUses.and(AbstractTriggerAttachment::isImmediate));
+    if (possible.isEmpty()) {
+      return;
+    }
+    final Map<ICondition, Boolean> tested = collectTestsForAllTriggers(possible, bridge);
+    final Set<TriggerAttachment> satisfied =
+        new HashSet<>(CollectionUtils.getMatches(possible, isSatisfiedMatch(tested)));
+    if (!satisfied.isEmpty()) {
+      fireTriggers(
+          satisfied, tested, bridge, new FireTriggerParams(null, null, true, true, true, false));
+    }
+  }
+
+  /**
    * How many production rules the player's triggers add once it has {@code advance} (e.g. the units
    * a technology makes available).
    */
@@ -348,7 +374,7 @@ public class TriggerAttachment extends AbstractTriggerAttachment {
       final int currentUses = trig.getUses();
       // we only care about triggers that have WHEN set. Triggers without When set are changed
       // during EndRoundDelegate.
-      if (currentUses > 0 && !trig.getWhen().isEmpty()) {
+      if (currentUses > 0 && (!trig.getWhen().isEmpty() || trig.isImmediate())) {
         change.add(
             ChangeFactory.attachmentPropertyChange(
                 trig, Integer.toString(currentUses - 1), "uses"));
@@ -1636,6 +1662,13 @@ public class TriggerAttachment extends AbstractTriggerAttachment {
       return;
     }
     final int newShortfall = Math.max(0, shortfall - amount);
+    if (newShortfall > pa.getWartimeIncomeShortfall()
+        && pa.getWartimeIncomeShortfall() >= 0
+        && !pa.isWartimeIncomeReached()
+        && PlayerAttachment.hasReachedWartimeIncome(player)) {
+      // once reached, Wartime Income is not lost again
+      bridge.addChange(ChangeFactory.attachmentPropertyChange(pa, true, "wartimeIncomeReached"));
+    }
     bridge.addChange(ChangeFactory.attachmentPropertyChange(pa, newShortfall, "incomeShortfall"));
     final String text =
         MyFormatter.attachmentNameToText(t.getName())

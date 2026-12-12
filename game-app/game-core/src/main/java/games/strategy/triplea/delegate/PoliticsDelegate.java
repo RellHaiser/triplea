@@ -434,6 +434,7 @@ public class PoliticsDelegate extends BaseTripleADelegate implements IPoliticsDe
       BattleDelegate.setUpBattlesForChangedRelationships(
           MoveDelegate.getBattleTracker(getData()), bridge);
     }
+    TriggerAttachment.fireImmediateTriggers(bridge);
   }
 
   private static boolean isNewWar(

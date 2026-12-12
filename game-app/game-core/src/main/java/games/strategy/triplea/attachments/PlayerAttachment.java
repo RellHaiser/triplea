@@ -67,6 +67,12 @@ public class PlayerAttachment extends DefaultAttachment {
   // (TriggerAttachment incomeIncrease) close the gap
   @Getter private int incomeShortfall = 0;
 
+  // the player is at its Wartime Income once its shortfall is no more than this (e.g. Global War
+  // 1936 rule 5.1); below 0 it needs none
+  @Getter private int wartimeIncomeShortfall = -1;
+  // recorded by the game: the player was at its Wartime Income before its income was decreased
+  @Getter private boolean wartimeIncomeReached = false;
+
   // staged technology: no research while the player's income is below this (e.g. Global War 1936
   // rule 8.2: the USA researches from 10 IPP income)
   @Getter private int techMinimumIncome = 0;
@@ -100,6 +106,9 @@ public class PlayerAttachment extends DefaultAttachment {
   // those whose Lend-lease it destroyed
   private @Nullable List<GamePlayer> lendLeaseInterdictionAttempts = null;
   private @Nullable List<GamePlayer> lendLeaseInterdictions = null;
+
+  // recorded by the game: players at war with a nation this player sent Lend-lease to at the time
+  private @Nullable List<GamePlayer> lendLeaseToEnemiesOf = null;
 
   // Diplomacy (e.g. Global War 1936 rule 8.8; Diplomacy): a neutral Major Powers may develop
   // relationships with
@@ -146,6 +155,18 @@ public class PlayerAttachment extends DefaultAttachment {
     return pa == null ? 0 : pa.getIncomeShortfall();
   }
 
+  /**
+   * Whether the player has reached its Wartime Income (once reached, it stays so when its income
+   * falls). True for players that need none.
+   */
+  public static boolean hasReachedWartimeIncome(final GamePlayer p) {
+    final PlayerAttachment pa = get(p);
+    return pa == null
+        || pa.wartimeIncomeShortfall < 0
+        || pa.wartimeIncomeReached
+        || pa.incomeShortfall <= pa.wartimeIncomeShortfall;
+  }
+
   /** The players that {@code p} has declared war on, empty without a player attachment. */
   public static List<GamePlayer> getDeclaredWarOn(final GamePlayer p) {
     final PlayerAttachment pa = get(p);
@@ -154,6 +175,14 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void setIncomeShortfall(final int value) {
     incomeShortfall = Math.max(0, value);
+  }
+
+  private void setWartimeIncomeShortfall(final int value) {
+    wartimeIncomeShortfall = value;
+  }
+
+  private void setWartimeIncomeReached(final Boolean value) {
+    wartimeIncomeReached = value;
   }
 
   private void setTechMinimumIncome(final int value) {
@@ -424,6 +453,22 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetLendLeaseInterdictions() {
     lendLeaseInterdictions = null;
+  }
+
+  private void setLendLeaseToEnemiesOf(final String value) throws GameParseException {
+    lendLeaseToEnemiesOf = parsePlayerList(value, lendLeaseToEnemiesOf);
+  }
+
+  private void setLendLeaseToEnemiesOf(final List<GamePlayer> value) {
+    lendLeaseToEnemiesOf = value;
+  }
+
+  public List<GamePlayer> getLendLeaseToEnemiesOf() {
+    return getListProperty(lendLeaseToEnemiesOf);
+  }
+
+  private void resetLendLeaseToEnemiesOf() {
+    lendLeaseToEnemiesOf = null;
   }
 
   /** Whether {@code t} is in {@code p}'s Home Country; false without a player attachment. */
@@ -851,6 +896,20 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setIncomeShortfall,
                   this::getIncomeShortfall,
                   () -> 0));
+      case "wartimeIncomeShortfall" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setWartimeIncomeShortfall,
+                  this::getWartimeIncomeShortfall,
+                  () -> -1));
+      case "wartimeIncomeReached" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setWartimeIncomeReached,
+                  this::isWartimeIncomeReached,
+                  () -> false));
       case "techMinimumIncome" ->
           Optional.of(
               MutableProperty.ofMapper(
@@ -928,6 +987,13 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setLendLeaseInterdictionAttempts,
                   this::getLendLeaseInterdictionAttempts,
                   this::resetLendLeaseInterdictionAttempts));
+      case "lendLeaseToEnemiesOf" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setLendLeaseToEnemiesOf,
+                  this::setLendLeaseToEnemiesOf,
+                  this::getLendLeaseToEnemiesOf,
+                  this::resetLendLeaseToEnemiesOf));
       case "lendLeaseInterdictions" ->
           Optional.of(
               MutableProperty.of(

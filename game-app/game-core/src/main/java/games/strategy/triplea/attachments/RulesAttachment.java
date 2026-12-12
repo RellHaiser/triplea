@@ -34,9 +34,11 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import javax.annotation.Nullable;
 import lombok.Getter;
 import org.jetbrains.annotations.NonNls;
@@ -66,6 +68,15 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
   private int atWarCount = -1;
   // condition for having declared war (through a political action) on any of these players
   private @Nullable Set<GamePlayer> declaredWarOn = null;
+  // all these players have reached their Wartime Income (PlayerAttachment wartimeIncomeShortfall)
+  private @Nullable Set<GamePlayer> atWartimeIncome = null;
+  // all these players are at Full Production: no income shortfall
+  private @Nullable Set<GamePlayer> atFullProduction = null;
+  // any of these players has land or units on the map
+  private @Nullable Set<GamePlayer> playersInGame = null;
+  // any of the condition's players has sent Lend-lease to a nation at war with one of these
+  // players, or destroyed Lend-lease one of them sent
+  private @Nullable Set<GamePlayer> lendLeaseAgainst = null;
   // no enemy that raided convoys on its last turn is on an open convoy line of these players
   // (ConvoyRaids)
   private @Nullable Set<GamePlayer> noConvoyRaiders = null;
@@ -567,15 +578,21 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
   }
 
   private void setDeclaredWarOn(final String value) throws GameParseException {
-    declaredWarOn = new HashSet<>();
+    declaredWarOn = parsePlayers("declaredWarOn", value);
+  }
+
+  private Set<GamePlayer> parsePlayers(final String option, final String value)
+      throws GameParseException {
+    final Set<GamePlayer> out = new HashSet<>();
     for (final String name : splitOnColon(value)) {
-      declaredWarOn.add(
+      out.add(
           getPlayerByName(name)
               .orElseThrow(
                   () ->
                       new GameParseException(
-                          "declaredWarOn: no player called " + name + thisErrorMsg())));
+                          option + ": no player called " + name + thisErrorMsg())));
     }
+    return out;
   }
 
   private void setDeclaredWarOn(final Set<GamePlayer> value) {
@@ -588,6 +605,70 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
 
   private void resetDeclaredWarOn() {
     declaredWarOn = null;
+  }
+
+  private void setAtWartimeIncome(final String value) throws GameParseException {
+    atWartimeIncome = parsePlayers("atWartimeIncome", value);
+  }
+
+  private void setAtWartimeIncome(final Set<GamePlayer> value) {
+    atWartimeIncome = value;
+  }
+
+  private Set<GamePlayer> getAtWartimeIncome() {
+    return getSetProperty(atWartimeIncome);
+  }
+
+  private void resetAtWartimeIncome() {
+    atWartimeIncome = null;
+  }
+
+  private void setAtFullProduction(final String value) throws GameParseException {
+    atFullProduction = parsePlayers("atFullProduction", value);
+  }
+
+  private void setAtFullProduction(final Set<GamePlayer> value) {
+    atFullProduction = value;
+  }
+
+  private Set<GamePlayer> getAtFullProduction() {
+    return getSetProperty(atFullProduction);
+  }
+
+  private void resetAtFullProduction() {
+    atFullProduction = null;
+  }
+
+  private void setPlayersInGame(final String value) throws GameParseException {
+    playersInGame = parsePlayers("playersInGame", value);
+  }
+
+  private void setPlayersInGame(final Set<GamePlayer> value) {
+    playersInGame = value;
+  }
+
+  private Set<GamePlayer> getPlayersInGame() {
+    return getSetProperty(playersInGame);
+  }
+
+  private void resetPlayersInGame() {
+    playersInGame = null;
+  }
+
+  private void setLendLeaseAgainst(final String value) throws GameParseException {
+    lendLeaseAgainst = parsePlayers("lendLeaseAgainst", value);
+  }
+
+  private void setLendLeaseAgainst(final Set<GamePlayer> value) {
+    lendLeaseAgainst = value;
+  }
+
+  private Set<GamePlayer> getLendLeaseAgainst() {
+    return getSetProperty(lendLeaseAgainst);
+  }
+
+  private void resetLendLeaseAgainst() {
+    lendLeaseAgainst = null;
   }
 
   private void setNoConvoyRaiders(final String value) throws GameParseException {
@@ -702,6 +783,10 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
             && (atWarPlayers == null || atWarPlayers.isEmpty())
             && (declaredWarOn == null || declaredWarOn.isEmpty())
             && (noConvoyRaiders == null || noConvoyRaiders.isEmpty())
+            && getAtWartimeIncome().isEmpty()
+            && getAtFullProduction().isEmpty()
+            && getPlayersInGame().isEmpty()
+            && getLendLeaseAgainst().isEmpty()
             && (techs == null || techs.isEmpty())
             && (relationship == null || relationship.isEmpty())
             && destroyedTuv == null
@@ -907,6 +992,38 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
                   p ->
                       PlayerAttachment.getDeclaredWarOn(p).stream()
                           .anyMatch(getDeclaredWarOn()::contains));
+    }
+    // check for income levels
+    if (objectiveMet) {
+      objectiveMet =
+          getAtWartimeIncome().stream().allMatch(PlayerAttachment::hasReachedWartimeIncome)
+              && getAtFullProduction().stream()
+                  .allMatch(p -> PlayerAttachment.getIncomeShortfall(p) == 0);
+    }
+    // check for players with land or units
+    if (objectiveMet) {
+      objectiveMet =
+          getPlayersInGame().isEmpty()
+              || getPlayersInGame().stream()
+                  .anyMatch(
+                      p ->
+                          data.getMap().getTerritories().stream()
+                              .anyMatch(
+                                  t ->
+                                      t.isOwnedBy(p) || t.anyUnitsMatch(Matches.unitIsOwnedBy(p))));
+    }
+    // check for Lend-lease sent or destroyed
+    if (objectiveMet && !getLendLeaseAgainst().isEmpty()) {
+      objectiveMet =
+          players.stream()
+              .map(PlayerAttachment::get)
+              .filter(Objects::nonNull)
+              .anyMatch(
+                  pa ->
+                      Stream.concat(
+                              pa.getLendLeaseToEnemiesOf().stream(),
+                              pa.getLendLeaseInterdictions().stream())
+                          .anyMatch(getLendLeaseAgainst()::contains));
     }
     // check for convoy raiders
     if (objectiveMet && !getNoConvoyRaiders().isEmpty()) {
@@ -1292,6 +1409,34 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
                   this::setNoConvoyRaiders,
                   this::getNoConvoyRaiders,
                   this::resetNoConvoyRaiders));
+      case "atWartimeIncome" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAtWartimeIncome,
+                  this::setAtWartimeIncome,
+                  this::getAtWartimeIncome,
+                  this::resetAtWartimeIncome));
+      case "atFullProduction" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAtFullProduction,
+                  this::setAtFullProduction,
+                  this::getAtFullProduction,
+                  this::resetAtFullProduction));
+      case "playersInGame" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setPlayersInGame,
+                  this::setPlayersInGame,
+                  this::getPlayersInGame,
+                  this::resetPlayersInGame));
+      case "lendLeaseAgainst" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setLendLeaseAgainst,
+                  this::setLendLeaseAgainst,
+                  this::getLendLeaseAgainst,
+                  this::resetLendLeaseAgainst));
       case "declaredWarOn" ->
           Optional.of(
               MutableProperty.of(

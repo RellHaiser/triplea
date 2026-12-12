@@ -226,9 +226,7 @@ class Gw1936SmokeTest {
 
   /**
    * Every recorded declaration of war is a war, and a nation that a Major Power declared war on is
-   * at Full Production by the end of the game (rule 5.1). The increase comes at the beginning of
-   * the target's Production Phase, so this is checked only where the target plays after the
-   * declarer (a later declarer may have declared in the last round).
+   * at Full Production at once (rule 5.1).
    */
   private static void checkDeclarations(final GameData data) {
     final List<String> majors =
@@ -237,26 +235,13 @@ class Gw1936SmokeTest {
       for (final GamePlayer target : PlayerAttachment.getDeclaredWarOn(player)) {
         log.info("GW1936 summary: {} declared war on {}", player.getName(), target.getName());
         assertThat(data.getRelationshipTracker().isAtWar(player, target)).isTrue();
-        if (majors.contains(player.getName())
-            && majors.contains(target.getName())
-            && turnIndex(data, player) < turnIndex(data, target)) {
+        if (majors.contains(player.getName()) && majors.contains(target.getName())) {
           assertThat(PlayerAttachment.getIncomeShortfall(target))
               .as("%s declared war on %s", player.getName(), target.getName())
               .isZero();
         }
       }
     }
-  }
-
-  private static int turnIndex(final GameData data, final GamePlayer player) {
-    int i = 0;
-    for (final GameStep step : data.getSequence()) {
-      if (player.equals(step.getPlayerId())) {
-        return i;
-      }
-      i++;
-    }
-    return Integer.MAX_VALUE;
   }
 
   /** Stage payments made (rule 8.3): the purchase step's "... becomes ..." lines. */
@@ -2804,6 +2789,9 @@ class Gw1936SmokeTest {
                 germany,
                 List.of(LendLease.Order.buy(nationalists, infantry))))
         .isEmpty();
+    assertThat(PlayerAttachment.get(germany).getLendLeaseToEnemiesOf())
+        .as("recorded for rule 5.1")
+        .containsExactly(data.getPlayerList().getPlayerId("Spanish_Republicans"));
     assertThat(germany.getResources().getQuantity(pus)).isLessThan(ipp);
     final Unit sent =
         germany.getUnitCollection().stream()
@@ -5392,6 +5380,8 @@ class Gw1936SmokeTest {
       GameTestUtils.runStepsUntil(game, "gameInitDelegate");
       final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
       final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      // no other wars: the AI might plan for one of those instead
+      data.getProperties().set("Use Politics", false);
       declareWar(data, germany, britain);
       for (final Territory t : data.getMap().getTerritories()) {
         data.performChange(
@@ -6241,13 +6231,11 @@ class Gw1936SmokeTest {
     assertThat(PlayerAttachment.getDeclaredWarOn(germany))
         .extracting(GamePlayer::getName)
         .containsExactly("USSR", "Poland");
-    fireBeforePurchase(data, bridge, ussr);
+    // rule 5.2: rolled immediately
     assertThat(PlayerAttachment.getIncomeShortfall(ussr)).as("Full Production").isZero();
-    fireBeforePurchase(data, bridge, britain);
     assertThat(PlayerAttachment.getIncomeShortfall(britain))
         .as("+1D12 for the USSR, +2D12 for Poland")
         .isEqualTo(14 - 1 - 2);
-    fireBeforePurchase(data, bridge, france);
     assertThat(PlayerAttachment.getIncomeShortfall(france))
         .as("+5 for the USSR, +2D12 for Poland")
         .isEqualTo(12 - 5 - 2);
@@ -6256,8 +6244,131 @@ class Gw1936SmokeTest {
             "Full Production, +3 Wartime Bonus Income for Moscow, Leningrad and Stalingrad, and"
                 + " +2 for Arctic Lend-lease")
         .isEqualTo(46 + 3 + 2);
-    fireBeforePurchase(data, bridge, britain);
+    TriggerAttachment.fireImmediateTriggers(bridge);
     assertThat(PlayerAttachment.getIncomeShortfall(britain)).as("each only once").isEqualTo(11);
+  }
+
+  /** Rules 5.1 and 5.4: who may declare war on whom, and what it costs. */
+  @Test
+  void declarationsOfWarFollowRule51() {
+    GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(
+        data.getPlayerList()
+                .getPlayerId("Germany")
+                .getAttachment("politicalActionAttachment_Germany_DeclareWar_British_Commonwealth")
+            != null,
+        "the declaration of war rules only");
+    // July 1936
+    assertThat(mayDeclareWar(data, "Germany", "British_Commonwealth")).isTrue();
+    assertThat(mayDeclareWar(data, "Germany", "Vichy")).as("same alliance").isFalse();
+    assertThat(mayDeclareWar(data, "USSR", "Poland")).as("below Wartime Income").isFalse();
+    assertThat(mayDeclareWar(data, "Great_Britain", "Ireland")).isFalse();
+    assertThat(mayDeclareWar(data, "KMT", "Japan")).as("in Chinese Home Country").isTrue();
+    assertThat(mayDeclareWar(data, "KMT", "Germany")).isFalse();
+    assertThat(mayDeclareWar(data, "CCP", "British_Commonwealth")).as("Hong Kong").isTrue();
+
+    // Great Britain at Wartime Income: the Axis nation must have given cause
+    setShortfall(data, "Great_Britain", 0);
+    assertThat(mayDeclareWar(data, "Great_Britain", "Siam")).as("Axis Minor Power").isTrue();
+    assertThat(mayDeclareWar(data, "Great_Britain", "Vichy")).as("not in the game").isFalse();
+    assertThat(mayDeclareWar(data, "Great_Britain", "Italy")).isFalse();
+    final GamePlayer italy = data.getPlayerList().getPlayerId("Italy");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final Territory malta = data.getMap().getTerritoryOrThrow("Malta");
+    data.performChange(ChangeFactory.changeOwner(malta, italy));
+    assertThat(mayDeclareWar(data, "Great_Britain", "Italy")).as("it has Malta").isTrue();
+    data.performChange(ChangeFactory.changeOwner(malta, britain));
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(italy), List.of(britain), "lendLeaseInterdictions"));
+    assertThat(mayDeclareWar(data, "Great_Britain", "Italy")).as("Lend-lease").isTrue();
+    assertThat(mayDeclareWar(data, "Great_Britain", "Germany")).isFalse();
+    declare(data, "Germany", "Poland");
+    assertThat(mayDeclareWar(data, "Great_Britain", "Germany")).as("war on Poland").isTrue();
+
+    // a neutral: 10 IPP, and the USA's income falls by 10; once at Wartime Income, always
+    setShortfall(data, "USA", 0);
+    data.performChange(
+        ChangeFactory.changeResourcesChange(
+            britain,
+            data.getResourceList().getResourceOrThrow("PUs"),
+            15 - britain.getResources().getQuantity("PUs")));
+    declare(data, "Great_Britain", "Ireland");
+    assertThat(britain.getResources().getQuantity("PUs")).isEqualTo(5);
+    assertThat(data.getPlayerList().getPlayerId("ANZAC"))
+        .matches(p -> p.isAtWar(player(p, "Ireland")), "the Commonwealth is one nation");
+    assertThat(PlayerAttachment.getIncomeShortfall(player(britain, "USA"))).isEqualTo(10);
+    assertThat(mayDeclareWar(data, "USA", "Germany")).as("Wartime Income reached").isTrue();
+    declare(data, "Great_Britain", "Nepal");
+    assertThat(britain.isAtWar(player(britain, "Nepal"))).as("cannot pay").isFalse();
+
+    // the USSR: the Allied nation at Full Production, and 10 IPP less income
+    data = GameParser.parse(xml, false).orElseThrow();
+    setShortfall(data, "USSR", 28);
+    assertThat(mayDeclareWar(data, "USSR", "Japan")).as("18 IPP").isFalse();
+    setShortfall(data, "USSR", 27);
+    assertThat(mayDeclareWar(data, "USSR", "Japan")).as("19 IPP").isTrue();
+    assertThat(mayDeclareWar(data, "USSR", "France")).as("France at 6 IPP").isFalse();
+    setShortfall(data, "France", 0);
+    setShortfall(data, "USA", 0);
+    assertThat(mayDeclareWar(data, "Great_Britain", "USSR")).isFalse();
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    final Territory viipuri = data.getMap().getTerritoryOrThrow("Viipuri Province");
+    final Territory crete = data.getMap().getTerritoryOrThrow("Crete");
+    final GamePlayer greece = crete.getOwner();
+    data.performChange(ChangeFactory.changeOwner(viipuri, ussr));
+    assertThat(mayDeclareWar(data, "Great_Britain", "USSR")).as("Soviet sphere").isFalse();
+    data.performChange(ChangeFactory.changeOwner(crete, ussr));
+    assertThat(mayDeclareWar(data, "Great_Britain", "USSR")).as("outside it").isTrue();
+    data.performChange(ChangeFactory.changeOwner(crete, greece));
+    declare(data, "USSR", "France");
+    assertThat(PlayerAttachment.getIncomeShortfall(ussr)).isEqualTo(37);
+    assertThat(mayDeclareWar(data, "USSR", "Japan")).as("Wartime Income reached").isTrue();
+    assertThat(PlayerAttachment.getIncomeShortfall(player(ussr, "Great_Britain")))
+        .as("war on France moves Great Britain to Full Production")
+        .isZero();
+    assertThat(mayDeclareWar(data, "Great_Britain", "USSR")).as("war on France").isTrue();
+
+    // war on China is war on all of it
+    declare(data, "Japan", "China");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    assertThat(List.of("KMT", "CCP", "Warlord_Yunnan", "Warlord_Sinkiang"))
+        .allMatch(name -> japan.isAtWar(player(japan, name)));
+    assertThat(mayDeclareWar(data, "Japan", "China")).isFalse();
+  }
+
+  private static GamePlayer player(final GamePlayer any, final String name) {
+    return any.getData().getPlayerList().getPlayerId(name);
+  }
+
+  private static void setShortfall(final GameData data, final String name, final int shortfall) {
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(data.getPlayerList().getPlayerId(name)),
+            shortfall,
+            "incomeShortfall"));
+  }
+
+  private static PoliticalActionAttachment declaration(
+      final GameData data, final String by, final String on) {
+    final String name = "politicalActionAttachment_" + by + "_DeclareWar_" + on;
+    return (PoliticalActionAttachment)
+        data.getPlayerList().getPlayerId(by).getAttachments().get(name);
+  }
+
+  private static PoliticsDelegate politics(final GameData data, final String by) {
+    final PoliticsDelegate politics = data.getPoliticsDelegate();
+    politics.setDelegateBridgeAndPlayer(bridge(data, data.getPlayerList().getPlayerId(by), 0));
+    return politics;
+  }
+
+  private static boolean mayDeclareWar(final GameData data, final String by, final String on) {
+    final PoliticalActionAttachment action = declaration(data, by, on);
+    return action != null && action.canPerform(politics(data, by).getTestedConditions());
+  }
+
+  private static void declare(final GameData data, final String by, final String on) {
+    politics(data, by).attemptAction(declaration(data, by, on));
   }
 
   private static int income(final GameData data, final String player) {
@@ -6267,15 +6378,15 @@ class Gw1936SmokeTest {
   }
 
   /**
-   * Fires the triggers of the beginning of the player's Production Phase: before its technology
-   * step (income increases), then before its purchase step (units becoming available).
+   * Fires the triggers of the beginning of the player's turn: before its politics step (calendar
+   * income increases), then before its purchase step (units becoming available).
    */
   private static void fireBeforePurchase(
       final GameData data, final IDelegateBridge bridge, final GamePlayer player) {
     final String prefix =
         Character.toLowerCase(player.getName().charAt(0))
             + player.getName().substring(1).replace("_", "");
-    for (final String step : List.of(prefix + "Tech", prefix + "Purchase")) {
+    for (final String step : List.of(prefix + "Politics", prefix + "Purchase")) {
       TriggerAttachment.collectAndFireTriggers(
           new HashSet<>(data.getPlayerList().getPlayers()),
           TriggerAttachment.availableUses.and(TriggerAttachment.whenOrDefaultMatch("before", step)),
