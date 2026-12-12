@@ -63,7 +63,9 @@ public class UnitBattleComparator implements Comparator<Unit> {
     final boolean transporting2 = u2.isTransporting();
     if (u1.getType().equals(u2.getType())
         && u1.isOwnedBy(u2.getOwner())
-        && u1.getWasAmphibious() == u2.getWasAmphibious()) {
+        && u1.getWasAmphibious() == u2.getWasAmphibious()
+        && u1.getWasScrambled() == u2.getWasScrambled()
+        && haveSameBorderEffects(u1, u2)) {
       if (transporting1 && !transporting2) {
         return 1;
       }
@@ -174,5 +176,14 @@ public class UnitBattleComparator implements Comparator<Unit> {
     final UnitAttachment ua1 = u1.getUnitAttachment();
     final UnitAttachment ua2 = u2.getUnitAttachment();
     return ua1.getMovement(u1.getOwner()) - ua2.getMovement(u2.getOwner());
+  }
+
+  private boolean haveSameBorderEffects(final Unit u1, final Unit u2) {
+    return combatValueCalculator
+            .getBorderEffects(u1)
+            .equals(combatValueCalculator.getBorderEffects(u2))
+        && reversedCombatValueCalculator
+            .getBorderEffects(u1)
+            .equals(reversedCombatValueCalculator.getBorderEffects(u2));
   }
 }

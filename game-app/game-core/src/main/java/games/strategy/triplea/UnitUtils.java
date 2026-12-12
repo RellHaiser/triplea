@@ -233,6 +233,23 @@ public class UnitUtils {
       unitChange.add(
           ChangeFactory.unitPropertyChange(
               receivingUnit, unitGivingAttributes.getInPort(), Unit.PropertyName.IN_PORT));
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(
+              receivingUnit, unitGivingAttributes.getCrewAshore(), Unit.PropertyName.CREW_ASHORE));
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(
+              receivingUnit,
+              unitGivingAttributes.getSkeletonCrew(),
+              Unit.PropertyName.SKELETON_CREW));
+    }
+    if (unitGivingAttributes.getWasScrambled()) {
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(receivingUnit, true, Unit.PropertyName.WAS_SCRAMBLED));
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(
+              receivingUnit,
+              unitGivingAttributes.getOriginatedFrom(),
+              Unit.PropertyName.ORIGINATED_FROM));
     }
     final List<Unit> unloaded = unitGivingAttributes.getUnloaded();
     if (!unloaded.isEmpty()) {

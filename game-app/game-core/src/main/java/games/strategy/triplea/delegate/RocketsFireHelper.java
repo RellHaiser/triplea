@@ -18,6 +18,7 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.battle.BattleTracker;
+import games.strategy.triplea.delegate.battle.PortEvacuation;
 import games.strategy.triplea.formatter.MyFormatter;
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -446,7 +447,12 @@ public class RocketsFireHelper implements Serializable {
       // apply the hits to the targets
       final IntegerMap<Unit> damageMap = new IntegerMap<>();
       damageMap.put(unit, totalDamage);
+      final boolean wasUndamaged = unit.getUnitDamage() == 0;
       bridge.addChange(ChangeFactory.bombingUnitDamage(damageMap, List.of(attackedTerritory)));
+      if (wasUndamaged) {
+        PortEvacuation.attacked(
+            AbstractMoveDelegate.getBattleTracker(data), bridge, unit, attackedTerritory);
+      }
       // attackedTerritory.notifyChanged();
       // in WW2V2, limit rocket attack cost to production value of factory.
     } else if (Properties.getWW2V2(data.getProperties())

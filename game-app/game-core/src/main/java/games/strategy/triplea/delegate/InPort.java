@@ -50,6 +50,11 @@ import lombok.experimental.UtilityClass;
  *       10.8.3).
  *   <li>Leaving: a move of one step to any sea zone the facility faces, in combat or non-combat
  *       movement. It costs no movement, and the ship moves on from there.
+ *   <li>Damage: ships may not leave a damaged facility until it is repaired, except at once, when a
+ *       raid or rocket damages it ({@link games.strategy.triplea.delegate.battle.PortEvacuation}).
+ *   <li>Aircraft attack ships in port ({@link PortAttacks}), ships in port scramble ({@link
+ *       games.strategy.triplea.delegate.battle.ScrambleLogic}) and their crews defend the land zone
+ *       ({@link ShipCrews}).
  *   <li>Capture (rule 12.6): at the end of its place step, a player rolls a D12 for each enemy ship
  *       in port in a land zone it captured this turn: 1-9 scuttled, 10-12 captured as it is. The
  *       units aboard are lost either way.
@@ -68,9 +73,12 @@ public final class InPort {
         .anyMatch(t -> !t.getUnitAttachment().getTakesInPort().isEmpty());
   }
 
-  /** Whether the unit, a ship or a unit it carries, is in port. */
+  /**
+   * Whether the unit, a ship or a unit it carries, is in port. One that has scrambled is at sea
+   * until it returns.
+   */
   public static boolean isInPort(final Unit unit) {
-    return unit.getInPort() != null;
+    return unit.getInPort() != null && !unit.getWasScrambled();
   }
 
   /** Whether the move is ships going in port: from a sea zone to a land zone. */
@@ -154,6 +162,10 @@ public final class InPort {
                 ", ", seas(data, ship.getInPort(), land).stream().map(Territory::getName).toList());
       }
     }
+    final String kept = keptError(units);
+    if (kept != null) {
+      return kept;
+    }
     if (route.numberOfSteps() != 1) {
       return "Move the ships out of port to " + sea.getName() + " first, then on from there";
     }
@@ -207,6 +219,20 @@ public final class InPort {
     return !(Properties.getSubsCanEndNonCombatMoveWithEnemies(player.getData().getProperties())
         && ships.stream().allMatch(Matches.unitCanMoveThroughEnemies())
         && enemies.stream().noneMatch(Matches.unitIsDestroyer()));
+  }
+
+  private static @Nullable String keptError(final Collection<Unit> units) {
+    if (units.stream().anyMatch(u -> u.getSkeletonCrew() > 0)) {
+      return "Ships with a skeleton crew may not leave port";
+    }
+    return units.stream().anyMatch(u -> u.getInPort().getUnitDamage() > 0)
+        ? "Ships may not leave a damaged facility until it is repaired"
+        : null;
+  }
+
+  /** Whether damage to its facility or a skeleton crew keeps the ship in port. */
+  public static boolean isKept(final Unit ship) {
+    return isInPort(ship) && keptError(List.of(ship)) != null;
   }
 
   /** The ships that went in port in these moves. */

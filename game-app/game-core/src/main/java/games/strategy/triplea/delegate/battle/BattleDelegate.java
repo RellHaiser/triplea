@@ -29,8 +29,11 @@ import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.BaseTripleADelegate;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.PortAttacks;
 import games.strategy.triplea.delegate.RocketsFireHelper;
+import games.strategy.triplea.delegate.ShipCrews;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.UnitComparator;
@@ -45,6 +48,7 @@ import java.io.Serializable;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -55,6 +59,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 import lombok.Getter;
 import org.triplea.java.collections.CollectionUtils;
 import org.triplea.java.collections.IntegerMap;
@@ -85,6 +90,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     // we may start multiple times due to loading after saving
     // only initialize once
     if (needToInitialize) {
+      offerPortAttacks();
       doInitialize(battleTracker, bridge);
       needToInitialize = false;
     }
@@ -125,6 +131,39 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     battleTracker.fightBattleIfOnlyOne(bridge);
   }
 
+  /** Aircraft that did not move may attack ships in port from the sea zone they are in. */
+  private void offerPortAttacks() {
+    final GameData data = getData();
+    if (!PortAttacks.inUse(data)) {
+      return;
+    }
+    for (final Territory sea : data.getMap().getTerritories()) {
+      if (!sea.isWater()) {
+        continue;
+      }
+      final List<Unit> aircraft =
+          sea.getMatches(
+              Matches.unitIsOwnedBy(player)
+                  .and(PortAttacks::canAttack)
+                  .and(Matches.unitHasNotMoved()));
+      if (aircraft.isEmpty()) {
+        continue;
+      }
+      aircraft.removeAll(battleTracker.getBombingAttackers(sea));
+      PortAttacks.ask(player, getRemotePlayer(player), sea, aircraft)
+          .ifPresent(
+              target ->
+                  battleTracker.addPortAttack(
+                      new RouteScripted(sea),
+                      aircraft,
+                      player,
+                      bridge,
+                      null,
+                      target.getKey(),
+                      target.getValue()));
+    }
+  }
+
   @Override
   public void end() {
     if (needToRecordBattleStatistics) {
@@ -135,6 +174,9 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       getBattleTracker().clearBattleRecords();
       scramblingCleanup();
       airBattleCleanup();
+      if (ShipCrews.inUse(getData())) {
+        ShipCrews.goAboard(bridge);
+      }
       needToCleanup = false;
     }
     if (needToCheckDefendingPlanesCanLand) {
@@ -466,10 +508,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       final List<Unit> enemyUnits =
           territory.getUnitCollection().getMatches(Matches.enemyUnit(player));
       final IBattle bombingBattle = battleTracker.getPendingBombingBattle(territory);
-      if (bombingBattle != null) {
-        // we need to remove any units which are participating in bombing raids
-        attackingUnits.removeAll(bombingBattle.getAttackingUnits());
-      }
+      // we need to remove any units which are participating in bombing raids
+      attackingUnits.removeAll(battleTracker.getBombingAttackers(territory));
       if (attackingUnits.stream().allMatch(Matches.unitIsInfrastructure())) {
         continue;
       }
@@ -703,7 +743,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
 
   private void doScrambling() {
     final GameData data = getData();
-    if (!Properties.getScrambleRulesInEffect(data.getProperties())) {
+    if (!ScrambleLogic.inEffect(data)) {
       return;
     }
     final BattleListing pendingBattleSites = battleTracker.getBattleListingFromPendingBattles();
@@ -717,212 +757,231 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     // now scramble them
     final var scrambleLogic =
         new ScrambleLogic(getData(), player, territoriesWithBattles, battleTracker);
-    for (final var territoryToScramblersEntry :
-        scrambleLogic.getUnitsThatCanScrambleByDestination().entrySet()) {
-      final Territory to = territoryToScramblersEntry.getKey();
-      final Map<Territory, Tuple<Collection<Unit>, Collection<Unit>>> scramblers =
-          territoryToScramblersEntry.getValue();
+    if (ScrambleLogic.isByBase(data)) {
+      pendingBattleSites.getNormalBattlesIncludingAirBattles().stream()
+          .filter(
+              to ->
+                  battleTracker.getPendingBattle(to, BattleType.NORMAL) instanceof MustFightBattle)
+          .sorted(Comparator.comparing(Territory::getName))
+          .forEach(
+              to ->
+                  scrambleLogic.baseKinds(to).stream()
+                      .filter(kind -> !kind.owner().isNull())
+                      .filter(kind -> scrambleLogic.hasFriendlyDefender(to, kind.owner()))
+                      .forEach(
+                          kind ->
+                              scrambleInto(
+                                  to,
+                                  scrambleLogic.scramblers(to, kind),
+                                  kind.owner(),
+                                  scrambleLogic)));
+      return;
+    }
+    scrambleLogic
+        .getUnitsThatCanScrambleByDestination()
+        .forEach((to, scramblers) -> scrambleInto(to, scramblers, null, scrambleLogic));
+  }
 
-      // Remove any units that were already scrambled to other territories.
-      scramblers
-          .entrySet()
-          .removeIf(
-              e -> {
-                final Collection<Unit> unitsToScramble = e.getValue().getSecond();
-                unitsToScramble.retainAll(e.getKey().getUnitCollection());
-                return unitsToScramble.isEmpty();
-              });
+  /** Asks {@code decider}, or with null the defender, which units scramble, and moves them. */
+  private void scrambleInto(
+      final Territory to,
+      final Map<Territory, Tuple<Collection<Unit>, Collection<Unit>>> scramblers,
+      final @Nullable GamePlayer decider,
+      final ScrambleLogic scrambleLogic) {
+    final GameData data = getData();
+    // Remove any units that were already scrambled to other territories.
+    scramblers
+        .entrySet()
+        .removeIf(
+            e -> {
+              final Collection<Unit> unitsToScramble = e.getValue().getSecond();
+              unitsToScramble.retainAll(e.getKey().getUnitCollection());
+              return unitsToScramble.isEmpty();
+            });
 
-      boolean scrambledHere = false;
-      GamePlayer defender = data.getPlayerList().getNullPlayer();
-      if (!scramblers.isEmpty()) {
-        // Determine defender.
-        if (battleTracker.hasPendingNonBombingBattle(to)) {
-          defender = AbstractBattle.findDefender(to, player, data);
-        }
-        // find possible scrambling defending in the from-territories
-        if (defender.isNull()) {
-          defender =
-              scramblers.keySet().stream()
-                  .map(from -> AbstractBattle.findDefender(from, player, data))
-                  .filter(player -> !player.isNull())
-                  .findFirst()
-                  .orElse(data.getPlayerList().getNullPlayer());
-        }
-        if (defender.isNull()) {
+    boolean scrambledHere = false;
+    GamePlayer defender = data.getPlayerList().getNullPlayer();
+    if (!scramblers.isEmpty()) {
+      // Determine defender.
+      if (decider != null) {
+        defender = decider;
+      } else if (battleTracker.hasPendingNonBombingBattle(to)) {
+        defender = AbstractBattle.findDefender(to, player, data);
+      }
+      // find possible scrambling defending in the from-territories
+      if (defender.isNull()) {
+        defender =
+            scramblers.keySet().stream()
+                .map(from -> AbstractBattle.findDefender(from, player, data))
+                .filter(player -> !player.isNull())
+                .findFirst()
+                .orElse(data.getPlayerList().getNullPlayer());
+      }
+      if (defender.isNull()) {
+        return;
+      }
+
+      final Map<Territory, Collection<Unit>> toScramble =
+          getRemotePlayer(defender).scrambleUnitsQuery(to, scramblers);
+      if (toScramble == null) {
+        return;
+      }
+      if (!scramblers.keySet().containsAll(toScramble.keySet())) {
+        throw new IllegalStateException("Trying to scramble from illegal territory");
+      }
+      // verify max allowed
+      for (final Territory t : scramblers.keySet()) {
+        Collection<Unit> units = toScramble.get(t);
+        if (units == null) {
           continue;
         }
-
-        final Map<Territory, Collection<Unit>> toScramble =
-            getRemotePlayer(defender).scrambleUnitsQuery(to, scramblers);
-        if (toScramble == null) {
-          continue;
-        }
-        if (!scramblers.keySet().containsAll(toScramble.keySet())) {
-          throw new IllegalStateException("Trying to scramble from illegal territory");
-        }
-        // verify max allowed
-        for (final Territory t : scramblers.keySet()) {
-          Collection<Unit> units = toScramble.get(t);
-          if (units == null) {
-            continue;
-          }
-          if (units.size() > ScrambleLogic.getMaxScrambleCount(scramblers.get(t).getFirst())) {
-            throw new IllegalStateException(
-                "Trying to scramble "
-                    + units.size()
-                    + " out of "
-                    + t.getName()
-                    + ", but max allowed is "
-                    + scramblers.get(t).getFirst());
-          }
-        }
-
-        // Validate players have enough fuel to move there and back
-        final Map<GamePlayer, ResourceCollection> playerFuelCost = new HashMap<>();
-        for (final Entry<Territory, Collection<Unit>> entry : toScramble.entrySet()) {
-          final Map<GamePlayer, ResourceCollection> map =
-              Route.getScrambleFuelCostCharge(entry.getValue(), entry.getKey(), to, data);
-          for (final var playerAndCostEntry : map.entrySet()) {
-            if (playerFuelCost.containsKey(playerAndCostEntry.getKey())) {
-              playerFuelCost.get(playerAndCostEntry.getKey()).add(playerAndCostEntry.getValue());
-            } else {
-              playerFuelCost.put(playerAndCostEntry.getKey(), playerAndCostEntry.getValue());
-            }
-          }
-        }
-        for (final Entry<GamePlayer, ResourceCollection> playerAndCost :
-            playerFuelCost.entrySet()) {
-          if (!playerAndCost
-              .getKey()
-              .getResources()
-              .has(playerAndCost.getValue().getResourcesCopy())) {
-            throw new IllegalStateException(
-                "Not enough fuel to scramble, player: "
-                    + playerAndCost.getKey()
-                    + ", needs: "
-                    + playerAndCost.getValue());
-          }
-        }
-
-        final CompositeChange change = new CompositeChange();
-        for (final Territory t : toScramble.keySet()) {
-          final Collection<Unit> scrambling = toScramble.get(t);
-          if (scrambling == null || scrambling.isEmpty()) {
-            continue;
-          }
-          int numberScrambled = scrambling.size();
-          final Collection<Unit> airbases =
-              t.getUnitCollection().getMatches(scrambleLogic.getAirbaseThatCanScramblePredicate());
-          final int maxCanScramble = ScrambleLogic.getMaxScrambleCount(airbases);
-          if (maxCanScramble != Integer.MAX_VALUE) {
-            // TODO: maybe sort from biggest to smallest first?
-            for (final Unit airbase : airbases) {
-              final int allowedScramble = airbase.getMaxScrambleCount();
-              if (allowedScramble > 0) {
-                final int newAllowed;
-                if (allowedScramble >= numberScrambled) {
-                  newAllowed = allowedScramble - numberScrambled;
-                  numberScrambled = 0;
-                } else {
-                  newAllowed = 0;
-                  numberScrambled -= allowedScramble;
-                }
-                change.add(
-                    ChangeFactory.unitPropertyChange(
-                        airbase, newAllowed, Unit.PropertyName.MAX_SCRAMBLE_COUNT));
-              }
-              if (numberScrambled <= 0) {
-                break;
-              }
-            }
-          }
-          for (final Unit u : scrambling) {
-            change.add(ChangeFactory.unitPropertyChange(u, t, Unit.PropertyName.ORIGINATED_FROM));
-            change.add(ChangeFactory.unitPropertyChange(u, true, Unit.PropertyName.WAS_SCRAMBLED));
-            change.add(Route.getFuelChanges(Set.of(u), new Route(t, to), u.getOwner(), data));
-          }
-          // should we mark combat, or call setupUnitsInSameTerritoryBattles again?
-          change.add(ChangeFactory.moveUnits(t, to, scrambling));
-          final var historyWriter = bridge.getHistoryWriter();
-          historyWriter.startEvent(
-              String.format(
-                  "%s scrambles %d units out of %s to defend against the attack in %s",
-                  defender.getName(), scrambling.size(), t.getName(), to.getName()),
-              scrambling);
-          scrambledHere = true;
-        }
-        if (!change.isEmpty()) {
-          bridge.addChange(change);
+        if (units.size() > ScrambleLogic.getMaxScrambleCount(scramblers.get(t).getFirst())) {
+          throw new IllegalStateException(
+              "Trying to scramble "
+                  + units.size()
+                  + " out of "
+                  + t.getName()
+                  + ", but max allowed is "
+                  + scramblers.get(t).getFirst());
         }
       }
-      if (!scrambledHere) {
-        continue;
-      }
-      // make sure the units join the battle, or create a new battle.
-      final IBattle bombing = battleTracker.getPendingBombingBattle(to);
-      IBattle battle = battleTracker.getPendingBattle(to, BattleType.NORMAL);
-      if (battle == null) {
-        final List<Unit> attackingUnits =
-            to.getUnitCollection().getMatches(Matches.unitIsOwnedBy(player));
-        if (bombing != null) {
-          attackingUnits.removeAll(bombing.getAttackingUnits());
+
+      // Validate players have enough fuel to move there and back
+      final Map<GamePlayer, ResourceCollection> playerFuelCost = new HashMap<>();
+      for (final Entry<Territory, Collection<Unit>> entry : toScramble.entrySet()) {
+        final Map<GamePlayer, ResourceCollection> map =
+            Route.getScrambleFuelCostCharge(entry.getValue(), entry.getKey(), to, data);
+        for (final var playerAndCostEntry : map.entrySet()) {
+          if (playerFuelCost.containsKey(playerAndCostEntry.getKey())) {
+            playerFuelCost.get(playerAndCostEntry.getKey()).add(playerAndCostEntry.getValue());
+          } else {
+            playerFuelCost.put(playerAndCostEntry.getKey(), playerAndCostEntry.getValue());
+          }
         }
-        // no need to create a "bombing" battle or air battle, because those are set up
-        // automatically whenever the map allows scrambling into an air battle / air raid
-        if (attackingUnits.isEmpty()) {
+      }
+      for (final Entry<GamePlayer, ResourceCollection> playerAndCost : playerFuelCost.entrySet()) {
+        if (!playerAndCost
+            .getKey()
+            .getResources()
+            .has(playerAndCost.getValue().getResourcesCopy())) {
+          throw new IllegalStateException(
+              "Not enough fuel to scramble, player: "
+                  + playerAndCost.getKey()
+                  + ", needs: "
+                  + playerAndCost.getValue());
+        }
+      }
+
+      final CompositeChange change = new CompositeChange();
+      for (final Territory t : toScramble.keySet()) {
+        final Collection<Unit> scrambling = toScramble.get(t);
+        if (scrambling == null || scrambling.isEmpty()) {
           continue;
         }
+        final Collection<Unit> moving = InPort.withCargo(scrambling, t);
+        change.add(
+            ScrambleLogic.use(
+                decider != null
+                    ? scramblers.get(t).getFirst()
+                    : t.getUnitCollection()
+                        .getMatches(scrambleLogic.getAirbaseThatCanScramblePredicate()),
+                scrambling.size()));
+        for (final Unit u : moving) {
+          change.add(ChangeFactory.unitPropertyChange(u, t, Unit.PropertyName.ORIGINATED_FROM));
+          change.add(ChangeFactory.unitPropertyChange(u, true, Unit.PropertyName.WAS_SCRAMBLED));
+          change.add(Route.getFuelChanges(Set.of(u), new Route(t, to), u.getOwner(), data));
+        }
+        // should we mark combat, or call setupUnitsInSameTerritoryBattles again?
+        change.add(ShipCrews.goWith(scrambling, t));
+        change.add(ChangeFactory.moveUnits(t, to, moving));
         final var historyWriter = bridge.getHistoryWriter();
         historyWriter.startEvent(
-            defender.getName() + " scrambles to create a battle in territory " + to.getName());
-        // TODO: the attacking sea units do not remember where they came from, so they cannot
-        // retreat anywhere. Need to fix.
-        battleTracker.addBattle(new RouteScripted(to), attackingUnits, player, bridge, null, null);
-        battle = battleTracker.getPendingBattle(to, BattleType.NORMAL);
-        if (battle instanceof MustFightBattle) {
-          final MustFightBattle mfb = (MustFightBattle) battle;
-          if (attackingUnits.stream().anyMatch(Matches.unitIsSeaTransport())) {
-            // need to reload the transports since unload only happens after amphibious sea battles
-            // are finished
-            final CompositeChange reloadTransportChange = new CompositeChange();
-            TransportTracker.reloadTransports(attackingUnits, reloadTransportChange);
-            if (!reloadTransportChange.isEmpty()) {
-              bridge.addChange(reloadTransportChange);
-            }
-          }
-          if (attackingUnits.stream().anyMatch(Matches.unitIsAir().negate())) {
-            // TODO: for now, we will hack and say that the attackers came from Everywhere, and hope
-            // the user will choose the correct place to retreat to! (TODO: Fix this)
-            final Map<Territory, Collection<Unit>> attackingFromMap = new HashMap<>();
-            final Predicate<Territory> predicate =
-                to.isWater() ? Matches.territoryIsWater() : Matches.territoryIsLand();
-            final Collection<Territory> neighbors = data.getMap().getNeighbors(to, predicate);
-            // neighbors.removeAll(territoriesWithBattles);
-            // neighbors.removeAll(Matches.getMatches(neighbors,
-            // Matches.territoryHasEnemyUnits(player, data)));
-            for (final Territory t : neighbors) {
-              attackingFromMap.put(t, attackingUnits);
-            }
-            mfb.setAttackingFromMap(attackingFromMap);
+            String.format(
+                "%s scrambles %d units out of %s to defend against the attack in %s",
+                defender.getName(), scrambling.size(), t.getName(), to.getName()),
+            scrambling);
+        scrambledHere = true;
+      }
+      if (!change.isEmpty()) {
+        bridge.addChange(change);
+      }
+    }
+    if (scrambledHere) {
+      defendersArrived(battleTracker, bridge, to, defender);
+    }
+  }
+
+  /**
+   * Units of {@code defender} have arrived in {@code to} during the current player's combat: they
+   * join the battle there, or fight one with the player's units.
+   */
+  static void defendersArrived(
+      final BattleTracker battleTracker,
+      final IDelegateBridge bridge,
+      final Territory to,
+      final GamePlayer defender) {
+    final GameData data = bridge.getData();
+    final GamePlayer player = bridge.getGamePlayer();
+    // make sure the units join the battle, or create a new battle.
+    IBattle battle = battleTracker.getPendingBattle(to, BattleType.NORMAL);
+    if (battle == null) {
+      final List<Unit> attackingUnits =
+          to.getUnitCollection().getMatches(Matches.unitIsOwnedBy(player));
+      attackingUnits.removeAll(battleTracker.getBombingAttackers(to));
+      // no need to create a "bombing" battle or air battle, because those are set up
+      // automatically whenever the map allows scrambling into an air battle / air raid
+      if (attackingUnits.isEmpty()) {
+        return;
+      }
+      final var historyWriter = bridge.getHistoryWriter();
+      historyWriter.startEvent(
+          defender.getName() + " scrambles to create a battle in territory " + to.getName());
+      // TODO: the attacking sea units do not remember where they came from, so they cannot
+      // retreat anywhere. Need to fix.
+      battleTracker.addBattle(new RouteScripted(to), attackingUnits, player, bridge, null, null);
+      battle = battleTracker.getPendingBattle(to, BattleType.NORMAL);
+      if (battle instanceof MustFightBattle) {
+        final MustFightBattle mfb = (MustFightBattle) battle;
+        if (attackingUnits.stream().anyMatch(Matches.unitIsSeaTransport())) {
+          // need to reload the transports since unload only happens after amphibious sea battles
+          // are finished
+          final CompositeChange reloadTransportChange = new CompositeChange();
+          TransportTracker.reloadTransports(attackingUnits, reloadTransportChange);
+          if (!reloadTransportChange.isEmpty()) {
+            bridge.addChange(reloadTransportChange);
           }
         }
-      } else if (battle instanceof MustFightBattle) {
-        ((MustFightBattle) battle).resetDefendingUnits(player);
+        if (attackingUnits.stream().anyMatch(Matches.unitIsAir().negate())) {
+          // TODO: for now, we will hack and say that the attackers came from Everywhere, and hope
+          // the user will choose the correct place to retreat to! (TODO: Fix this)
+          final Map<Territory, Collection<Unit>> attackingFromMap = new HashMap<>();
+          final Predicate<Territory> predicate =
+              to.isWater() ? Matches.territoryIsWater() : Matches.territoryIsLand();
+          final Collection<Territory> neighbors = data.getMap().getNeighbors(to, predicate);
+          // neighbors.removeAll(territoriesWithBattles);
+          // neighbors.removeAll(Matches.getMatches(neighbors,
+          // Matches.territoryHasEnemyUnits(player, data)));
+          for (final Territory t : neighbors) {
+            attackingFromMap.put(t, attackingUnits);
+          }
+          mfb.setAttackingFromMap(attackingFromMap);
+        }
       }
-      // now make sure any amphibious battles that are dependent on this 'new' sea battle have their
-      // dependencies set.
-      if (to.isWater()) {
-        for (final Territory t : data.getMap().getNeighbors(to, Matches.territoryIsLand())) {
-          final IBattle adjacentBattle = battleTracker.getPendingBattle(t, BattleType.NORMAL);
-          if (adjacentBattle != null) {
-            if (Matches.battleIsAmphibiousWithUnitsAttackingFrom(to).test(adjacentBattle)) {
-              battleTracker.addDependency(adjacentBattle, battle);
-            }
-            if (adjacentBattle instanceof MustFightBattle) {
-              // and we want to reset the defenders if the scrambling air has left that battle
-              ((MustFightBattle) adjacentBattle).resetDefendingUnits(player);
-            }
+    } else if (battle instanceof MustFightBattle) {
+      ((MustFightBattle) battle).resetDefendingUnits(player);
+    }
+    // now make sure any amphibious battles that are dependent on this 'new' sea battle have their
+    // dependencies set.
+    if (to.isWater()) {
+      for (final Territory t : data.getMap().getNeighbors(to, Matches.territoryIsLand())) {
+        final IBattle adjacentBattle = battleTracker.getPendingBattle(t, BattleType.NORMAL);
+        if (adjacentBattle != null) {
+          if (Matches.battleIsAmphibiousWithUnitsAttackingFrom(to).test(adjacentBattle)) {
+            battleTracker.addDependency(adjacentBattle, battle);
+          }
+          if (adjacentBattle instanceof MustFightBattle) {
+            // and we want to reset the defenders if the scrambling air has left that battle
+            ((MustFightBattle) adjacentBattle).resetDefendingUnits(player);
           }
         }
       }
@@ -933,7 +992,11 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     // return scrambled units to their original territories, or let them move 1 or x to a new
     // territory.
     final GameData data = getData();
-    if (!Properties.getScrambleRulesInEffect(data.getProperties())) {
+    if (!ScrambleLogic.inEffect(data)) {
+      return;
+    }
+    if (ScrambleLogic.isByBase(data)) {
+      returnToBases();
       return;
     }
     final boolean mustReturnToBase = Properties.getScrambledUnitsReturnToBase(data.getProperties());
@@ -987,19 +1050,72 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     }
   }
 
-  private static void resetMaxScrambleCount(final IDelegateBridge bridge) {
+  /** Scrambled units go back where they came from; those whose base is gone are lost. */
+  private void returnToBases() {
+    final CompositeChange change = new CompositeChange();
+    final List<Unit> returned = new ArrayList<>();
+    final List<Unit> lost = new ArrayList<>();
+    final IntegerMap<Territory> landing = new IntegerMap<>();
+    for (final Territory t : getData().getMap().getTerritories()) {
+      for (final Unit u : t.getMatches(Matches.unitWasScrambled())) {
+        final Territory base = u.getOriginatedFrom();
+        if (canReturn(u, base, landing)) {
+          returned.add(u);
+          change.add(ChangeFactory.moveUnits(t, base, List.of(u)));
+          change.add(ChangeFactory.unitPropertyChange(u, null, Unit.PropertyName.ORIGINATED_FROM));
+          change.add(ChangeFactory.unitPropertyChange(u, false, Unit.PropertyName.WAS_SCRAMBLED));
+        } else {
+          lost.add(u);
+          change.add(ChangeFactory.removeUnits(t, List.of(u)));
+        }
+      }
+    }
+    if (!returned.isEmpty()) {
+      bridge.getHistoryWriter().startEvent("Scrambled units return to their bases", returned);
+    }
+    if (!lost.isEmpty()) {
+      bridge.getHistoryWriter().startEvent("Scrambled units lost with their bases", lost);
+    }
+    if (!change.isEmpty()) {
+      bridge.addChange(change);
+    }
+  }
+
+  /** Whether {@code base} still takes the unit; {@code landing} is what carriers there take. */
+  private static boolean canReturn(
+      final Unit unit, final Territory base, final IntegerMap<Territory> landing) {
+    if (!base.isWater()) {
+      return Matches.isTerritoryAllied(unit.getOwner()).test(base)
+          && (unit.getInPort() == null || base.getUnits().contains(unit.getInPort()));
+    }
+    final Collection<Unit> there = base.getMatches(Matches.isUnitAllied(unit.getOwner()));
+    final int cost = AirMovementValidator.carrierCost(List.of(unit));
+    final int room =
+        AirMovementValidator.carrierCapacity(there, base)
+            - AirMovementValidator.carrierCost(
+                CollectionUtils.getMatches(there, Matches.unitIsAir()))
+            - landing.getInt(base);
+    if (cost > room) {
+      return false;
+    }
+    landing.add(base, cost);
+    return true;
+  }
+
+  /** Bases may scramble as many units as they may in a turn. */
+  public static void resetMaxScrambleCount(final IDelegateBridge bridge) {
     // reset the tripleaUnit property for all airbases that were used
-    final GameState data = bridge.getData();
-    if (!Properties.getScrambleRulesInEffect(data.getProperties())) {
+    final GameData data = bridge.getData();
+    if (!ScrambleLogic.inEffect(data)) {
       return;
     }
     final CompositeChange change = new CompositeChange();
     for (final Territory t : data.getMap().getTerritories()) {
-      final Collection<Unit> airbases = t.getUnitCollection().getMatches(Matches.unitIsAirBase());
+      final Collection<Unit> airbases =
+          t.getUnitCollection().getMatches(Matches.unitIsAirBase().or(ScrambleLogic::isBase));
       for (final Unit airbase : airbases) {
-        final UnitAttachment ua = airbase.getUnitAttachment();
         final int currentMax = airbase.getMaxScrambleCount();
-        final int allowedMax = ua.getMaxScrambleCount();
+        final int allowedMax = ScrambleLogic.allowedCount(data, airbase);
         if (currentMax != allowedMax) {
           change.add(
               ChangeFactory.unitPropertyChange(
@@ -1015,7 +1131,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
 
   private void airBattleCleanup() {
     final GameState data = getData();
-    if (!Properties.getRaidsMayBePreceededByAirBattles(data.getProperties())) {
+    if (!Properties.getRaidsMayBePreceededByAirBattles(data.getProperties())
+        && !PortAttacks.inUse(data)) {
       return;
     }
     final CompositeChange change = new CompositeChange();

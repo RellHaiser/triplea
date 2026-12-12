@@ -66,6 +66,8 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
     LEND_LEASE_REPAIR_DELIVERED("lendLeaseRepairDelivered"),
     IN_PORT("inPort"),
     SHORE_BOMBARDED("shoreBombarded"),
+    CREW_ASHORE("crewAshore"),
+    SKELETON_CREW("skeletonCrew"),
     ;
 
     private final String value;
@@ -154,6 +156,11 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
   @Getter private @Nullable Unit inPort = null;
   // the land zone this ship shore bombarded this turn (kept for InPort)
   @Getter private @Nullable Territory shoreBombarded = null;
+  // the unit this ship's crew fights as during another player's turn (ShipCrews)
+  @Getter private @Nullable Unit crewAshore = null;
+  // this ship in port has a skeleton crew (ShipCrews): 0 no, 1 yes, 2 since the start of its
+  // owner's turn
+  @Getter private int skeletonCrew = 0;
 
   /**
    * Replaces where new units get their ids; null restores random ids. Ids decide the iteration
@@ -380,6 +387,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
                         case SHORE_BOMBARDED ->
                             MutableProperty.ofSimple(
                                 this::setShoreBombarded, this::getShoreBombarded);
+                        case CREW_ASHORE ->
+                            MutableProperty.ofSimple(this::setCrewAshore, this::getCrewAshore);
+                        case SKELETON_CREW ->
+                            MutableProperty.ofSimple(this::setSkeletonCrew, this::getSkeletonCrew);
                       });
     };
   }
@@ -495,6 +506,14 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
 
   private void setShoreBombarded(final @Nullable Territory value) {
     shoreBombarded = value;
+  }
+
+  private void setCrewAshore(final @Nullable Unit value) {
+    crewAshore = value;
+  }
+
+  private void setSkeletonCrew(final int value) {
+    skeletonCrew = value;
   }
 
   private void setProductionLimit(final int value) {

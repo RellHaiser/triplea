@@ -52,6 +52,7 @@ public final class ProStagedTechUtils {
     if (taa != null) {
       value += taa.getProductionBonus().size() * 2;
       value += taa.getRepairSlotsBonus().size();
+      value += Math.min(2, taa.getScrambleCount().size());
       value += taa.getMovementBonus().size();
       value += taa.getUnitsBecome().size();
     }

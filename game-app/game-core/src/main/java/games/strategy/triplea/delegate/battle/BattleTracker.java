@@ -40,6 +40,7 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -220,7 +221,11 @@ public class BattleTracker implements Serializable {
       final IDelegateBridge bridge) {
     for (final IBattle battle : List.copyOf(pendingBattles)) {
       if (!battle.getTerritory().equals(route.getStart())) {
-        battle.removeAttack(route, units);
+        if (battle instanceof PortAttackBattle portAttack) {
+          portAttack.undoAttack(units);
+        } else {
+          battle.removeAttack(route, units);
+        }
         if (battle.isEmpty()) {
           removeBattleForUndo(player, battle);
         }
@@ -1152,6 +1157,37 @@ public class BattleTracker implements Serializable {
     return getPendingBattle(route.getStart(), BattleType.NORMAL);
   }
 
+  /** {@code aircraft} attack the ships in port at {@code facility} from the end of the route. */
+  public void addPortAttack(
+      final Route route,
+      final Collection<Unit> aircraft,
+      final GamePlayer attacker,
+      final IDelegateBridge bridge,
+      final @Nullable UndoableMove changeTracker,
+      final Unit facility,
+      final Territory land) {
+    final Territory sea = route.getEnd();
+    final PortAttackBattle added =
+        new PortAttackBattle(sea, facility, land, bridge.getData(), attacker, this);
+    final IBattle battle = pendingBattles.stream().filter(added::equals).findAny().orElse(added);
+    if (pendingBattles.add(battle)) {
+      getBattleRecords().addBattle(attacker, battle.getBattleId(), sea, battle.getBattleType());
+    }
+    battle.addAttackChange(route, aircraft, Map.of());
+    markWasInCombat(aircraft, bridge, changeTracker);
+  }
+
+  /** The units in bombing raids and port attacks at {@code t}: they are in no other battle. */
+  public Collection<Unit> getBombingAttackers(final Territory t) {
+    final Set<Unit> out = new HashSet<>();
+    for (final IBattle battle : getPendingBattles(t)) {
+      if (battle.getBattleType().isBombingRun()) {
+        out.addAll(battle.getAttackingUnits());
+      }
+    }
+    return out;
+  }
+
   @Nullable
   public IBattle getPendingBombingBattle(final Territory t) {
     return BattleType.bombingBattleTypes().stream()
@@ -1325,6 +1361,11 @@ public class BattleTracker implements Serializable {
    * phase, and to enforce game rules that these phases are fought first before any other combat.
    */
   void fightAirRaidsAndStrategicBombing(final IDelegateBridge delegateBridge) {
+    // Port attacks come first: ships may leave a port that a raid damages
+    List.copyOf(pendingBattles).stream()
+        .filter(PortAttackBattle.class::isInstance)
+        .sorted(Comparator.comparing(b -> b.getTerritory().getName()))
+        .forEach(b -> b.fight(delegateBridge));
     fightAirRaidsAndStrategicBombing(
         delegateBridge, this::getPendingBattleSitesWithBombing, this::getPendingBattle);
   }

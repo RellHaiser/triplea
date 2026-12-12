@@ -282,9 +282,31 @@ public class StrategicBombingRaidBattle extends AbstractBattle implements Battle
     }
     fightSteps.add(new ConductBombing());
     fightSteps.add(postBombing());
+    final List<Unit> ports = PortEvacuation.undamagedWithShips(battleSite);
+    if (!ports.isEmpty()) {
+      fightSteps.add(new LeavePort(ports));
+    }
     fightSteps.add(end());
     Collections.reverse(fightSteps);
     return fightSteps;
+  }
+
+  /** Ships may leave the facilities the raid damaged. */
+  class LeavePort implements IExecutable {
+    private static final long serialVersionUID = 8160493275518820347L;
+
+    private final List<Unit> undamagedBefore;
+
+    LeavePort(final List<Unit> undamagedBefore) {
+      this.undamagedBefore = undamagedBefore;
+    }
+
+    @Override
+    public void execute(final ExecutionStack stack, final IDelegateBridge bridge) {
+      for (final Unit facility : undamagedBefore) {
+        PortEvacuation.attacked(battleTracker, bridge, facility, battleSite);
+      }
+    }
   }
 
   @Nonnull

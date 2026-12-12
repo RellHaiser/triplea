@@ -20,6 +20,8 @@ import games.strategy.triplea.attachments.FireTriggerParams;
 import games.strategy.triplea.attachments.ICondition;
 import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.battle.BattleDelegate;
+import games.strategy.triplea.delegate.battle.ScrambleLogic;
 import games.strategy.triplea.delegate.data.MoveValidationResult;
 import games.strategy.triplea.delegate.move.validation.AirMovementValidator;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
@@ -159,6 +161,11 @@ public class MoveDelegate extends AbstractMoveDelegate {
       // units aboard an ally's transports in port go ashore on their own turn
       if (GameStepPropertiesHelper.isCombatMove(data) && InPort.inUse(data)) {
         InPort.unloadGuests(bridge, player);
+        ShipCrews.goAshore(bridge, player);
+        if (ScrambleLogic.isByBase(getData())) {
+          // for the plans and warnings made in combat movement
+          BattleDelegate.resetMaxScrambleCount(bridge);
+        }
       }
 
       // take away all movement from allied fighters sitting on damaged carriers

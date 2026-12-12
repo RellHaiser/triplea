@@ -1121,6 +1121,7 @@ public class WeakAi extends AbstractAi {
 
   @Override
   public boolean shouldBomberBomb(final Territory territory) {
-    return true;
+    // it makes no port attacks
+    return !territory.isWater();
   }
 }

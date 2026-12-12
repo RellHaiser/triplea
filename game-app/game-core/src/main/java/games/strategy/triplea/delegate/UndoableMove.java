@@ -14,6 +14,7 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.battle.BattleTracker;
 import games.strategy.triplea.delegate.battle.IBattle;
+import games.strategy.triplea.delegate.battle.PortAttackBattle;
 import java.io.Serial;
 import java.util.Collection;
 import java.util.HashMap;
@@ -103,8 +104,20 @@ public class UndoableMove extends AbstractUndoableMove {
     }
     // if we are moving out of a battle zone, mark it
     // this can happen for air units moving out of a battle zone
-    for (final IBattle battle : battleTracker.getPendingBattles(route.getStart())) {
+    final Collection<IBattle> battles = battleTracker.getPendingBattles(route.getStart());
+    final Set<Unit> portAttackers = new HashSet<>();
+    for (final IBattle battle : battles) {
+      if (battle instanceof PortAttackBattle portAttack) {
+        final List<Unit> returning = units.stream().filter(portAttack::hadMovedOn).toList();
+        portAttack.addAttackChange(route, returning, null);
+        portAttackers.addAll(returning);
+      }
+    }
+    for (final IBattle battle : battles) {
       for (final Unit unit : units) {
+        if (battle instanceof PortAttackBattle || portAttackers.contains(unit)) {
+          continue;
+        }
         final Optional<Route> optionalRouteUnitUsedToMove =
             data.getMoveDelegate().getRouteUsedToMoveInto(unit, route.getStart());
         if (!battle.getBattleType().isBombingRun()) {

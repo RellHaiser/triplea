@@ -109,11 +109,10 @@ class BattleCalculator {
               .filter(u -> !u.getWasAmphibious() && amphibiousUnitIds.contains(u.getId()))
               .toList();
       markedAmphibious.forEach(u -> u.setWasAmphibious(true));
-      // and attacking ships in port as having left it
+      // and ships in port that attack, or have scrambled, as having left it
       final Map<Unit, Unit> portsLeft = new HashMap<>();
-      attackingUnits.stream()
-          .filter(InPort::isInPort)
-          .forEach(u -> portsLeft.put(u, u.getInPort()));
+      (location2.isWater() ? mergeUnitCollections(attackingUnits, defendingUnits) : attackingUnits)
+          .stream().filter(InPort::isInPort).forEach(u -> portsLeft.put(u, u.getInPort()));
       gameData.performChange(InPort.leave(portsLeft.keySet()));
       try {
         for (int i = 0; i < runCount && !cancelled; i++) {

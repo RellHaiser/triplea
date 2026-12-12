@@ -36,7 +36,8 @@ public interface IBattle extends Serializable {
     NORMAL("Battle", false, false),
     AIR_BATTLE("Air Battle", false, true),
     AIR_RAID("Air Raid", true, true),
-    BOMBING_RAID("Bombing Raid", true, false);
+    BOMBING_RAID("Bombing Raid", true, false),
+    PORT_ATTACK("Port Attack", true, false);
 
     private final String type;
     @Getter private final boolean bombingRun;

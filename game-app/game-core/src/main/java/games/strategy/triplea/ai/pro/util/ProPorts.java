@@ -230,7 +230,7 @@ public final class ProPorts {
     }
     final Set<Unit> heldForRepair = ShipRepairs.heldForRepair(data, player);
     ships.stream()
-        .filter(u -> !heldForRepair.contains(u))
+        .filter(u -> !heldForRepair.contains(u) && !InPort.isKept(u))
         .forEach(u -> out.computeIfAbsent(u.getInPort(), k -> new ArrayList<>()).add(u));
     return out;
   }

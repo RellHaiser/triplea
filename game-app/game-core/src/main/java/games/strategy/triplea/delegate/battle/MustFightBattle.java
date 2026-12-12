@@ -463,6 +463,10 @@ public class MustFightBattle extends DependentBattle
                 : Matches.unitIsOwnedBy(attacker)
                     .and(Matches.unitIsAir())
                     .and(Matches.unitIsNotInfrastructure())));
+    if (headless && getWhoWon() != WhoWon.DEFENDER) {
+      // the battle calculator does not put units that changed type when damaged in the territory
+      remaining.addAll(CollectionUtils.getMatches(attackingUnits, Matches.unitIsOwnedBy(attacker)));
+    }
     return remaining;
   }
 

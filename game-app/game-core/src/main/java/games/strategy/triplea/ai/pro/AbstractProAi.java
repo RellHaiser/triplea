@@ -27,6 +27,7 @@ import games.strategy.triplea.ai.pro.util.ProLendLease;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
+import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.ai.pro.util.ProPorts;
 import games.strategy.triplea.ai.pro.util.ProPurchaseUtils;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
@@ -84,6 +85,7 @@ public abstract class AbstractProAi extends AbstractAi {
   private final ProRetreatAi retreatAi;
   private final ProScrambleAi scrambleAi;
   private final ProPoliticsAi politicsAi;
+  private boolean isAttackingPorts = false;
 
   // Data shared across phases
   private Map<Territory, ProTerritory> storedCombatMoveMap;
@@ -206,6 +208,13 @@ public abstract class AbstractProAi extends AbstractAi {
       ProNarrowCrossing.attack(proData, calc, data, player, moveDel);
       // and ships shut in port break out
       ProPorts.breakOut(proData, calc, data, player, moveDel);
+      // and aircraft left over attack ships in port
+      isAttackingPorts = true;
+      try {
+        ProPortAttacks.attack(data, player, proData.getUnitValueMap(), moveDel);
+      } finally {
+        isAttackingPorts = false;
+      }
       didCombatMove = true;
       // Some maps only have a single "combat" move phase. For these, do "non-combat" moves too,
       // after combat moves.
@@ -477,7 +486,18 @@ public abstract class AbstractProAi extends AbstractAi {
 
   @Override
   public boolean shouldBomberBomb(final Territory territory) {
-    return combatMoveAi.isBombing();
+    if (!territory.isWater()) {
+      return combatMoveAi.isBombing();
+    }
+    // a port attack: one it has planned or, at the start of combat, with aircraft already there
+    if (isAttackingPorts
+        || !GameStep.isBattleStepName(getGameData().getSequence().getStep().getName())) {
+      return isAttackingPorts;
+    }
+    initializeData();
+    prepareData(getGameData());
+    return ProPortAttacks.shouldAttackFrom(
+        getGameData(), getGamePlayer(), proData.getUnitValueMap(), territory);
   }
 
   @Override

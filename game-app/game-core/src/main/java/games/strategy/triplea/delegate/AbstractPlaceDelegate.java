@@ -90,6 +90,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     }
     // then the dice for enemy ships captured in port (e.g. Global War 1936 rule 12.6)
     if (InPort.inUse(getData())) {
+      ShipCrews.reinforce(bridge, bridge.getGamePlayer());
       InPort.rollForCapturedShips(bridge, bridge.getGamePlayer());
     }
     super.end();

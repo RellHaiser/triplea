@@ -81,6 +81,9 @@ public class TechAbilityAttachment extends DefaultAttachment {
   @Getter private int stageNotBeforeRound = -1;
   // extra repair slots (UnitAttachment repairSlots) for the owner's units of a type
   private @Nullable IntegerMap<UnitType> repairSlotsBonus = null;
+  // how many units the player's bases of a type scramble each turn (e.g. Global War 1936's Radar;
+  // UnitAttachment scrambles), -1 without limit
+  private @Nullable IntegerMap<UnitType> scrambleCount = null;
   // Strategic Rail Movement and Supply Paths (e.g. Global War 1936's Improved Logistics): more
   // units moved by rail in every region, rail moves across a change of gauge, and more sea zones
   // a Supply Path crosses from each naval facility
@@ -774,6 +777,21 @@ public class TechAbilityAttachment extends DefaultAttachment {
     return getIntegerMapProperty(repairSlotsBonus);
   }
 
+  private void setScrambleCount(final String value) throws GameParseException {
+    if (scrambleCount == null) {
+      scrambleCount = new IntegerMap<>();
+    }
+    applyCheckedValue("scrambleCount", value, scrambleCount::put);
+  }
+
+  private void setScrambleCount(final IntegerMap<UnitType> value) {
+    scrambleCount = value;
+  }
+
+  public IntegerMap<UnitType> getScrambleCount() {
+    return getIntegerMapProperty(scrambleCount);
+  }
+
   private void setUnitsBecome(final String value) throws GameParseException {
     final String[] s = splitOnColon(value);
     if (s.length != 2) {
@@ -1228,6 +1246,13 @@ public class TechAbilityAttachment extends DefaultAttachment {
                   this::setRepairSlotsBonus,
                   this::getRepairSlotsBonus,
                   () -> repairSlotsBonus = null));
+      case "scrambleCount" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setScrambleCount,
+                  this::setScrambleCount,
+                  this::getScrambleCount,
+                  () -> scrambleCount = null));
       case "unitsBecome" ->
           Optional.of(
               MutableProperty.of(

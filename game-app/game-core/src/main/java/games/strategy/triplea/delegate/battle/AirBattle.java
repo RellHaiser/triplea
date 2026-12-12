@@ -910,7 +910,7 @@ public class AirBattle extends AbstractBattle {
     removeFromDependents(killed, bridge, dependentBattles, false);
   }
 
-  private static void notifyCasualties(
+  static void notifyCasualties(
       final UUID battleId,
       final IDelegateBridge bridge,
       final String stepName,

@@ -10,6 +10,7 @@ import games.strategy.engine.data.Unit;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
+import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
@@ -17,6 +18,7 @@ import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PoliticsDelegate;
+import games.strategy.triplea.delegate.PortAttacks;
 import games.strategy.triplea.delegate.RocketsFireHelper;
 import games.strategy.triplea.delegate.battle.BattleDelegate;
 import games.strategy.triplea.delegate.battle.BattleTracker;
@@ -33,6 +35,7 @@ import games.strategy.triplea.delegate.remote.IPurchaseDelegate;
 import games.strategy.triplea.delegate.remote.ITechDelegate;
 import games.strategy.triplea.player.AbstractBasePlayer;
 import games.strategy.triplea.settings.ClientSetting;
+import games.strategy.triplea.util.TuvCostsCalculator;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -267,6 +270,14 @@ public abstract class AbstractAi extends AbstractBasePlayer {
       final Territory territory,
       final Collection<Unit> potentialTargets,
       final Collection<Unit> bombers) {
+    if (territory.isWater()) {
+      final GamePlayer player = getGamePlayer();
+      return ProPortAttacks.target(
+          player,
+          PortAttacks.facilities(territory.getData(), player, territory, bombers),
+          bombers,
+          new TuvCostsCalculator().getCostsForTuv(player));
+    }
     final Collection<Unit> factories =
         CollectionUtils.getMatches(potentialTargets, Matches.unitCanProduceUnitsAndCanBeDamaged());
     if (factories.isEmpty()) {

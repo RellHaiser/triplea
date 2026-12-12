@@ -9,7 +9,6 @@ import games.strategy.engine.data.Route;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.util.BreadthFirstSearch;
-import games.strategy.triplea.Properties;
 import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.ai.pro.util.ProBattleUtils;
@@ -366,7 +365,7 @@ public class ProTerritoryManager {
       final ProData proData, final GamePlayer player, final Map<Territory, ProTerritory> moveMap) {
     final GameState data = proData.getData();
 
-    if (!Properties.getScrambleRulesInEffect(data.getProperties())) {
+    if (!ScrambleLogic.inEffect(data)) {
       return;
     }
 

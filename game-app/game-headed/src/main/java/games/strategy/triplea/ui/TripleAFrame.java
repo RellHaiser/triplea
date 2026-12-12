@@ -50,6 +50,7 @@ import games.strategy.triplea.attachments.UserActionAttachment;
 import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.TechAdvance;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
@@ -939,17 +940,19 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
    */
   public boolean getStrategicBombingRaid(final Territory location) {
     messageAndDialogThreadPool.waitForAll();
-    final String message =
-        (Properties.getRaidsMayBePreceededByAirBattles(data.getProperties())
-                ? "Bomb/Escort"
-                : "Bomb")
-            + " in "
-            + location.getName();
+    // aircraft in a sea zone attack ships in port
+    final boolean isPortAttack = location.isWater();
     final String bomb =
-        (Properties.getRaidsMayBePreceededByAirBattles(data.getProperties())
-            ? "Bomb/Escort"
-            : "Bomb");
-    final String normal = "Attack";
+        isPortAttack
+            ? "Attack ships in port"
+            : Properties.getRaidsMayBePreceededByAirBattles(data.getProperties())
+                ? "Bomb/Escort"
+                : "Bomb";
+    final String message =
+        isPortAttack
+            ? "Attack enemy ships in port from " + location.getName() + "?"
+            : bomb + " in " + location.getName();
+    final String normal = isPortAttack ? "No port attack" : "Attack";
     final String[] choices = {bomb, normal};
     int choice = -1;
     while (choice < 0 || choice > 1) {
@@ -957,7 +960,7 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
           EventThreadJOptionPane.showOptionDialog(
               this,
               message,
-              "Bomb?",
+              isPortAttack ? "Port attack?" : "Bomb?",
               JOptionPane.OK_CANCEL_OPTION,
               JOptionPane.INFORMATION_MESSAGE,
               null,
@@ -985,7 +988,10 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
     }
     messageAndDialogThreadPool.waitForAll();
     final AtomicReference<Unit> selected = new AtomicReference<>();
-    final String message = "Select bombing target in " + territory.getName();
+    final String message =
+        territory.isWater()
+            ? "Select the facility whose ships in port to attack from " + territory.getName()
+            : "Select bombing target in " + territory.getName();
     final Supplier<Tuple<JPanel, JList<Unit>>> action =
         () -> {
           final JList<Unit> list = new JList<>(SwingComponents.newListModel(potentialTargets));
@@ -1550,7 +1556,9 @@ public final class TripleAFrame extends JFrame implements QuitHandler {
           final JPanel panelChooser = new JPanel();
           panelChooser.setLayout(new BoxLayout(panelChooser, BoxLayout.Y_AXIS));
           panelChooser.setBorder(BorderFactory.createLineBorder(getBackground()));
-          final JLabel whereFrom = new JLabel("From: " + current.getName());
+          // ships leaving port go to the sea zone
+          final boolean isTo = possible.stream().allMatch(InPort::isInPort);
+          final JLabel whereFrom = new JLabel((isTo ? "To: " : "From: ") + current.getName());
           whereFrom.setHorizontalAlignment(SwingConstants.LEFT);
           whereFrom.setFont(new Font(MapImage.FONT_FAMILY_DEFAULT, Font.BOLD, UIScale.scale(12)));
           panelChooser.add(whereFrom);

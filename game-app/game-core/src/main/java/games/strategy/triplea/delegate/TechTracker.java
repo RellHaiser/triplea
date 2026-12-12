@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -113,6 +114,16 @@ public class TechTracker {
     final Supplier<Integer> getter =
         () -> getSumOfBonuses(TechAbilityAttachment::getRepairSlotsBonus, type, player);
     return getCached(player, type, "getRepairSlotsBonus", getter);
+  }
+
+  /** How many units the player's bases of a type scramble, if a technology says so (-1 all). */
+  public Optional<Integer> getScrambleCount(final GamePlayer player, final UnitType type) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .filter(taa -> taa.getScrambleCount().keySet().contains(type))
+        .map(taa -> taa.getScrambleCount().getInt(type))
+        .findFirst();
   }
 
   /** More units the player may move by rail in each region (TechAbilityAttachment). */

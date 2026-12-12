@@ -12,6 +12,7 @@ import games.strategy.triplea.ai.pro.data.ProBattleResult;
 import games.strategy.triplea.ai.pro.data.ProTerritory;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.ShipCrews;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.odds.calculator.AggregateResults;
 import games.strategy.triplea.odds.calculator.IBattleCalculator;
@@ -171,7 +172,10 @@ public class ProOddsCalculator {
       final Collection<Unit> defendingUnits,
       final boolean checkSubmerge) {
     final boolean hasNoDefenders =
-        defendingUnits.stream().noneMatch(Matches.unitIsNotInfrastructure());
+        defendingUnits.stream()
+            .noneMatch(
+                Matches.unitIsNotInfrastructure()
+                    .or(u -> t.isWater() ? InPort.isInPort(u) : ShipCrews.hasCrew(u)));
     final boolean isLandAndCanOnlyBeAttackedByAir =
         !t.isWater()
             && !attackingUnits.isEmpty()
@@ -271,6 +275,15 @@ public class ProOddsCalculator {
         proData, t, attackingUnits, defendingUnits, bombardingUnits, checkSubmerge, false);
   }
 
+  /** The units, without the ships in port, and the crews those would send ashore. */
+  private static Collection<Unit> withCrews(final Collection<Unit> units) {
+    final List<Unit> out = CollectionUtils.getMatches(units, u -> !InPort.isInPort(u));
+    units.stream()
+        .filter(ShipCrews::hasCrew)
+        .forEach(ship -> out.addAll(ShipCrews.crewType(ship).create(1, ship.getOwner())));
+    return out;
+  }
+
   /** Simulates the specified battle. */
   private ProBattleResult callBattleCalc(
       final ProData proData,
@@ -281,10 +294,10 @@ public class ProOddsCalculator {
       final boolean checkSubmerge,
       final boolean retreatWhenOnlyAirLeft) {
     final GameData data = t.getData();
-    // land combat passes ships in port by
+    // land combat passes ships in port by, except for their crews
     final Collection<Unit> defendingUnits =
         !t.isWater() && allDefendingUnits.stream().anyMatch(InPort::isInPort)
-            ? CollectionUtils.getMatches(allDefendingUnits, u -> !InPort.isInPort(u))
+            ? withCrews(allDefendingUnits)
             : allDefendingUnits;
 
     if (stopped || attackingUnits.isEmpty() || defendingUnits.isEmpty()) {

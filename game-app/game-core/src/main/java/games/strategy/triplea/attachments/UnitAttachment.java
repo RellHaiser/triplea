@@ -196,6 +196,14 @@ public class UnitAttachment extends DefaultAttachment {
   // the ship types that may go in port at this facility (e.g. Global War 1936 rule 11.5, see
   // InPort)
   private @Nullable Set<UnitType> takesInPort = null;
+  // the unit types this base scrambles (e.g. Global War 1936 rule 10.4, see ScrambleLogic), up to
+  // maxScrambleCount of them each turn: aircraft in its territory, or ships in port at it
+  private @Nullable Set<UnitType> scrambles = null;
+  // the ship types this aircraft can hit in port (e.g. Global War 1936 rule 10.6.4, see PortAttack)
+  private @Nullable Set<UnitType> attacksPorts = null;
+  // the unit this ship's crew fights as when the land zone it is in port in is attacked (e.g.
+  // Global War 1936 rule 11.5, see ShipCrews)
+  private @Nullable Set<UnitType> crewInPort = null;
   // Narrow crossings (e.g. Global War 1936 rule 1.9, see NarrowCrossings): "move", the unit may
   // cross one in non-combat movement; "assault", also in combat movement, in an amphibious assault.
   // null: never.
@@ -1339,6 +1347,60 @@ public class UnitAttachment extends DefaultAttachment {
   public boolean getCanBeMovedThroughByEnemies() {
     return canBeMovedThroughByEnemies
         || (isSub && Properties.getIgnoreSubInMovement(getData().getProperties()));
+  }
+
+  private void setScrambles(final String value) throws GameParseException {
+    scrambles = parseUnitTypes("scrambles", value, scrambles);
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setScrambles(final Set<UnitType> value) {
+    scrambles = value;
+    return this;
+  }
+
+  public Set<UnitType> getScrambles() {
+    return getSetProperty(scrambles);
+  }
+
+  private void resetScrambles() {
+    scrambles = null;
+  }
+
+  private void setAttacksPorts(final String value) throws GameParseException {
+    attacksPorts = parseUnitTypes("attacksPorts", value, attacksPorts);
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setAttacksPorts(final Set<UnitType> value) {
+    attacksPorts = value;
+    return this;
+  }
+
+  public Set<UnitType> getAttacksPorts() {
+    return getSetProperty(attacksPorts);
+  }
+
+  private void resetAttacksPorts() {
+    attacksPorts = null;
+  }
+
+  private void setCrewInPort(final String value) throws GameParseException {
+    crewInPort = parseUnitTypes("crewInPort", value, crewInPort);
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setCrewInPort(final Set<UnitType> value) {
+    crewInPort = value;
+    return this;
+  }
+
+  public Set<UnitType> getCrewInPort() {
+    return getSetProperty(crewInPort);
+  }
+
+  private void resetCrewInPort() {
+    crewInPort = null;
   }
 
   private void setTakesInPort(final String value) throws GameParseException {
@@ -3439,6 +3501,12 @@ public class UnitAttachment extends DefaultAttachment {
         + isFirstStrike
         + "  takesInPort:"
         + toString(takesInPort)
+        + "  scrambles:"
+        + toString(scrambles)
+        + "  attacksPorts:"
+        + toString(attacksPorts)
+        + "  crewInPort:"
+        + toString(crewInPort)
         + "  canNotTarget:"
         + toString(canNotTarget)
         + "  canNotBeTargetedBy:"
@@ -3808,6 +3876,9 @@ public class UnitAttachment extends DefaultAttachment {
     }
     addLabeledUnitTypes("Can't Target", getCanNotTarget(), formatter);
     addLabeledUnitTypes("Takes in Port", getTakesInPort(), formatter);
+    addLabeledUnitTypes("Scrambles", getScrambles(), formatter);
+    addLabeledUnitTypes("Attacks in Port", getAttacksPorts(), formatter);
+    addLabeledUnitTypes("Crew in Port Fights as", getCrewInPort(), formatter);
     addLabeledUnitTypes("Can't Be Targeted By", getCanNotBeTargetedBy(), formatter);
     if (isDestroyer()) {
       formatter.append("Is Anti-Stealth", "");
@@ -4410,6 +4481,27 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setFirstStrikeRounds,
                   this::getFirstStrikeRounds,
                   this::resetFirstStrikeRounds));
+      case "scrambles" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setScrambles,
+                  this::setScrambles,
+                  this::getScrambles,
+                  this::resetScrambles));
+      case "attacksPorts" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAttacksPorts,
+                  this::setAttacksPorts,
+                  this::getAttacksPorts,
+                  this::resetAttacksPorts));
+      case "crewInPort" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCrewInPort,
+                  this::setCrewInPort,
+                  this::getCrewInPort,
+                  this::resetCrewInPort));
       case "takesInPort" ->
           Optional.of(
               MutableProperty.of(

@@ -908,7 +908,7 @@ public class MovePanel extends AbstractMovePanel {
               || !willStartBattle(territory)) {
             return true;
           }
-          if (!Properties.getScrambleRulesInEffect(getData().getProperties())) {
+          if (!ScrambleLogic.inEffect(getData())) {
             return true;
           }
           final var scrambleLogic = new ScrambleLogic(getData(), getCurrentPlayer(), territory);

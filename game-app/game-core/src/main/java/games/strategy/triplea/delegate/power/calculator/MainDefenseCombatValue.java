@@ -179,10 +179,14 @@ class MainDefenseCombatValue implements CombatValue {
         allowFriendly = false;
       }
       if (onlyHighestModifiers) {
-        final List<Integer> modifiers =
-            new ArrayList<>(
-                TerritoryEffectHelper.getTerritoryCombatModifiers(
-                    unit.getType(), territoryEffects, true));
+        final List<Integer> modifiers = new ArrayList<>();
+        // terrain leaves aircraft that scrambled into the battle alone (e.g. Global War 1936 rule
+        // 13.1.5, on surrounded cities)
+        if (!unit.getWasScrambled() || !unit.getUnitAttachment().isAir()) {
+          modifiers.addAll(
+              TerritoryEffectHelper.getTerritoryCombatModifiers(
+                  unit.getType(), territoryEffects, true));
+        }
         if (allowFriendly) {
           modifiers.addAll(supportFromFriends.giveSupportModifiersToUnit(unit));
         }

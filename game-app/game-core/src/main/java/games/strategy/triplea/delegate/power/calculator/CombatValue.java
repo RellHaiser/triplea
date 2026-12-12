@@ -1,10 +1,12 @@
 package games.strategy.triplea.delegate.power.calculator;
 
+import games.strategy.engine.data.TerritoryEffect;
 import games.strategy.engine.data.Unit;
 import games.strategy.triplea.delegate.battle.BattleState;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.function.Function;
 
 public interface CombatValue {
@@ -43,6 +45,11 @@ public interface CombatValue {
   Collection<Unit> getFriendUnits();
 
   Collection<Unit> getEnemyUnits();
+
+  /** The border terrain that changes this unit's own value; units of one type can differ in it. */
+  default Collection<TerritoryEffect> getBorderEffects(final Unit unit) {
+    return List.of();
+  }
 
   CombatValue buildWithNoUnitSupports();
 

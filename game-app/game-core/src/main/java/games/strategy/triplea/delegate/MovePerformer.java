@@ -200,7 +200,28 @@ public class MovePerformer implements Serializable {
             if (!currentMove.isPortMove()) {
               markTransportsMovement(arrived, transporting, route);
             }
-            if (!entersPort && !arrived.isEmpty() && route.anyMatch(mustFightThrough)) {
+            // aircraft may attack ships in port from the sea zone; they fight no one else there
+            if (GameStepPropertiesHelper.isCombatMove(data) && PortAttacks.inUse(data)) {
+              final Collection<Unit> aircraft =
+                  CollectionUtils.getMatches(arrived, PortAttacks::canAttack);
+              PortAttacks.ask(gamePlayer, getRemotePlayer(), route.getEnd(), aircraft)
+                  .ifPresent(
+                      target -> {
+                        getBattleTracker()
+                            .addPortAttack(
+                                route,
+                                aircraft,
+                                gamePlayer,
+                                MovePerformer.this.bridge,
+                                currentMove,
+                                target.getKey(),
+                                target.getValue());
+                        arrivedCopyForBattles.removeAll(aircraft);
+                      });
+            }
+            if (!entersPort
+                && !arrivedCopyForBattles.isEmpty()
+                && route.anyMatch(mustFightThrough)) {
               boolean ignoreBattle = false;
               // could it be a bombing raid
               final Collection<Unit> enemyUnits =

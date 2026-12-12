@@ -216,7 +216,10 @@ public class TerritoryDetailPanel extends JPanel {
     try (GameData.Unlocker ignored = gameData.acquireReadLock()) {
       for (final Unit u : territory.getUnits()) {
         if (InPort.isInPort(u) && Matches.unitIsSea().test(u)) {
-          ships.merge(u.getType().getName(), 1, Integer::sum);
+          ships.merge(
+              u.getType().getName() + (u.getSkeletonCrew() > 0 ? " (skeleton crew)" : ""),
+              1,
+              Integer::sum);
         }
       }
     }

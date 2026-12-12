@@ -91,6 +91,11 @@ class MainOffenseCombatValue implements CombatValue {
   }
 
   @Override
+  public Collection<TerritoryEffect> getBorderEffects(final Unit unit) {
+    return attackerBorderEffects.getOrDefault(unit, List.of());
+  }
+
+  @Override
   public CombatValue buildWithNoUnitSupports() {
     return MainOffenseCombatValue.builder()
         .gameDiceSides(gameDiceSides)

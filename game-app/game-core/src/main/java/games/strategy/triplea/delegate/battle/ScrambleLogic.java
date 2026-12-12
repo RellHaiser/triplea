@@ -1,5 +1,8 @@
 package games.strategy.triplea.delegate.battle;
 
+import games.strategy.engine.data.Change;
+import games.strategy.engine.data.CompositeChange;
+import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.Route;
@@ -7,13 +10,20 @@ import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitCollection;
 import games.strategy.engine.data.UnitType;
+import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.battle.IBattle.BattleType;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -49,7 +59,7 @@ public class ScrambleLogic {
       final GamePlayer player,
       final Set<Territory> territoriesWithBattles,
       final BattleTracker battleTracker) {
-    if (!Properties.getScrambleRulesInEffect(data.getProperties())) {
+    if (!inEffect(data)) {
       throw new IllegalStateException("Scrambling not supported");
     }
     this.data = data;
@@ -74,6 +84,177 @@ public class ScrambleLogic {
                 Matches.territoryIsIsland())
             .build();
     this.maxScrambleDistance = computeMaxScrambleDistance(data);
+  }
+
+  /** Whether anything scrambles: the property, or bases that list what they scramble. */
+  public static boolean inEffect(final GameState data) {
+    return Properties.getScrambleRulesInEffect(data.getProperties()) || isByBase(data);
+  }
+
+  /**
+   * Whether bases list what they scramble (UnitAttachment scrambles; e.g. Global War 1936 rule
+   * 10.4): aircraft in the base's territory, or ships in port at it ({@link InPort}).
+   *
+   * <ul>
+   *   <li>They scramble into a pending battle in an adjacent territory, where a unit friendly to
+   *       the base's owner defends. Naval facilities do so into the sea zones they face, and only
+   *       bases that are air bases or carriers into land battles.
+   *   <li>The base's owner decides, for its own and its allies' units at war with the attacker.
+   *       Each base sends up to its maxScrambleCount each turn (TechAbilityAttachment scrambleCount
+   *       changes it; -1 is no limit), and none while damaged.
+   *   <li>After combat the survivors go back; those whose territory, facility or carrier is gone
+   *       are lost.
+   * </ul>
+   */
+  public static boolean isByBase(final GameState data) {
+    return data.getUnitTypeList().stream()
+        .anyMatch(t -> !t.getUnitAttachment().getScrambles().isEmpty());
+  }
+
+  static boolean isBase(final Unit unit) {
+    return !unit.getUnitAttachment().getScrambles().isEmpty();
+  }
+
+  /** How many units {@code base} may scramble each turn, -1 without limit. */
+  static int allowedCount(final GameData data, final Unit base) {
+    final int count = base.getUnitAttachment().getMaxScrambleCount();
+    return isBase(base)
+        ? data.getTechTracker().getScrambleCount(base.getOwner(), base.getType()).orElse(count)
+        : count;
+  }
+
+  /** The bases of one type and owner: they are asked together. */
+  public record BaseKind(GamePlayer owner, UnitType type) {}
+
+  /** The bases that could scramble to {@code to} now. */
+  public List<BaseKind> baseKinds(final Territory to) {
+    return data.getMap().getNeighbors(to).stream()
+        .flatMap(from -> from.getMatches(u -> isBase(u) && canSend(u, from)).stream())
+        .map(base -> new BaseKind(base.getOwner(), base.getType()))
+        .distinct()
+        .sorted(
+            Comparator.comparing((BaseKind k) -> k.owner().getName())
+                .thenComparing(k -> k.type().getName()))
+        .toList();
+  }
+
+  private boolean canSend(final Unit base, final Territory from) {
+    return base.getOwner().isAtWar(player)
+        && base.getMaxScrambleCount() != 0
+        && Matches.unitIsNotDisabled().test(base)
+        && !InPort.isInPort(base)
+        && (from.isWater() || from.getOwner().isAtWar(player));
+  }
+
+  /** What the bases of {@code kind} could scramble to {@code to} now, by where they are. */
+  public Map<Territory, Tuple<Collection<Unit>, Collection<Unit>>> scramblers(
+      final Territory to, final BaseKind kind) {
+    final Map<Territory, Tuple<Collection<Unit>, Collection<Unit>>> out = new LinkedHashMap<>();
+    data.getMap().getNeighbors(to).stream()
+        .sorted(Comparator.comparing(Territory::getName))
+        .forEach(
+            from -> {
+              final Collection<Unit> bases = new ArrayList<>();
+              final Set<Unit> units = new LinkedHashSet<>();
+              for (final Unit base : from.getUnits()) {
+                if (kind.type().equals(base.getType())
+                    && kind.owner().equals(base.getOwner())
+                    && canSend(base, from)) {
+                  final List<Unit> fromBase = scramblers(base, from, to);
+                  if (!fromBase.isEmpty()) {
+                    bases.add(base);
+                    units.addAll(fromBase);
+                  }
+                }
+              }
+              if (!units.isEmpty()) {
+                out.put(from, Tuple.of(bases, new ArrayList<>(units)));
+              }
+            });
+    return out;
+  }
+
+  private List<Unit> scramblers(final Unit base, final Territory from, final Territory to) {
+    final UnitAttachment ua = base.getUnitAttachment();
+    final boolean reaches =
+        to.isWater()
+            ? from.isWater() || InPort.seas(data, base, from).contains(to)
+            : ua.isAirBase() || Matches.unitIsCarrier().test(base);
+    if (!reaches) {
+      return List.of();
+    }
+    return from.getMatches(
+        u ->
+            ua.getScrambles().contains(u.getType())
+                && u.getOwner().isAtWar(player)
+                && u.getOwner().isAllied(base.getOwner())
+                && !u.getWasScrambled()
+                && !u.getWasInAirBattle()
+                && Matches.unitIsNotDisabled().test(u)
+                && (Matches.unitIsAir().test(u)
+                    || (base.equals(u.getInPort())
+                        && u.getSkeletonCrew() == 0
+                        && base.getUnitDamage() == 0)));
+  }
+
+  /** Whether a unit friendly to {@code owner} defends {@code to}. */
+  public boolean hasFriendlyDefender(final Territory to, final GamePlayer owner) {
+    return to.anyUnitsMatch(
+        Matches.unitIsEnemyOf(player)
+            .and(Matches.unitIsNotInfrastructure())
+            .and(u -> u.getOwner().isAllied(owner)));
+  }
+
+  private Map<Territory, Map<Territory, Tuple<Collection<Unit>, Collection<Unit>>>>
+      byBaseAndDestination() {
+    final Map<Territory, Map<Territory, Tuple<Collection<Unit>, Collection<Unit>>>> out =
+        new HashMap<>();
+    for (final Territory to : territoriesWithBattles) {
+      final Map<Territory, Tuple<Collection<Unit>, Collection<Unit>>> all = new HashMap<>();
+      for (final BaseKind kind : baseKinds(to)) {
+        if (hasFriendlyDefender(to, kind.owner())) {
+          scramblers(to, kind)
+              .forEach(
+                  (from, tuple) ->
+                      all.merge(
+                          from,
+                          tuple,
+                          (a, b) ->
+                              Tuple.of(
+                                  union(a.getFirst(), b.getFirst()),
+                                  union(a.getSecond(), b.getSecond()))));
+        }
+      }
+      if (!all.isEmpty()) {
+        out.put(to, all);
+      }
+    }
+    return out;
+  }
+
+  private static Collection<Unit> union(final Collection<Unit> a, final Collection<Unit> b) {
+    final Set<Unit> all = new LinkedHashSet<>(a);
+    all.addAll(b);
+    return new ArrayList<>(all);
+  }
+
+  /** {@code bases} have scrambled {@code count} units. */
+  static Change use(final Collection<Unit> bases, final int count) {
+    final CompositeChange change = new CompositeChange();
+    if (getMaxScrambleCount(bases) == Integer.MAX_VALUE) {
+      return change;
+    }
+    int left = count;
+    for (final Unit base : bases) {
+      final int used = Math.min(left, base.getMaxScrambleCount());
+      if (used > 0) {
+        change.add(
+            ChangeFactory.unitPropertyChange(
+                base, base.getMaxScrambleCount() - used, Unit.PropertyName.MAX_SCRAMBLE_COUNT));
+        left -= used;
+      }
+    }
+    return change;
   }
 
   private static int computeMaxScrambleDistance(final GameState data) {
@@ -117,6 +298,9 @@ public class ScrambleLogic {
    */
   public Map<Territory, Map<Territory, Tuple<Collection<Unit>, Collection<Unit>>>>
       getUnitsThatCanScrambleByDestination() {
+    if (isByBase(data)) {
+      return byBaseAndDestination();
+    }
     // first, figure out all the territories where scrambling units could scramble to
     // then ask the defending player if they wish to scramble units there, and actually move the
     // units there
@@ -212,7 +396,11 @@ public class ScrambleLogic {
    */
   public static int getMaxScrambleCount(final Collection<Unit> airbases) {
     if (airbases.isEmpty()
-        || !airbases.stream().allMatch(Matches.unitIsAirBase().and(Matches.unitIsNotDisabled()))) {
+        || !airbases.stream()
+            .allMatch(
+                Matches.unitIsAirBase()
+                    .or(ScrambleLogic::isBase)
+                    .and(Matches.unitIsNotDisabled()))) {
       throw new IllegalStateException("All units must be viable airbases");
     }
     // find how many is the max this territory can scramble

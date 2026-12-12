@@ -2,7 +2,9 @@ package games.strategy.triplea.delegate.battle.steps.fire;
 
 import static games.strategy.triplea.delegate.battle.BattleState.UnitBattleFilter.ALIVE;
 
+import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
+import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.TerritoryEffect;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
@@ -28,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import lombok.experimental.UtilityClass;
 import org.triplea.java.collections.IntegerMap;
 
@@ -78,16 +81,33 @@ public class TargetSelection {
       final Collection<Unit> firingUnits,
       final DiceRoll dice,
       final CombatValue combatValue) {
+    return findHits(
+        battleState.getGameData(),
+        battleState.getTerritoryEffects(),
+        side,
+        firingUnits,
+        dice,
+        combatValue);
+  }
+
+  /** As above, outside an ordinary battle. */
+  public static List<Hit> findHits(
+      final GameData data,
+      final Collection<TerritoryEffect> territoryEffects,
+      final BattleState.Side side,
+      final Collection<Unit> firingUnits,
+      final DiceRoll dice,
+      final CombatValue combatValue) {
     if (dice.getHits() == 0
-        || Properties.getLowLuck(battleState.getGameData().getProperties())
-        || Properties.getSameLuck(battleState.getGameData().getProperties())) {
+        || Properties.getLowLuck(data.getProperties())
+        || Properties.getSameLuck(data.getProperties())) {
       return List.of(); // low luck dice are not rolled per unit
     }
     final List<Hit> hits = new ArrayList<>();
     final Iterator<Die> rolls = dice.getRolls().iterator();
     for (final UnitPowerStrengthAndRolls unit :
         PowerStrengthAndRolls.build(firingUnits, combatValue).getActiveUnits()) {
-      final List<Rule> rules = rules(unit.getUnit(), side, battleState.getTerritoryEffects());
+      final List<Rule> rules = rules(unit.getUnit(), side, territoryEffects);
       for (int i = 0; i < unit.getRolls() && rolls.hasNext(); i++) {
         final Die die = rolls.next();
         if (die.getType() != Die.DieType.HIT) {
@@ -109,12 +129,46 @@ public class TargetSelection {
   static CasualtyDetails selectCasualties(
       final IDelegateBridge bridge, final SelectCasualties step, final List<Hit> hits) {
     final BattleState battleState = step.getBattleState();
-    final GamePlayer chooser = battleState.getPlayer(step.getSide());
-    final GamePlayer hitPlayer = battleState.getPlayer(step.getSide().getOpposite());
-    final Collection<Unit> targets =
-        step.getFiringGroup().getTargetUnits().stream()
-            .filter(battleState.filterUnits(ALIVE, step.getSide().getOpposite())::contains)
-            .toList();
+    final Collection<Unit> enemies = battleState.filterUnits(ALIVE, step.getSide().getOpposite());
+    return selectCasualties(
+        bridge,
+        new Choice(
+            battleState.getPlayer(step.getSide()),
+            battleState.getPlayer(step.getSide().getOpposite()),
+            step.getFiringGroup().getTargetUnits().stream().filter(enemies::contains).toList(),
+            enemies,
+            battleState.filterUnits(ALIVE, step.getSide()),
+            step.getFireRoundState().getDice(),
+            battleState.getStatus().isHeadless(),
+            battleState.getBattleId(),
+            battleState.getBattleSite()),
+        hits);
+  }
+
+  /**
+   * What a Target Selection choice is made from.
+   *
+   * @param chooser the firing player
+   * @param hitUnits the hit player's units in the battle
+   * @param firingUnits the firing player's
+   */
+  public record Choice(
+      GamePlayer chooser,
+      GamePlayer hitPlayer,
+      Collection<Unit> targets,
+      Collection<Unit> hitUnits,
+      Collection<Unit> firingUnits,
+      DiceRoll dice,
+      boolean headless,
+      UUID battleId,
+      Territory battleSite) {}
+
+  /** As above, outside an ordinary battle. */
+  public static CasualtyDetails selectCasualties(
+      final IDelegateBridge bridge, final Choice choice, final List<Hit> hits) {
+    final GamePlayer chooser = choice.chooser();
+    final GamePlayer hitPlayer = choice.hitPlayer();
+    final Collection<Unit> targets = choice.targets();
     final IntegerMap<UnitType> costs = bridge.getCostsForTuv(hitPlayer);
 
     final Map<Set<UnitType>, Integer> hitsByVersus = new LinkedHashMap<>();
@@ -135,10 +189,7 @@ public class TargetSelection {
       }
       CasualtyList chosen = best;
       final int hitPoints = eligible.stream().mapToInt(unit -> hitPointsLeft(unit, taken)).sum();
-      if (!chooser.isAi()
-          && !chooser.isNull()
-          && !battleState.getStatus().isHeadless()
-          && hitPoints > best.size()) {
+      if (!chooser.isAi() && !chooser.isNull() && !choice.headless() && hitPoints > best.size()) {
         final Player player = bridge.getRemotePlayer(chooser);
         final CasualtyDetails answer =
             player.selectCasualties(
@@ -146,15 +197,15 @@ public class TargetSelection {
                 Map.of(),
                 best.size(),
                 "Target Selection: choose " + hitPlayer.getName() + " casualties, ",
-                step.getFireRoundState().getDice(),
+                choice.dice(),
                 hitPlayer,
-                battleState.filterUnits(ALIVE, step.getSide().getOpposite()),
-                battleState.filterUnits(ALIVE, step.getSide()),
+                new ArrayList<>(choice.hitUnits()),
+                new ArrayList<>(choice.firingUnits()),
                 false,
                 List.of(),
                 best,
-                battleState.getBattleId(),
-                battleState.getBattleSite(),
+                choice.battleId(),
+                choice.battleSite(),
                 true);
         if (answer != null
             && answer.size() == best.size()
