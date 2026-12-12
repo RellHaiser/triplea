@@ -10,4 +10,13 @@ package games.strategy.triplea.delegate;
  * factory in b, leaving no capacity to produce in f. If anyone ever accidently runs into this
  * situation then they can undo the production, produce in f first, and then produce in e.
  */
-public class PlaceDelegate extends AbstractPlaceDelegate {}
+public class PlaceDelegate extends AbstractPlaceDelegate {
+  @Override
+  public void start() {
+    super.start();
+    // the influence roll (e.g. Global War 1936 rules 15.2, 15.4), before anything is placed
+    if (Influence.inUse(getData())) {
+      Influence.roll(bridge, bridge.getGamePlayer());
+    }
+  }
+}

@@ -33,6 +33,8 @@ public abstract class BaseTripleADelegate extends AbstractDelegate {
       Alignment.update(bridge);
       MinorAlignments.atStepStart(bridge);
       Evolution.update(bridge);
+      Influence.atStepStart(bridge);
+      ChineseWarlords.atStepStart(bridge);
       SphereOfInfluence.update(bridge);
       TriggerAttachment.fireImmediateTriggers(bridge);
       Declarations.atSafePoint(bridge);

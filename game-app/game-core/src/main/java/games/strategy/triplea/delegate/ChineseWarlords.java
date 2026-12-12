@@ -93,19 +93,64 @@ public final class ChineseWarlords {
 
   /**
    * Whether {@code attacker} attacked China this turn: a battle fought in, or a capture of, a land
-   * zone Originally possessed by one of {@code china}.
+   * zone Originally possessed by one of {@code china}, unless one of {@code exempt} possessed it at
+   * the start of the Combat Move (rule 4.9: "excluding the Dadao Government").
    */
   private static boolean attackedChina(
-      final GameState data, final GamePlayer attacker, final Set<String> china) {
+      final GameState data,
+      final GamePlayer attacker,
+      final Set<String> china,
+      final Set<String> exempt) {
     final BattleTracker tracker = AbstractMoveDelegate.getBattleTracker((GameData) data);
+    final Set<String> exemptZones = new java.util.HashSet<>();
+    for (final String name : exempt) {
+      final GamePlayer p = data.getPlayerList().getPlayerId(name);
+      final PlayerAttachment pa = p == null ? null : PlayerAttachment.get(p);
+      if (pa != null) {
+        exemptZones.addAll(pa.getZonesAtCombatStart());
+      }
+    }
     return data.getMap().getTerritories().stream()
         .filter(t -> !t.isWater())
         .filter(t -> tracker.wasConquered(t) || tracker.wasBattleFought(t))
+        .filter(t -> !exemptZones.contains(t.getName()))
         .anyMatch(
             t ->
                 OriginalOwnerTracker.getOriginalOwner(t)
                     .filter(o -> china.contains(o.getName()))
                     .isPresent());
+  }
+
+  /**
+   * At the start of a Combat Move step: records the land zones each exempt nation (the Dadao
+   * Government) possesses, so attacks on them do not count as attacks on China.
+   */
+  public static void atStepStart(final IDelegateBridge bridge) {
+    final GameData data = bridge.getData();
+    final games.strategy.engine.data.GameStep step = data.getSequence().getStep();
+    if (step == null
+        || !games.strategy.engine.data.GameStep.isCombatMoveStepName(step.getName())
+        || !inUse(data)) {
+      return;
+    }
+    final Set<String> names = new TreeSet<>();
+    data.getPlayerList().getPlayers().forEach(p -> names.addAll(exempt(p)));
+    for (final String name : names) {
+      final GamePlayer p = data.getPlayerList().getPlayerId(name);
+      final PlayerAttachment pa = p == null ? null : PlayerAttachment.get(p);
+      if (pa == null) {
+        continue;
+      }
+      final List<String> zones =
+          new ArrayList<>(
+              data.getMap().getTerritories().stream()
+                  .filter(t -> !t.isWater() && t.isOwnedBy(p))
+                  .map(Territory::getName)
+                  .toList());
+      if (!zones.equals(pa.getZonesAtCombatStart())) {
+        bridge.addChange(ChangeFactory.attachmentPropertyChange(pa, zones, "zonesAtCombatStart"));
+      }
+    }
   }
 
   /** At the end of the step player's Combat Phase: the warlords Align if it attacked China. */
@@ -120,7 +165,7 @@ public final class ChineseWarlords {
             .filter(w -> !entries(w).isEmpty() && remains(data, w))
             .filter(w -> !china(w).contains(attacker.getName()))
             .filter(w -> !exempt(w).contains(attacker.getName()))
-            .filter(w -> attackedChina(data, attacker, china(w)))
+            .filter(w -> attackedChina(data, attacker, china(w), exempt(w)))
             .toList();
     // every land zone by who possessed its neighbours before any of them Aligned
     final Map<Territory, GamePlayer> before = new LinkedHashMap<>();

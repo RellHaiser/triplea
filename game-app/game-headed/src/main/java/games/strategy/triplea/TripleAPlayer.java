@@ -29,6 +29,7 @@ import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
 import games.strategy.triplea.delegate.data.FightBattleDetails;
+import games.strategy.triplea.delegate.data.InfluenceOption;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
 import games.strategy.triplea.delegate.data.TechResults;
 import games.strategy.triplea.delegate.data.TechRoll;
@@ -900,6 +901,54 @@ public class TripleAPlayer extends AbstractBasePlayer {
                               names.get(0));
                       final int index = chosen == null ? -1 : names.indexOf(chosen);
                       return index >= 0 ? options.get(index) : null;
+                    }))
+        .result
+        .orElse(null);
+  }
+
+  @Override
+  public @Nullable InfluenceOption chooseInfluence(
+      final GamePlayer player, final String question, final List<InfluenceOption> options) {
+    if (options.isEmpty() || getPlayerBridge().isGameOver()) {
+      return null;
+    }
+    final String title = "Influence roll: " + player.getName().replace('_', ' ');
+    return Interruptibles.awaitResult(
+            () ->
+                SwingAction.invokeAndWaitResult(
+                    () -> {
+                      final Object chosen =
+                          JOptionPane.showInputDialog(
+                              ui,
+                              question + " (Cancel: no roll)",
+                              title,
+                              JOptionPane.QUESTION_MESSAGE,
+                              null,
+                              options.toArray(),
+                              options.get(0));
+                      if (!(chosen instanceof InfluenceOption option)) {
+                        return null;
+                      }
+                      if (option.getMaxSpend() <= 0) {
+                        return option;
+                      }
+                      // "Each IPP spent subtracts 1 from the influence roll"
+                      final Integer[] amounts = new Integer[option.getMaxSpend() + 1];
+                      for (int i = 0; i < amounts.length; i++) {
+                        amounts[i] = i;
+                      }
+                      final Object spend =
+                          JOptionPane.showInputDialog(
+                              ui,
+                              "How many IPP does it spend? Each lowers the roll by 1; a "
+                                  + player.getData().getDiceSides()
+                                  + " still backfires.",
+                              title,
+                              JOptionPane.QUESTION_MESSAGE,
+                              null,
+                              amounts,
+                              amounts[0]);
+                      return spend instanceof Integer ipp ? option.withSpend(ipp) : null;
                     }))
         .result
         .orElse(null);

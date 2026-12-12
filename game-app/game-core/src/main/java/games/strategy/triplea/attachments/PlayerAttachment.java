@@ -195,6 +195,32 @@ public class PlayerAttachment extends DefaultAttachment {
   // land zone without a factory, each zone:condition:type:type... (Yunnan, the Burma Road open:
   // artillery and aa_artillery)
   private @Nullable List<String> roadProduction = null;
+  // rules 15.2, 15.4: the nations (the Chinese warlords) the player may make an influence roll on
+  // in its Place Units Phase (Influence)
+  private @Nullable List<String> influenceTargets = null;
+  // rules 15.2, 15.4: the nation a warlord Aligns with on a successful influence roll (CCP, or the
+  // Dadao Government for Japan)
+  @Getter private @Nullable String influenceAlignsWith = null;
+  // rules 15.2, 15.4: the nation a warlord Aligns with when the roll is the die's highest (KMT)
+  @Getter private @Nullable String influenceBackfiresTo = null;
+  // rule 15.4: land zones of the Minor Powers the player Controls count as its own for influence
+  // rolls ("Japan Controls/Possesses")
+  @Getter private boolean influenceCountsControlled = false;
+  // rule 15.4: with influenceCountsControlled, the Minor Powers the player plays from the start
+  // (Siam, the Dadao Government), whose land zones and units count as its own as do those of the
+  // nations it Controls in play
+  private @Nullable List<String> influenceControlled = null;
+  // rules 15.2, 15.4: the round in which influenceZones was recorded (recorded by the game)
+  @Getter private int influenceRound = 0;
+  // rules 15.2, 15.4: the land zones that held the player's units at the beginning of its Player
+  // Turn (recorded by the game), for Influencing Zones (glossary 0.2)
+  private @Nullable List<String> influenceZones = null;
+  // rule 4.9: for a nation in chinaExempt, the land zones it possessed at the start of the step
+  // player's Combat Move (recorded by the game): attacks on them do not count as attacks on China
+  private @Nullable List<String> zonesAtCombatStart = null;
+  // rules 15.2, 15.4: the round of the player's last influence roll (recorded by the game): one
+  // roll per Place Units Phase
+  @Getter private int influenceRolledRound = 0;
   // rule 14.1: a side of a civil war (CivilWar); the war ends when one side possesses all
   // these land zones (the 6 continental Spanish land zones)
   private @Nullable List<String> civilWarZones = null;
@@ -1157,6 +1183,118 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetRoadProduction() {
     roadProduction = null;
+  }
+
+  private void setInfluenceTargets(final String value) {
+    if (influenceTargets == null) {
+      influenceTargets = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      influenceTargets.add(s.intern());
+    }
+  }
+
+  private void setInfluenceTargets(final List<String> value) {
+    influenceTargets = value;
+  }
+
+  public List<String> getInfluenceTargets() {
+    return getListProperty(influenceTargets);
+  }
+
+  private void resetInfluenceTargets() {
+    influenceTargets = null;
+  }
+
+  private void setInfluenceAlignsWith(final String value) {
+    influenceAlignsWith = value.intern();
+  }
+
+  private void resetInfluenceAlignsWith() {
+    influenceAlignsWith = null;
+  }
+
+  private void setInfluenceBackfiresTo(final String value) {
+    influenceBackfiresTo = value.intern();
+  }
+
+  private void resetInfluenceBackfiresTo() {
+    influenceBackfiresTo = null;
+  }
+
+  private void setInfluenceCountsControlled(final Boolean value) {
+    influenceCountsControlled = value;
+  }
+
+  private void setInfluenceRound(final Integer value) {
+    influenceRound = value;
+  }
+
+  private void setInfluenceZones(final String value) {
+    if (influenceZones == null) {
+      influenceZones = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      influenceZones.add(s.intern());
+    }
+  }
+
+  private void setInfluenceZones(final List<String> value) {
+    influenceZones = value;
+  }
+
+  public List<String> getInfluenceZones() {
+    return getListProperty(influenceZones);
+  }
+
+  private void resetInfluenceZones() {
+    influenceZones = null;
+  }
+
+  private void setZonesAtCombatStart(final String value) {
+    if (zonesAtCombatStart == null) {
+      zonesAtCombatStart = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      zonesAtCombatStart.add(s.intern());
+    }
+  }
+
+  private void setZonesAtCombatStart(final List<String> value) {
+    zonesAtCombatStart = value;
+  }
+
+  public List<String> getZonesAtCombatStart() {
+    return getListProperty(zonesAtCombatStart);
+  }
+
+  private void resetZonesAtCombatStart() {
+    zonesAtCombatStart = null;
+  }
+
+  private void setInfluenceRolledRound(final Integer value) {
+    influenceRolledRound = value;
+  }
+
+  private void setInfluenceControlled(final String value) {
+    if (influenceControlled == null) {
+      influenceControlled = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      influenceControlled.add(s.intern());
+    }
+  }
+
+  private void setInfluenceControlled(final List<String> value) {
+    influenceControlled = value;
+  }
+
+  public List<String> getInfluenceControlled() {
+    return getListProperty(influenceControlled);
+  }
+
+  private void resetInfluenceControlled() {
+    influenceControlled = null;
   }
 
   private void setRecruitmentInHomeCountry(final Boolean value) {
@@ -2393,6 +2531,67 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setRoadProduction,
                   this::getRoadProduction,
                   this::resetRoadProduction));
+      case "influenceTargets" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setInfluenceTargets,
+                  this::setInfluenceTargets,
+                  this::getInfluenceTargets,
+                  this::resetInfluenceTargets));
+      case "influenceAlignsWith" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setInfluenceAlignsWith,
+                  this::getInfluenceAlignsWith,
+                  this::resetInfluenceAlignsWith));
+      case "influenceBackfiresTo" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setInfluenceBackfiresTo,
+                  this::getInfluenceBackfiresTo,
+                  this::resetInfluenceBackfiresTo));
+      case "influenceCountsControlled" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setInfluenceCountsControlled,
+                  this::isInfluenceCountsControlled,
+                  () -> false));
+      case "influenceRound" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setInfluenceRound,
+                  this::getInfluenceRound,
+                  () -> 0));
+      case "influenceZones" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setInfluenceZones,
+                  this::setInfluenceZones,
+                  this::getInfluenceZones,
+                  this::resetInfluenceZones));
+      case "zonesAtCombatStart" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setZonesAtCombatStart,
+                  this::setZonesAtCombatStart,
+                  this::getZonesAtCombatStart,
+                  this::resetZonesAtCombatStart));
+      case "influenceRolledRound" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setInfluenceRolledRound,
+                  this::getInfluenceRolledRound,
+                  () -> 0));
+      case "influenceControlled" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setInfluenceControlled,
+                  this::setInfluenceControlled,
+                  this::getInfluenceControlled,
+                  this::resetInfluenceControlled));
       case "recruitmentInHomeCountry" ->
           Optional.of(
               MutableProperty.ofMapper(

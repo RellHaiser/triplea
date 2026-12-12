@@ -11,6 +11,7 @@ import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
+import games.strategy.triplea.delegate.data.InfluenceOption;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
 import java.util.Collection;
 import java.util.List;
@@ -268,6 +269,17 @@ public interface Player extends IRemote {
   @Nullable
   Territory chooseCivilWarZone(
       GamePlayer player, CivilWarChoice choice, String question, List<Territory> options);
+
+  /**
+   * Global War 1936 rules 15.2, 15.4: the nation to make an influence roll on, one of {@code
+   * options}, with the IPP to spend ({@link InfluenceOption#withSpend}).
+   *
+   * @return the chosen option, or null for no roll.
+   */
+  @RemoteActionCode(36)
+  @Nullable
+  InfluenceOption chooseInfluence(
+      GamePlayer player, String question, List<InfluenceOption> options);
 
   @RemoteActionCode(7)
   Collection<Unit> getNumberOfFightersToMoveToNewCarrier(

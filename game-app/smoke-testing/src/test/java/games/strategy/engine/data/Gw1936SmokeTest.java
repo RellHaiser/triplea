@@ -1,8 +1,5 @@
 package games.strategy.engine.data;
 
-import games.strategy.engine.history.Step;
-import games.strategy.triplea.delegate.SpecialProduction;
-import games.strategy.triplea.delegate.Evolution;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -24,6 +21,7 @@ import games.strategy.engine.framework.ServerGame;
 import games.strategy.engine.framework.startup.ui.PlayerTypes;
 import games.strategy.engine.history.Event;
 import games.strategy.engine.history.IDelegateHistoryWriter;
+import games.strategy.engine.history.Step;
 import games.strategy.engine.player.Player;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.ResourceLoader;
@@ -40,6 +38,7 @@ import games.strategy.triplea.ai.pro.util.ProDeclarations;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProEscorts;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
+import games.strategy.triplea.ai.pro.util.ProInfluence;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProMoveUtils;
@@ -82,7 +81,9 @@ import games.strategy.triplea.delegate.Eliminations;
 import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.EscortsAndRaiders.Role;
+import games.strategy.triplea.delegate.Evolution;
 import games.strategy.triplea.delegate.InPort;
+import games.strategy.triplea.delegate.Influence;
 import games.strategy.triplea.delegate.Interdiction;
 import games.strategy.triplea.delegate.LendLease;
 import games.strategy.triplea.delegate.Matches;
@@ -102,6 +103,7 @@ import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipCrews;
 import games.strategy.triplea.delegate.ShipLimits;
 import games.strategy.triplea.delegate.ShipRepairs;
+import games.strategy.triplea.delegate.SpecialProduction;
 import games.strategy.triplea.delegate.SphereOfInfluence;
 import games.strategy.triplea.delegate.StagedTechnology;
 import games.strategy.triplea.delegate.StrategicNaval;
@@ -131,6 +133,7 @@ import games.strategy.triplea.delegate.battle.steps.fire.general.FiringGroupSpli
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
+import games.strategy.triplea.delegate.data.InfluenceOption;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
 import games.strategy.triplea.delegate.move.validation.AirMovementValidator;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
@@ -323,10 +326,7 @@ class Gw1936SmokeTest {
         Collections.list(
                 ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
             .stream()
-            .filter(
-                n ->
-                    n instanceof games.strategy.engine.history.Step s
-                        && controlledSteps.contains(s.getStepName()))
+            .filter(n -> n instanceof Step s && controlledSteps.contains(s.getStepName()))
             .mapToLong(n -> ((DefaultMutableTreeNode) n).getChildCount())
             .sum();
     log.info("GW1936 summary: {} events in controlled nations' steps", events);
@@ -379,8 +379,7 @@ class Gw1936SmokeTest {
    */
   private static Map<String, Integer> placements(final GameData data, final String player) {
     final Map<String, Integer> out = new java.util.TreeMap<>();
-    Collections.list(
-            ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+    Collections.list(((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
         .stream()
         .filter(Event.class::isInstance)
         .filter(
@@ -420,11 +419,14 @@ class Gw1936SmokeTest {
       log.info("GW1936 summary: {} placed {}", china, placements(data, china));
     }
     // rule 14.3.1: "... it evolves to a Major Power", with the round it happened in
-    Collections.list(
-            ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+    Collections.list(((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
         .stream()
         .filter(Event.class::isInstance)
-        .filter(n -> ((Event) n).getDescription().contains("evolves to a Major Power"))
+        .filter(
+            n ->
+                ((Event) n).getDescription().contains("evolves to a Major Power")
+                    || ((Event) n).getDescription().contains(" influence roll on ")
+                    || ((Event) n).getDescription().contains("Aligns with Dadao"))
         .forEach(
             n ->
                 log.info(
@@ -8863,7 +8865,7 @@ class Gw1936SmokeTest {
 
     // the Burma Road: from July 1938, KMT at war with Japan, KMT in Yunnan, the Allies in Burma
     data.performChange(ChangeFactory.changeOwner(yunnan, kmt));
-    final java.util.function.Supplier<Optional<SupplyPaths.Delivery>> toYunnan =
+    final Supplier<Optional<SupplyPaths.Delivery>> toYunnan =
         () ->
             SupplyPaths.deliveryRoute(
                 data,
@@ -8942,10 +8944,11 @@ class Gw1936SmokeTest {
 
     // KMT's land zones reach 13 IPP in its own turn
     data.getSequence().setRoundAndStep(3, "Place Units", kmt);
-    for (final String name : PlayerAttachment.get(kmt).getHomeCountry().stream()
-        .map(Territory::getName)
-        .sorted()
-        .toList()) {
+    for (final String name :
+        PlayerAttachment.get(kmt).getHomeCountry().stream()
+            .map(Territory::getName)
+            .sorted()
+            .toList()) {
       if (Evolution.ipp(data, kmt) >= 13) {
         break;
       }
@@ -8974,7 +8977,9 @@ class Gw1936SmokeTest {
             .anyMatch(e -> e.getName().equals("city"));
     assertThat(capital.getUnitCollection().getMatches(Matches.unitIsOwnedBy(kmt)))
         .anySatisfy(
-            u -> assertThat(u.getType().getName()).isEqualTo(city ? "factory_major" : "factory_medium"));
+            u ->
+                assertThat(u.getType().getName())
+                    .isEqualTo(city ? "factory_major" : "factory_medium"));
     assertThat(kmt.getProductionFrontier().getName()).isEqualTo("production_KMT_major");
     assertThat(kmt.getProductionFrontier().getRules()).hasSizeGreaterThan(5);
     assertThat(Matches.territoryIsPassableAndNotRestricted(kmt).test(burma)).isTrue();
@@ -8990,17 +8995,211 @@ class Gw1936SmokeTest {
     Evolution.update(bridge);
     verify(remote).chooseCivilWarZone(eq(kmt), eq(CivilWarChoice.CAPITAL), anyString(), any());
     // "Any other nation: Yes, once evolved to Major Power"
-    assertThat(condition(kmt, "conditionAttachment_KMT_DeclareWar_Germany_Because2").isSatisfied(null, bridge))
+    assertThat(
+            condition(kmt, "conditionAttachment_KMT_DeclareWar_Germany_Because2")
+                .isSatisfied(null, bridge))
         .isTrue();
-    assertThat(condition(ccp, "conditionAttachment_CCP_DeclareWar_Germany_Because2").isSatisfied(null, bridge))
+    assertThat(
+            condition(ccp, "conditionAttachment_CCP_DeclareWar_Germany_Because2")
+                .isSatisfied(null, bridge))
         .isFalse();
     // Japan at war with KMT is at war with a Major Power now (income, wartime bonuses)
-    assertThat(condition(japan, "conditionAttachment_Japan_AtWarWithMajorPower").isSatisfied(null, bridge))
+    assertThat(
+            condition(japan, "conditionAttachment_Japan_AtWarWithMajorPower")
+                .isSatisfied(null, bridge))
         .isTrue();
   }
 
   private static RulesAttachment condition(final GamePlayer player, final String name) {
     return (RulesAttachment) Objects.requireNonNull(player.getAttachment(name), name);
+  }
+
+  /** An influence roll on {@code target} spending {@code ipp}; the die shows {@code die} + 1. */
+  @SuppressWarnings("unchecked")
+  private static Player influence(
+      final IDelegateBridge bridge, final GamePlayer target, final int ipp) {
+    final Player remote = remote(bridge);
+    final int die = bridge.getRandom(12, 1, null, null, "")[0];
+    when(bridge.getRandom(anyInt(), any(), any(), anyString())).thenReturn(die);
+    when(remote.chooseInfluence(any(), anyString(), any()))
+        .thenAnswer(
+            i ->
+                ((List<InfluenceOption>) i.getArgument(2))
+                    .stream()
+                        .filter(o -> o.getTarget().equals(target))
+                        .findFirst()
+                        .map(o -> o.withSpend(ipp))
+                        .orElse(null));
+    return remote;
+  }
+
+  /**
+   * Rule 15.2 Spreading Influence: in its Place Units Phase CCP may roll on a warlord next to an
+   * Influencing Zone (glossary 0.2), succeeding at or under the adjacent land zones it possesses,
+   * less 1 for each IPP spent (up to that number, the user's reading); a 12 backfires to KMT.
+   */
+  @Test
+  void ccpSpreadsInfluence() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Influence.inUse(data), "the full map only");
+    final GamePlayer ccp = data.getPlayerList().getPlayerId("CCP");
+    final GamePlayer hopeh = player(ccp, "Warlord_Hopeh");
+    final Territory shensi = territory(data, "Shensi");
+    final Territory hopehZone = territory(data, "Hopeh");
+    final Resource pus = data.getResourceList().getResourceOrThrow(Constants.PUS);
+    setPus(data, ccp, 2);
+    // nothing recorded at the beginning of the turn: no Influencing Zone
+    data.getSequence().setRoundAndStep(1, "Place Units", ccp);
+    assertThat(Influence.options(data, ccp)).isEmpty();
+    Influence.atStepStart(bridge(data, ccp, 0));
+    assertThat(Influence.influencingZones(data, ccp)).containsExactly(shensi);
+    final List<InfluenceOption> options = Influence.options(data, ccp);
+    assertThat(options)
+        .extracting(o -> o.getTarget().getName())
+        .containsExactlyInAnyOrder("Warlord_Hopeh", "Warlord_Tsinghai", "Warlord_Suiyuan");
+    assertThat(options)
+        .allSatisfy(
+            o -> {
+              assertThat(o.getSuccess()).as("Shensi alone").isEqualTo(1);
+              assertThat(o.getMaxSpend()).isEqualTo(1);
+            });
+    // the AI rolls, spending what raises its chance
+    assertThat(ProInfluence.choose(data, ccp, options))
+        .satisfies(o -> assertThat(o.getSpend()).isEqualTo(1));
+    // a 2, less 1 IPP: Warlord Hopeh's land zones and units become CCP's
+    final List<Unit> warlordUnits = hopehZone.getMatches(Matches.unitIsOwnedBy(hopeh));
+    final IDelegateBridge roll = bridge(data, ccp, 1);
+    final Player remote = influence(roll, hopeh, 1);
+    Influence.roll(roll, ccp);
+    verify(remote).chooseInfluence(eq(ccp), anyString(), any());
+    assertThat(ccp.getResources().getQuantity(pus)).isEqualTo(1);
+    assertThat(hopehZone.getOwner()).isEqualTo(ccp);
+    assertThat(territory(data, "Beiping").getOwner()).isEqualTo(ccp);
+    assertThat(warlordUnits).allSatisfy(u -> assertThat(u.getOwner()).isEqualTo(ccp));
+    assertThat(MinorAlignments.incorporated(data, hopeh)).isTrue();
+    // one roll per Place Units Phase
+    Influence.roll(roll, ccp);
+    verify(remote).chooseInfluence(eq(ccp), anyString(), any());
+
+    // a 12 backfires, whatever is spent
+    final GameData backfire = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer ccp2 = backfire.getPlayerList().getPlayerId("CCP");
+    final GamePlayer tsinghai = player(ccp2, "Warlord_Tsinghai");
+    backfire.getSequence().setRoundAndStep(1, "Place Units", ccp2);
+    Influence.atStepStart(bridge(backfire, ccp2, 0));
+    final IDelegateBridge twelve = bridge(backfire, ccp2, 11);
+    influence(twelve, tsinghai, 1);
+    Influence.roll(twelve, ccp2);
+    assertThat(territory(backfire, "Tsinghai").getOwner()).isEqualTo(player(ccp2, "KMT"));
+
+    // a 3, less 1, fails; declining spends nothing
+    final GameData fails = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer ccp3 = fails.getPlayerList().getPlayerId("CCP");
+    fails.getSequence().setRoundAndStep(1, "Place Units", ccp3);
+    Influence.atStepStart(bridge(fails, ccp3, 0));
+    final IDelegateBridge three = bridge(fails, ccp3, 2);
+    influence(three, player(ccp3, "Warlord_Suiyuan"), 1);
+    Influence.roll(three, ccp3);
+    assertThat(territory(fails, "Suiyuan").getOwner().getName()).isEqualTo("Warlord_Suiyuan");
+    // the Influencing Zone needs a unit there since the beginning of the turn
+    final GameData moved = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer ccp4 = moved.getPlayerList().getPlayerId("CCP");
+    moved.getSequence().setRoundAndStep(1, "Place Units", ccp4);
+    Influence.atStepStart(bridge(moved, ccp4, 0));
+    final Territory shensi4 = territory(moved, "Shensi");
+    moved.performChange(ChangeFactory.removeUnits(shensi4, shensi4.getUnitCollection().getUnits()));
+    assertThat(Influence.options(moved, ccp4)).isEmpty();
+  }
+
+  /**
+   * Rule 15.4: Japan's influence roll counts the land zones of the Minor Powers it plays (the
+   * user's reading); a warlord it wins becomes the Dadao Government, which Aligns with Japan only
+   * once Japan is at war with China and a Major Power. Attacks on it are not attacks on China, and
+   * KMT and CCP may attack it by combat move.
+   */
+  @Test
+  void japanCreatesTheDadaoGovernment() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Influence.inUse(data), "the full map only");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer dadao = player(japan, "Dadao_Government");
+    final GamePlayer hopeh = player(japan, "Warlord_Hopeh");
+    final GamePlayer kmt = player(japan, "KMT");
+    final GamePlayer ussr = player(japan, "USSR");
+    final Territory beiping = territory(data, "Beiping");
+    final Territory hopehZone = territory(data, "Hopeh");
+    assertThat(Influence.counted(data, japan)).contains(japan, player(japan, "Siam"), dadao);
+    assertThat(Eliminations.isEliminated(data, dadao)).as("not yet created").isTrue();
+    // before it exists the Dadao Government does not Align
+    declareWar(data, japan, kmt);
+    declareWar(data, japan, ussr);
+    MinorAlignments.atOnce(bridge(data, japan, 0));
+    assertThat(MinorAlignments.incorporated(data, dadao)).isFalse();
+    final GameData fresh = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer japan2 = fresh.getPlayerList().getPlayerId("Japan");
+    final GamePlayer dadao2 = player(japan2, "Dadao_Government");
+    final GamePlayer hopeh2 = player(japan2, "Warlord_Hopeh");
+    final GamePlayer kmt2 = player(japan2, "KMT");
+    final Territory beiping2 = territory(fresh, "Beiping");
+    final Territory hopehZone2 = territory(fresh, "Hopeh");
+
+    // Rehe is Japan's Influencing Zone next to Beiping
+    fresh.getSequence().setRoundAndStep(1, "Place Units", japan2);
+    Influence.atStepStart(bridge(fresh, japan2, 0));
+    assertThat(Influence.influencingZones(fresh, japan2)).contains(territory(fresh, "Rehe"));
+    final InfluenceOption onHopeh =
+        Influence.options(fresh, japan2).stream()
+            .filter(o -> o.getTarget().equals(hopeh2))
+            .findFirst()
+            .orElseThrow();
+    assertThat(onHopeh.getSuccess()).isEqualTo(1);
+    final IDelegateBridge roll = bridge(fresh, japan2, 1);
+    influence(roll, hopeh2, 1);
+    Influence.roll(roll, japan2);
+    assertThat(beiping2.getOwner()).isEqualTo(dadao2);
+    assertThat(hopehZone2.getOwner()).isEqualTo(dadao2);
+    assertThat(Eliminations.isEliminated(fresh, dadao2)).isFalse();
+    assertThat(MinorAlignments.incorporated(fresh, hopeh2)).isTrue();
+    // next turn the Dadao Government's land zones count for Japan
+    fresh.getSequence().setRoundAndStep(2, "Place Units", japan2);
+    Influence.atStepStart(bridge(fresh, japan2, 0));
+    final Territory suiyuan = territory(fresh, "Suiyuan");
+    final long expected =
+        fresh.getMap().getNeighbors(suiyuan, Matches.territoryIsLand()).stream()
+            .filter(t -> t.isOwnedBy(japan2) || t.isOwnedBy(dadao2))
+            .count();
+    assertThat(Influence.options(fresh, japan2))
+        .filteredOn(o -> o.getTarget().getName().equals("Warlord_Suiyuan"))
+        .singleElement()
+        .satisfies(o -> assertThat(o.getSuccess()).isEqualTo((int) expected));
+
+    // KMT may attack it by combat move, war on it alone
+    final PoliticalActionAttachment onDadao = declaration(fresh, "KMT", "Dadao_Government");
+    assertThat(onDadao.isByCombatMove()).isTrue();
+    assertThat(mayDeclareWar(fresh, "KMT", "Dadao_Government")).isTrue();
+    // an attack on its land zones is not an attack on China: the warlords stay
+    final GamePlayer ussr2 = player(japan2, "USSR");
+    fresh.getSequence().setRoundAndStep(2, "Combat Move", ussr2);
+    ChineseWarlords.atStepStart(bridge(fresh, ussr2, 0));
+    assertThat(PlayerAttachment.get(dadao2).getZonesAtCombatStart())
+        .containsExactlyInAnyOrder("Beiping", "Hopeh");
+    declareWar(fresh, ussr2, dadao2);
+    fresh.performChange(ChangeFactory.changeOwner(beiping2, ussr2));
+    AbstractMoveDelegate.getBattleTracker(fresh).addToConquered(beiping2);
+    ChineseWarlords.afterCombat(bridge(fresh, ussr2, 0));
+    assertThat(suiyuan.getOwner().getName()).isEqualTo("Warlord_Suiyuan");
+
+    // "If Japan is at war with both China and a Major Power, Dadao Aligns with Japan"
+    declareWar(fresh, japan2, kmt2);
+    MinorAlignments.atOnce(bridge(fresh, japan2, 0));
+    assertThat(MinorAlignments.incorporated(fresh, dadao2)).as("no Major Power yet").isFalse();
+    declareWar(fresh, japan2, player(japan2, "Great_Britain"));
+    MinorAlignments.atOnce(bridge(fresh, japan2, 0));
+    assertThat(MinorAlignments.incorporated(fresh, dadao2)).isTrue();
+    assertThat(hopehZone2.getOwner()).isEqualTo(japan2);
+    assertThat(hopeh.isAtWar(japan)).isFalse();
+    assertThat(beiping.getOwner()).isEqualTo(hopeh);
+    assertThat(hopehZone.getOwner()).isEqualTo(hopeh);
   }
 
   private static GameData treatyData() {

@@ -128,6 +128,26 @@ public final class MinorAlignments {
         .anyMatch(m -> isMajorPower(m) && !m.equals(player) && m.isAtWar(player));
   }
 
+  /**
+   * An "also=A+B" argument: {@code major} is also at war with one of these, and {@code nation}
+   * exists (e.g. Global War 1936 rule 15.4: "If Japan is at war with both China and a Major Power,
+   * Dadao Aligns with Japan"; the Dadao Government exists once a warlord has joined it).
+   */
+  private static boolean alsoAtWar(
+      final GameState data,
+      final GamePlayer nation,
+      final GamePlayer major,
+      final List<String> args) {
+    for (final String arg : args) {
+      if (arg.startsWith("also=")) {
+        return !Eliminations.isEliminated(data, nation)
+            && players(data, Arrays.asList(arg.substring(5).split("\\+"))).stream()
+                .anyMatch(major::isAtWar);
+      }
+    }
+    return true;
+  }
+
   private enum When {
     AT_ONCE,
     AFTER_COMBAT,
@@ -154,6 +174,7 @@ public final class MinorAlignments {
       case "atWar" ->
           when == When.AT_ONCE
               && atWarWithAMajorPower(data, major)
+              && alsoAtWar(data, nation, major, rule.args())
               && (!rule.args().contains("uncontrolled")
                   || Control.controller(data, nation).isEmpty())
               && (!rule.args().contains("wonCampaign") || Campaign.won(data, nation));
