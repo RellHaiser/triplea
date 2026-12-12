@@ -21,6 +21,7 @@ import games.strategy.engine.player.Player;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.ResourceLoader;
 import games.strategy.triplea.UnitUtils;
+import games.strategy.triplea.ai.AiRandom;
 import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.ai.pro.ProAi;
 import games.strategy.triplea.ai.pro.ProData;
@@ -41,6 +42,7 @@ import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProUpgradeUtils;
+import games.strategy.triplea.ai.pro.util.ProWarByMove;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.RulesAttachment;
@@ -116,6 +118,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -6504,6 +6508,196 @@ class Gw1936SmokeTest {
     assertThat(liberate.apply("Picardy")).isEqualTo(usa);
     assertThat(liberate.apply("Paris")).isEqualTo(france);
     assertThat(territory(data, "Picardy").getOwner()).isEqualTo(france);
+  }
+
+  /** Rule 5.1: war on a Minor Power comes only from a land unit's combat move. */
+  @Test
+  void landUnitsDeclareWarOnMinorPowersByMovingIn() {
+    final GameData data = warByMoveData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer poland = player(germany, "Poland");
+    final Territory dolnoslaske = territory(data, "Dolnoslaske");
+    final Territory warsaw = territory(data, "Warsaw");
+    final Territory westPoland = territory(data, "West Poland");
+    final Territory from = germanNeighbor(data, dolnoslaske);
+    final Territory fromWest = germanNeighbor(data, westPoland);
+
+    // the politics step offers Major Powers only
+    assertThat(politics(data, "Germany").getValidActions())
+        .contains(declaration(data, "Germany", "France"))
+        .doesNotContain(declaration(data, "Germany", "Poland"));
+
+    final List<Unit> infantry = create(data, from, germany, "infantry", 3);
+    final List<Unit> others = create(data, fromWest, germany, "infantry", 1);
+    final List<Unit> fighter = create(data, from, germany, "fighter", 1);
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, germany);
+    final Function<List<Unit>, Optional<String>> attack =
+        units -> moves.performMove(new MoveDescription(units, new Route(from, dolnoslaske)));
+    final MoveDescription west = new MoveDescription(others, new Route(fromWest, westPoland));
+    assertThat(attack.apply(fighter)).as("aircraft cannot declare war").isPresent();
+    assertThat(poland.isAtWar(germany)).isFalse();
+
+    // the land move does, and the aircraft may follow
+    assertThat(attack.apply(infantry)).isEmpty();
+    assertThat(poland.isAtWar(germany)).isTrue();
+    assertThat(PlayerAttachment.get(germany).getDeclaredWarOn()).contains(poland);
+    assertThat(data.getBattleDelegate().getBattleTracker().getPendingBattles(dolnoslaske))
+        .hasSize(1);
+    assertThat(attack.apply(fighter)).isEmpty();
+    assertThat(moves.performMove(west)).isEmpty();
+    assertThat(moves.undoMove(0)).as("other moves need the war").isNotNull();
+    assertThat(moves.undoMove(2)).isNull();
+    assertThat(moves.undoMove(1)).isNull();
+    assertThat(moves.undoMove(0)).isNull();
+    assertThat(poland.isAtWar(germany)).isFalse();
+    assertThat(PlayerAttachment.get(germany).getDeclaredWarOn()).doesNotContain(poland);
+    assertThat(data.getBattleDelegate().getBattleTracker().getPendingBattles(dolnoslaske))
+        .isEmpty();
+    assertThat(dolnoslaske.getUnits()).doesNotContainAnyElementsOf(infantry);
+
+    // not in non-combat movement
+    moves.end();
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", germany);
+    moves.start();
+    assertThat(attack.apply(infantry)).isPresent();
+    assertThat(poland.isAtWar(germany)).isFalse();
+    assertThat(warsaw.getOwner()).isEqualTo(poland);
+  }
+
+  /** Rule 5.4: the Allies pay 10 IPP, and it triggers the USA's loss when the moves are done. */
+  @Test
+  void warByMoveCostsAndTriggersIncome() {
+    final GameData data = warByMoveData();
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer ireland = player(britain, "Ireland");
+    final GamePlayer usa = player(britain, "USA");
+    final Territory ulster = territory(data, "Northern Ireland");
+    final List<Unit> infantry = create(data, ulster, britain, "infantry", 2);
+    final MoveDescription attack =
+        new MoveDescription(infantry, new Route(ulster, territory(data, "Ireland")));
+    final IDelegateBridge bridge = bridge(data, britain, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, britain);
+    assertThat(moves.performMove(attack).orElseThrow()).contains("may not declare war on Ireland");
+    setShortfall(data, "Great_Britain", 0);
+    setShortfall(data, "USA", 0);
+    setPus(data, britain, 9);
+    assertThat(moves.performMove(attack).orElseThrow()).contains("costs 10");
+    setPus(data, britain, 15);
+    assertThat(moves.performMove(attack)).isEmpty();
+    assertThat(britain.getResources().getQuantity("PUs")).isEqualTo(5);
+    assertThat(player(britain, "ANZAC").isAtWar(ireland)).isTrue();
+    assertThat(PlayerAttachment.getIncomeShortfall(usa)).as("may still be undone").isZero();
+    assertThat(moves.undoMove(0)).isNull();
+    assertThat(britain.getResources().getQuantity("PUs")).isEqualTo(15);
+    assertThat(player(britain, "ANZAC").isAtWar(ireland)).isFalse();
+    assertThat(moves.performMove(attack)).isEmpty();
+    moves.end();
+    assertThat(PlayerAttachment.getIncomeShortfall(usa)).isEqualTo(10);
+  }
+
+  /** A landing is a land unit's move too, also on a nation without units; no ship starts it. */
+  @Test
+  void landingsDeclareWarOnUndefendedMinorPowers() {
+    final GameData data = warByMoveData();
+    final GamePlayer italy = data.getPlayerList().getPlayerId("Italy");
+    final Territory albania = territory(data, "Albania");
+    final GamePlayer albanians = albania.getOwner();
+    final Territory m5 = emptySea(data, "M5");
+    final Unit transport = create(data, m5, italy, "naval_transport", 1).get(0);
+    final List<Unit> infantry = create(data, m5, italy, "infantry", 1);
+    data.performChange(
+        ChangeFactory.unitPropertyChange(
+            infantry.get(0), transport, Unit.PropertyName.TRANSPORTED_BY));
+    final IDelegateBridge bridge = bridge(data, italy, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, italy);
+    final MoveDescription landing = new MoveDescription(infantry, new Route(m5, albania));
+    assertThat(moves.performMove(landing)).isEmpty();
+    assertThat(italy.isAtWar(albanians)).isTrue();
+    assertThat(moves.undoMove(0)).isNull();
+    assertThat(italy.isAtWar(albanians)).isFalse();
+    assertThat(albania.getOwner()).isEqualTo(albanians);
+    assertThat(moves.performMove(landing)).isEmpty();
+    moves.end();
+    fightAt(data, bridge, italy, albania);
+    assertThat(albania.getOwner()).isEqualTo(italy);
+  }
+
+  /** The AI opens a war by moving in where it is strong enough, and never pays for one. */
+  @Test
+  void aiDeclaresWarByMovingIn() {
+    final GameData data = warByMoveData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final Territory dolnoslaske = territory(data, "Dolnoslaske");
+    for (final Territory t : data.getMap().getTerritories()) {
+      data.performChange(
+          ChangeFactory.removeUnits(
+              t, t.getMatches(Matches.unitIsOwnedBy(germany).and(Matches.unitIsLand()))));
+    }
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, germany);
+    AiRandom.setSource(
+        () ->
+            new Random() {
+              @Override
+              public double nextDouble() {
+                return 0;
+              }
+            });
+    try {
+      data.getSequence().setRoundAndStep(2, "Combat Move", germany);
+      final Territory from = germanNeighbor(data, dolnoslaske);
+      create(data, from, germany, "infantry", 1);
+      assertThat(ProWarByMove.attack(data, germany, moves)).as("too weak").isFalse();
+      create(data, from, germany, "infantry", 12);
+      assertThat(ProWarByMove.attack(data, germany, moves)).isTrue();
+      // one nation, where most is won for the least
+      final List<GamePlayer> enemies =
+          data.getPlayerList().getPlayers().stream().filter(germany::isAtWar).toList();
+      assertThat(enemies).hasSize(1);
+      assertThat(data.getMap().getTerritories())
+          .anyMatch(
+              t ->
+                  data.getMap().getNeighbors(from).contains(t)
+                      && t.anyUnitsMatch(Matches.unitIsOwnedBy(germany).and(Matches.unitIsLand())));
+
+      setShortfall(data, "Great_Britain", 0);
+      setPus(data, britain, 50);
+      create(data, territory(data, "Northern Ireland"), britain, "infantry", 9);
+      final IDelegateBridge british = bridge(data, britain, 0);
+      remote(british);
+      ProWarByMove.attack(data, britain, combatMove(data, british, britain));
+      assertThat(britain.isAtWar(player(britain, "Ireland"))).as("10 IPP").isFalse();
+    } finally {
+      AiRandom.setSource(null);
+    }
+  }
+
+  private static GameData warByMoveData() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final PoliticalActionAttachment action = declaration(data, "Germany", "Poland");
+    Assumptions.assumeTrue(action != null && action.isByCombatMove(), "war by combat move only");
+    return data;
+  }
+
+  private static Territory germanNeighbor(final GameData data, final Territory t) {
+    return data.getMap().getNeighbors(t, Matches.territoryIsLand()).stream()
+        .filter(n -> n.getOwner().getName().equals("Germany"))
+        .min(Comparator.comparing(Territory::getName))
+        .orElseThrow();
+  }
+
+  private static void setPus(final GameData data, final GamePlayer player, final int pus) {
+    data.performChange(
+        ChangeFactory.changeResourcesChange(
+            player,
+            data.getResourceList().getResourceOrThrow("PUs"),
+            pus - player.getResources().getQuantity("PUs")));
   }
 
   private static GameData alignmentData() {

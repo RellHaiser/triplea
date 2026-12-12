@@ -4,6 +4,7 @@ import com.google.common.base.Preconditions;
 import games.strategy.engine.data.Change;
 import games.strategy.engine.data.CompositeChange;
 import games.strategy.engine.data.GameData;
+import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.MoveDescription;
 import games.strategy.engine.data.Route;
 import games.strategy.engine.data.Territory;
@@ -42,6 +43,8 @@ public class UndoableMove extends AbstractUndoableMove {
   private final Set<UndoableMove> dependents = new HashSet<>();
   // list of countries we took over
   private final Set<Territory> conquered = new HashSet<>();
+  // players this move declared war on (WarByMove)
+  private @Nullable Set<GamePlayer> declaredWarOn;
   // transports loaded by this move
   private final Set<Unit> loaded = new HashSet<>();
   // transports unloaded by this move
@@ -63,6 +66,26 @@ public class UndoableMove extends AbstractUndoableMove {
 
   public void addToConquered(final Territory t) {
     conquered.add(t);
+  }
+
+  public void addDeclaredWarOn(final Collection<GamePlayer> players) {
+    if (declaredWarOn == null) {
+      declaredWarOn = new HashSet<>();
+    }
+    declaredWarOn.addAll(players);
+  }
+
+  /**
+   * Whether this move, not made yet, meets players that {@code other} declared war on: then {@code
+   * other} cannot be undone first.
+   */
+  boolean needsWarOf(final UndoableMove other) {
+    return other.declaredWarOn != null
+        && route.getAllTerritories().stream()
+            .anyMatch(
+                t ->
+                    other.declaredWarOn.contains(t.getOwner())
+                        || t.anyUnitsMatch(Matches.unitIsOwnedByAnyOf(other.declaredWarOn)));
   }
 
   public boolean getCanUndo() {

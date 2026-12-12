@@ -38,6 +38,7 @@ import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.UndoableMove;
 import games.strategy.triplea.delegate.UnitComparator;
+import games.strategy.triplea.delegate.WarByMove;
 import games.strategy.triplea.delegate.battle.BattleTracker;
 import games.strategy.triplea.delegate.battle.IBattle;
 import games.strategy.triplea.delegate.data.MoveValidationResult;
@@ -130,9 +131,23 @@ public class MoveValidator {
    * make by Strategic Rail Movement ({@link StrategicRail}) or Strategic Naval Movement ({@link
    * StrategicNaval}) within this turn's capacity, counted from {@code undoableMoves}, or one across
    * a narrow crossing ({@link NarrowCrossings}). Ships may also go into or out of port ({@link
-   * InPort}).
+   * InPort}). A move that declares war ({@link WarByMove}) is validated as if it were declared.
    */
   public MoveValidationResult validateMove(
+      final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    if (isNonCombat) {
+      return validate(move, player, undoableMoves);
+    }
+    final String why = WarByMove.error(data, player, move.getUnits(), move.getRoute());
+    return why != null
+        ? new MoveValidationResult().setErrorReturnResult(why)
+        : WarByMove.supposing(
+            data,
+            WarByMove.declarations(data, player, move.getUnits(), move.getRoute()),
+            () -> validate(move, player, undoableMoves));
+  }
+
+  private MoveValidationResult validate(
       final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
     final String screening =
         getEditMode(data.getProperties())
@@ -179,10 +194,15 @@ public class MoveValidator {
    */
   public Optional<NarrowCrossings.Crossing> narrowCrossing(
       final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
-    if (validateOrdinaryMove(move, player, undoableMoves).isMoveValid()) {
-      return Optional.empty();
-    }
-    return crossing(move, player, undoableMoves);
+    return WarByMove.supposing(
+        data,
+        isNonCombat
+            ? List.of()
+            : WarByMove.declarations(data, player, move.getUnits(), move.getRoute()),
+        () ->
+            validateOrdinaryMove(move, player, undoableMoves).isMoveValid()
+                ? Optional.empty()
+                : crossing(move, player, undoableMoves));
   }
 
   private Optional<NarrowCrossings.Crossing> crossing(
@@ -1939,6 +1959,22 @@ public class MoveValidator {
   public static Optional<Route> getBestRoute(
       @Nonnull final Territory start,
       @Nonnull final Territory end,
+      final GameData data,
+      final GamePlayer player,
+      final Collection<Unit> units,
+      final boolean forceLandOrSeaRoute) {
+    // into a territory that the move declares war on
+    return WarByMove.supposing(
+        data,
+        start.equals(end)
+            ? List.of()
+            : WarByMove.declarations(data, player, units, new Route(start, end)),
+        () -> findBestRoute(start, end, data, player, units, forceLandOrSeaRoute));
+  }
+
+  private static Optional<Route> findBestRoute(
+      final Territory start,
+      final Territory end,
       final GameData data,
       final GamePlayer player,
       final Collection<Unit> units,

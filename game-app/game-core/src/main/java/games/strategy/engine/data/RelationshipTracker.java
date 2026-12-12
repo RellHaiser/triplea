@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import lombok.Getter;
@@ -21,6 +22,10 @@ public class RelationshipTracker extends GameDataComponent {
 
   // map of "playername:playername" to RelationshipType that exists between those 2 players
   private final Map<RelatedPlayers, Relationship> relationships = new HashMap<>();
+
+  // relationships that this thread supposes for the moment
+  private static final ThreadLocal<Map<RelatedPlayers, RelationshipType>> supposed =
+      new ThreadLocal<>();
 
   public RelationshipTracker(final GameData data) {
     super(data);
@@ -58,7 +63,36 @@ public class RelationshipTracker extends GameDataComponent {
   }
 
   public Relationship getRelationship(final RelatedPlayers p1p2) {
+    final Map<RelatedPlayers, RelationshipType> supposedNow = supposed.get();
+    if (supposedNow != null) {
+      final RelationshipType type = supposedNow.get(p1p2);
+      if (type != null) {
+        return new Relationship(type);
+      }
+    }
     return relationships.get(p1p2);
+  }
+
+  /**
+   * Runs {@code test} as if the players had these relationships: only this thread sees them, and
+   * the game does not change.
+   */
+  public <T> T supposing(
+      final Map<RelatedPlayers, RelationshipType> relationships, final Supplier<T> test) {
+    final Map<RelatedPlayers, RelationshipType> before = supposed.get();
+    final Map<RelatedPlayers, RelationshipType> now =
+        before == null ? new HashMap<>() : new HashMap<>(before);
+    now.putAll(relationships);
+    supposed.set(now);
+    try {
+      return test.get();
+    } finally {
+      if (before == null) {
+        supposed.remove();
+      } else {
+        supposed.set(before);
+      }
+    }
   }
 
   public Relationship getRelationship(@Nonnull final GamePlayer p1, @Nonnull final GamePlayer p2) {

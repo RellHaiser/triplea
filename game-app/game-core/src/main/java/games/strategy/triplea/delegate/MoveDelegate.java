@@ -18,6 +18,7 @@ import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.attachments.AbstractTriggerAttachment;
 import games.strategy.triplea.attachments.FireTriggerParams;
 import games.strategy.triplea.attachments.ICondition;
+import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.battle.BattleDelegate;
@@ -805,6 +806,19 @@ public class MoveDelegate extends AbstractMoveDelegate {
         slipped == null ? remaining : new MoveDescription(remaining.getUnits(), slipped);
     final Route route = move.getRoute();
     final UndoableMove currentMove = new UndoableMove(move.getUnits(), move.getRoute());
+    final List<PoliticalActionAttachment> wars =
+        GameStepPropertiesHelper.isNonCombatMove(data, false)
+            ? List.of()
+            : WarByMove.declarations(data, player, move.getUnits(), route);
+    if (!wars.isEmpty()) {
+      bridge.getHistoryWriter().startEvent(WarByMove.history(player, wars));
+      WarByMove.remember(data, wars);
+      final Change war = WarByMove.declare(data, player, wars);
+      bridge.addChange(war);
+      currentMove.addChange(war);
+      wars.forEach(w -> currentMove.addDeclaredWarOn(WarByMove.enemies(w, player)));
+    }
+    movesToUndo.stream().filter(currentMove::needsWarOf).forEach(currentMove::addDependency);
     final boolean portMove = InPort.isPortMove(move.getUnits(), route);
     currentMove.setPortMove(portMove);
     currentMove.setStrategicRail(railRoute.isPresent());

@@ -11,6 +11,7 @@ import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.Properties;
+import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate.MoveType;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.ConvoyRaids;
@@ -22,6 +23,7 @@ import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.UnitComparator;
+import games.strategy.triplea.delegate.WarByMove;
 import games.strategy.triplea.delegate.battle.ScrambleLogic;
 import games.strategy.triplea.delegate.data.MustMoveWithDetails;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
@@ -632,6 +634,10 @@ public class MovePanel extends AbstractMovePanel {
               return;
             }
           }
+          if (!confirmDeclarationOfWar(units, route)) {
+            cancelMove();
+            return;
+          }
           final Map<Unit, Unit> unitsToSeaTransports =
               seaTransports == null
                   ? Map.of()
@@ -649,6 +655,28 @@ public class MovePanel extends AbstractMovePanel {
           forced = null;
           updateRouteAndMouseShadowUnits(null);
           release();
+        }
+
+        /** Asks before a move that declares war, if it does. */
+        private boolean confirmDeclarationOfWar(final Collection<Unit> units, final Route route) {
+          if (nonCombat) {
+            return true;
+          }
+          final GamePlayer owner = getUnitOwner(units);
+          final List<PoliticalActionAttachment> wars;
+          try (GameData.Unlocker ignored = getData().acquireReadLock()) {
+            wars = WarByMove.declarations(getData(), owner, units, route);
+          }
+          return wars.isEmpty()
+              || JOptionPane.showConfirmDialog(
+                      JOptionPane.getFrameForComponent(MovePanel.this),
+                      "<html><body style='width: 300px'>"
+                          + WarByMove.describe(owner, wars)
+                          + "<br><br>Declare war?",
+                      "Declaration of War",
+                      JOptionPane.YES_NO_OPTION,
+                      JOptionPane.WARNING_MESSAGE)
+                  == JOptionPane.YES_OPTION;
         }
 
         /**

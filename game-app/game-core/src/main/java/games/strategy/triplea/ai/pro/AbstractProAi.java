@@ -38,6 +38,7 @@ import games.strategy.triplea.ai.pro.util.ProScreening;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProTransportUtils;
+import games.strategy.triplea.ai.pro.util.ProWarByMove;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.InPort;
@@ -189,6 +190,10 @@ public abstract class AbstractProAi extends AbstractAi {
       ProEscorts.clear(data, player, moveDel);
       // ships leave port before the moves are planned (or the stored plan is carried out)
       ProPorts.leave(data, player, moveDel);
+      // a war declared by moving in comes first, and then a new plan
+      if (ProWarByMove.attack(data, player, moveDel)) {
+        storedCombatMoveMap = null;
+      }
     } else {
       // aircraft return from Maritime Air Patrol
       ProAirPatrol.land(data, player, moveDel);

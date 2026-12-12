@@ -2,6 +2,7 @@ package games.strategy.triplea.attachments;
 
 import com.google.common.annotations.VisibleForTesting;
 import games.strategy.engine.data.Attachable;
+import games.strategy.engine.data.DefaultAttachment;
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
@@ -24,6 +25,7 @@ import javax.annotation.Nullable;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.EqualsAndHashCode;
+import lombok.Getter;
 import lombok.ToString;
 import org.triplea.java.collections.CollectionUtils;
 
@@ -36,6 +38,9 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
 
   // list of relationship changes to be performed if this action is performed successfully
   private @Nullable List<String> relationshipChange = null;
+  // not offered as a political action: a combat move of a land unit into a territory of one of the
+  // players it starts a war with makes it (WarByMove)
+  @Getter private boolean byCombatMove = false;
 
   public PoliticalActionAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -132,6 +137,10 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
     relationshipChange.add(relChange.intern());
   }
 
+  private void setByCombatMove(final Boolean value) {
+    byCombatMove = value;
+  }
+
   private void setRelationshipChange(final List<String> value) {
     relationshipChange = value;
   }
@@ -214,6 +223,7 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
     return CollectionUtils.getMatches(
         getPoliticalActionAttachments(player),
         Matches.politicalActionAffectsAtLeastOneAlivePlayer(player)
+            .and(action -> !action.isByCombatMove())
             .and(Matches.abstractUserActionAttachmentCanBeAttempted(testedConditions)));
   }
 
@@ -235,6 +245,13 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
                   this::setRelationshipChange,
                   this::getRelationshipChange,
                   this::resetRelationshipChange));
+      case "byCombatMove" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setByCombatMove,
+                  this::isByCombatMove,
+                  () -> false));
       default -> super.getPropertyOrEmpty(propertyName);
     };
   }
