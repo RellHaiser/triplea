@@ -187,7 +187,10 @@ public class MovePerformer implements Serializable {
             final boolean strategic =
                 currentMove.isStrategicRail()
                     || currentMove.isStrategicNaval()
-                    || currentMove.getNarrowCrossing() != null;
+                    || currentMove.getNarrowCrossing() != null
+                    || Passages.named(data, currentMove.getPassage())
+                        .map(Passages.Passage::wholeMove)
+                        .orElse(false);
             if (currentMove.getNarrowCrossing() != null
                 && GameStepPropertiesHelper.isCombatMove(data)) {
               // an attack across a narrow crossing is an amphibious assault
@@ -378,11 +381,13 @@ public class MovePerformer implements Serializable {
                             ? " moved by Strategic Naval Movement from "
                             : currentMove.getNarrowCrossing() != null
                                 ? " crossed the narrow crossing from "
-                                : entersPort
-                                    ? " went in port from "
-                                    : currentMove.isPortMove()
-                                        ? " left port from "
-                                        : " moved from ")
+                                : currentMove.getPassage() != null
+                                    ? " went through the " + currentMove.getPassage() + " from "
+                                    : entersPort
+                                        ? " went in port from "
+                                        : currentMove.isPortMove()
+                                            ? " left port from "
+                                            : " moved from ")
                     + route.getStart().getName()
                     + " to "
                     + route.getEnd().getName());

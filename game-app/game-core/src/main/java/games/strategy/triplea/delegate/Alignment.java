@@ -138,11 +138,14 @@ public final class Alignment {
   /** Whether {@code player} has surrendered: all the territories it surrenders without are lost. */
   static boolean hasSurrendered(final GamePlayer player) {
     final PlayerAttachment pa = PlayerAttachment.get(player);
-    return pa != null && hasSurrendered(player, null);
+    return pa != null && (pa.isSurrendered() || hasSurrendered(player, null));
   }
 
   /** Whether all the territories {@code player} surrenders without, but {@code freed}, are lost. */
   private static boolean hasSurrendered(final GamePlayer player, @Nullable final Territory freed) {
+    if (PlayerAttachment.get(player).isSurrendered()) {
+      return true;
+    }
     final Set<Territory> cities = PlayerAttachment.get(player).getSurrendersWithout();
     return !cities.isEmpty()
         && cities.stream().allMatch(t -> !t.equals(freed) && player.isAtWar(t.getOwner()));

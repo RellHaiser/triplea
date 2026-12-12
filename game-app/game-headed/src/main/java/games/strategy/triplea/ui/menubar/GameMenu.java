@@ -9,6 +9,7 @@ import games.strategy.engine.random.IRandomStats;
 import games.strategy.engine.random.PlainRandomSource;
 import games.strategy.engine.random.RandomStatsDetails;
 import games.strategy.triplea.delegate.Declarations;
+import games.strategy.triplea.delegate.Passages;
 import games.strategy.triplea.odds.calculator.BattleCalculatorDialog;
 import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.ui.PoliticalStateOverview;
@@ -65,7 +66,8 @@ final class GameMenu {
     SHOW_DICE_STATS(KeyCode.D),
     ROLL_DICE(KeyCode.R),
     GAME_STATISTICS(KeyCode.A),
-    DECLARE_WAR(KeyCode.W);
+    DECLARE_WAR(KeyCode.W),
+    PASSAGE(KeyCode.S);
 
     private final KeyCode mnemonicCode;
 
@@ -121,6 +123,13 @@ final class GameMenu {
             () ->
                 new JMenuItemBuilder("Diplomacy...", Mnemonic.DECLARE_WAR.getMnemonicCode())
                     .actionListener(() -> DeclareWarDialog.show(frame))
+                    .build())
+        .addMenuItemIf(
+            gameData.getDelegateOptional(Declarations.DELEGATE_NAME).isPresent()
+                && !Passages.all(gameData).isEmpty(),
+            () ->
+                new JMenuItemBuilder("Passage...", Mnemonic.PASSAGE.getMnemonicCode())
+                    .actionListener(() -> PassageDialog.show(frame))
                     .build())
         .addMenuItem(getNotificationSettings(frame))
         .addMenuItem(addShowDiceStats(frame))

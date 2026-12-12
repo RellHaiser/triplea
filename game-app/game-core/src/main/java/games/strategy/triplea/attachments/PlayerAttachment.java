@@ -133,6 +133,39 @@ public class PlayerAttachment extends DefaultAttachment {
   // technology rolls the player has from a treaty's trade, for its next technology step, whatever
   // its income (recorded by the game; Treaties)
   @Getter private int extraTechRolls = 0;
+  // rule 5.7: the player surrenders by its surrendersWith, surrendersWithout or
+  // surrendersWithoutLandZones (Surrender)
+  @Getter private boolean surrenders = false;
+  // it surrenders when this player does
+  @Getter private @Nullable String surrendersWith = null;
+  // it surrenders when it possesses no land zones
+  @Getter private boolean surrendersWithoutLandZones = false;
+  // it has surrendered (recorded by the game; Surrender)
+  @Getter private boolean surrendered = false;
+  // rule 10.5.2: "Nation:Zone+Zone[:Declarer:Nation]": the player may attack the nation's units in
+  // those land zones, at peace, from its land zones beside them, once the declarer has declared war
+  // on that nation (BorderClashes)
+  private @Nullable List<String> borderClash = null;
+  // rule 5.5: the Monroe Doctrine: the nations whose units the player may attack at peace near
+  // the Americas, and those whose attacks there declare war on it (MonroeDoctrine)
+  private @Nullable List<String> monroeAgainst = null;
+  //
+  private @Nullable List<String> monroeDeclaredBy = null;
+  // the USA's income-determined ship movement (ShipLimits): its ships do not move below this
+  // income; below shipsFreeFrom they end beside its land zones, keep out of the canal
+  // shipsKeepOutOf and escort only in sea zones whose names start escortSeas near its Home Country
+  @Getter private int shipsMoveFrom = 0;
+  //
+  @Getter private int shipsFreeFrom = 0;
+  //
+  @Getter private @Nullable String shipsKeepOutOf = null;
+  //
+  @Getter private @Nullable String escortSeas = null;
+  // rules 1.8, 1.13: "Passage:Nation", passages the player permits a nation (recorded by the
+  // game; Passages), and "round:Passage" for each use (passageUsed)
+  private @Nullable List<String> passageGranted = null;
+  //
+  private @Nullable List<String> passageUsed = null;
   // the player's sphere of influence: land zones it may attack without a declaration of war
   // (political actions with byCombatMoveInto); "dice:Player:Player...": an income increase for
   // the player each time one of these players captures or Aligns one of them (SphereOfInfluence)
@@ -470,6 +503,149 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void setExtraTechRolls(final Integer value) {
     extraTechRolls = value;
+  }
+
+  private void setSurrenders(final Boolean value) {
+    surrenders = value;
+  }
+
+  private void setSurrendersWith(final String value) {
+    surrendersWith = value.intern();
+  }
+
+  private void resetSurrendersWith() {
+    surrendersWith = null;
+  }
+
+  private void setSurrendersWithoutLandZones(final Boolean value) {
+    surrendersWithoutLandZones = value;
+  }
+
+  private void setSurrendered(final Boolean value) {
+    surrendered = value;
+  }
+
+  private void setBorderClash(final String value) {
+    if (borderClash == null) {
+      borderClash = new ArrayList<>();
+    }
+    borderClash.add(value.intern());
+  }
+
+  private void setBorderClash(final List<String> value) {
+    borderClash = value;
+  }
+
+  public List<String> getBorderClash() {
+    return getListProperty(borderClash);
+  }
+
+  private void resetBorderClash() {
+    borderClash = null;
+  }
+
+  private void setMonroeAgainst(final String value) {
+    if (monroeAgainst == null) {
+      monroeAgainst = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      monroeAgainst.add(s.intern());
+    }
+  }
+
+  private void setMonroeAgainst(final List<String> value) {
+    monroeAgainst = value;
+  }
+
+  public List<String> getMonroeAgainst() {
+    return getListProperty(monroeAgainst);
+  }
+
+  private void resetMonroeAgainst() {
+    monroeAgainst = null;
+  }
+
+  private void setMonroeDeclaredBy(final String value) {
+    if (monroeDeclaredBy == null) {
+      monroeDeclaredBy = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      monroeDeclaredBy.add(s.intern());
+    }
+  }
+
+  private void setMonroeDeclaredBy(final List<String> value) {
+    monroeDeclaredBy = value;
+  }
+
+  public List<String> getMonroeDeclaredBy() {
+    return getListProperty(monroeDeclaredBy);
+  }
+
+  private void resetMonroeDeclaredBy() {
+    monroeDeclaredBy = null;
+  }
+
+  private void setShipsMoveFrom(final Integer value) {
+    shipsMoveFrom = value;
+  }
+
+  private void setShipsFreeFrom(final Integer value) {
+    shipsFreeFrom = value;
+  }
+
+  private void setShipsKeepOutOf(final String value) {
+    shipsKeepOutOf = value.intern();
+  }
+
+  private void resetShipsKeepOutOf() {
+    shipsKeepOutOf = null;
+  }
+
+  private void setEscortSeas(final String value) {
+    escortSeas = value.intern();
+  }
+
+  private void resetEscortSeas() {
+    escortSeas = null;
+  }
+
+  private void setPassageGranted(final String value) {
+    if (passageGranted == null) {
+      passageGranted = new ArrayList<>();
+    }
+    passageGranted.add(value.intern());
+  }
+
+  private void setPassageGranted(final List<String> value) {
+    passageGranted = value;
+  }
+
+  public List<String> getPassageGranted() {
+    return getListProperty(passageGranted);
+  }
+
+  private void resetPassageGranted() {
+    passageGranted = null;
+  }
+
+  private void setPassageUsed(final String value) {
+    if (passageUsed == null) {
+      passageUsed = new ArrayList<>();
+    }
+    passageUsed.add(value.intern());
+  }
+
+  private void setPassageUsed(final List<String> value) {
+    passageUsed = value;
+  }
+
+  public List<String> getPassageUsed() {
+    return getListProperty(passageUsed);
+  }
+
+  private void resetPassageUsed() {
+    passageUsed = null;
   }
 
   private void setSphereOfInfluence(final String value) throws GameParseException {
@@ -1378,6 +1554,88 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setReceivesConquests,
                   this::isReceivesConquests,
                   () -> false));
+      case "surrenders" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setSurrenders,
+                  this::isSurrenders,
+                  () -> false));
+      case "surrendersWith" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setSurrendersWith, this::getSurrendersWith, this::resetSurrendersWith));
+      case "surrendersWithoutLandZones" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setSurrendersWithoutLandZones,
+                  this::isSurrendersWithoutLandZones,
+                  () -> false));
+      case "surrendered" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setSurrendered,
+                  this::isSurrendered,
+                  () -> false));
+      case "borderClash" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setBorderClash,
+                  this::setBorderClash,
+                  this::getBorderClash,
+                  this::resetBorderClash));
+      case "monroeAgainst" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setMonroeAgainst,
+                  this::setMonroeAgainst,
+                  this::getMonroeAgainst,
+                  this::resetMonroeAgainst));
+      case "monroeDeclaredBy" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setMonroeDeclaredBy,
+                  this::setMonroeDeclaredBy,
+                  this::getMonroeDeclaredBy,
+                  this::resetMonroeDeclaredBy));
+      case "shipsMoveFrom" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setShipsMoveFrom,
+                  this::getShipsMoveFrom,
+                  () -> 0));
+      case "shipsFreeFrom" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setShipsFreeFrom,
+                  this::getShipsFreeFrom,
+                  () -> 0));
+      case "shipsKeepOutOf" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setShipsKeepOutOf, this::getShipsKeepOutOf, this::resetShipsKeepOutOf));
+      case "escortSeas" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setEscortSeas, this::getEscortSeas, this::resetEscortSeas));
+      case "passageGranted" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setPassageGranted,
+                  this::setPassageGranted,
+                  this::getPassageGranted,
+                  this::resetPassageGranted));
+      case "passageUsed" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setPassageUsed,
+                  this::setPassageUsed,
+                  this::getPassageUsed,
+                  this::resetPassageUsed));
       case "annexed" ->
           Optional.of(
               MutableProperty.of(

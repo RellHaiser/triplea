@@ -18,6 +18,7 @@ import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.Screening;
+import games.strategy.triplea.delegate.ShipLimits;
 import games.strategy.triplea.delegate.ShipRepairs;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.TransportTracker;
@@ -538,7 +539,9 @@ public final class ProMatches {
         .and(Matches.unitIsNotDisabled())
         .and(u -> !heldForRepair.contains(u))
         .and(u -> !InPort.isInPort(u))
-        .and(u -> !AirPatrol.isOnPatrol(u));
+        .and(u -> !AirPatrol.isOnPatrol(u))
+        // the USA's ships below their income level (e.g. Global War 1936)
+        .and(ShipLimits.unitMayNotMove(player.getData()).negate());
   }
 
   /**

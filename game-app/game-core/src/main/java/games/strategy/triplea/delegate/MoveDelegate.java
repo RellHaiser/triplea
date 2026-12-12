@@ -22,6 +22,7 @@ import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.battle.BattleDelegate;
+import games.strategy.triplea.delegate.battle.PeaceAttacks;
 import games.strategy.triplea.delegate.battle.ReactionCombat;
 import games.strategy.triplea.delegate.battle.ScrambleLogic;
 import games.strategy.triplea.delegate.data.MoveValidationResult;
@@ -257,6 +258,12 @@ public class MoveDelegate extends AbstractMoveDelegate {
     // rule 6.6: land zones shared with a player now at war become battles
     if (GameStepPropertiesHelper.isCombatMove(data)) {
       Treaties.sharedZoneBattles(bridge);
+    }
+    // rule 5.5: an Axis Major Power's moves that declare war on the USA
+    MonroeDoctrine.afterMovement(bridge, GameStepPropertiesHelper.isCombatMove(data));
+    // rules 10.5.2, 5.5: border clashes and the Monroe Doctrine's attacks, at peace
+    if (GameStepPropertiesHelper.isCombatMove(data)) {
+      PeaceAttacks.afterCombatMove(bridge);
     }
     if (AirPatrol.inUse(data)) {
       if (GameStepPropertiesHelper.isCombatMove(data)) {
@@ -729,10 +736,21 @@ public class MoveDelegate extends AbstractMoveDelegate {
         railRoute.isPresent() || navalRoute.isPresent()
             ? Optional.empty()
             : validator.narrowCrossing(requested, player, movesToUndo);
+    // and one through a passage, straight from end to end
+    final Optional<Passages.Passage> passage =
+        railRoute.isPresent() || navalRoute.isPresent() || crossing.isPresent()
+            ? Optional.empty()
+            : validator.passage(requested, player, movesToUndo);
     final MoveDescription requestedMove =
         railRoute
             .or(() -> navalRoute)
             .or(() -> crossing.map(NarrowCrossings::route))
+            .or(
+                () ->
+                    passage.map(
+                        p ->
+                            new Route(
+                                requested.getRoute().getStart(), requested.getRoute().getEnd())))
             .map(r -> new MoveDescription(requested.getUnits(), r))
             .orElse(requested);
     final MoveValidationResult result = validator.validateMove(requestedMove, player, movesToUndo);
@@ -805,6 +823,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
         railRoute.isPresent()
                 || navalRoute.isPresent()
                 || crossing.isPresent()
+                || passage.isPresent()
                 || EditDelegate.getEditMode(data.getProperties())
             ? null
             : ReactionCombat.resolve(bridge, player, enteredMove);
@@ -847,6 +866,13 @@ public class MoveDelegate extends AbstractMoveDelegate {
     currentMove.setStrategicRail(railRoute.isPresent());
     currentMove.setStrategicNaval(navalRoute.isPresent());
     currentMove.setNarrowCrossing(crossing.map(NarrowCrossings.Crossing::key).orElse(null));
+    currentMove.setPassage(passage.map(Passages.Passage::name).orElse(null));
+    passage.ifPresent(
+        p -> {
+          final Change use = Passages.use(data, player, p, move.getUnits());
+          bridge.addChange(use);
+          currentMove.addChange(use);
+        });
     final String transcriptText =
         MyFormatter.unitsToTextNoOwner(move.getUnits())
             + (railRoute.isPresent()
@@ -855,11 +881,13 @@ public class MoveDelegate extends AbstractMoveDelegate {
                     ? " moved by Strategic Naval Movement from "
                     : crossing.isPresent()
                         ? " crossed the narrow crossing from "
-                        : portMove
-                            ? (route.getStart().isWater()
-                                ? " went in port from "
-                                : " left port from ")
-                            : " moved from ")
+                        : passage.isPresent()
+                            ? " went through the " + passage.get().name() + " from "
+                            : portMove
+                                ? (route.getStart().isWater()
+                                    ? " went in port from "
+                                    : " left port from ")
+                                : " moved from ")
             + route.getStart().getName()
             + " to "
             + route.getEnd().getName();

@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -36,6 +37,7 @@ import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProEscorts;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
+import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProMoveUtils;
 import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
@@ -78,9 +80,11 @@ import games.strategy.triplea.delegate.Interdiction;
 import games.strategy.triplea.delegate.LendLease;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MinorAlignments;
+import games.strategy.triplea.delegate.MonroeDoctrine;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.NarrowCrossings;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
+import games.strategy.triplea.delegate.Passages;
 import games.strategy.triplea.delegate.PlaceDelegate;
 import games.strategy.triplea.delegate.PlacementLimits;
 import games.strategy.triplea.delegate.PoliticsDelegate;
@@ -88,12 +92,14 @@ import games.strategy.triplea.delegate.PortAttacks;
 import games.strategy.triplea.delegate.PurchaseDelegate;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipCrews;
+import games.strategy.triplea.delegate.ShipLimits;
 import games.strategy.triplea.delegate.ShipRepairs;
 import games.strategy.triplea.delegate.SphereOfInfluence;
 import games.strategy.triplea.delegate.StagedTechnology;
 import games.strategy.triplea.delegate.StrategicNaval;
 import games.strategy.triplea.delegate.StrategicRail;
 import games.strategy.triplea.delegate.SupplyPaths;
+import games.strategy.triplea.delegate.Surrender;
 import games.strategy.triplea.delegate.TechAdvance;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
@@ -106,6 +112,7 @@ import games.strategy.triplea.delegate.battle.BattleTracker;
 import games.strategy.triplea.delegate.battle.IBattle;
 import games.strategy.triplea.delegate.battle.IBattle.BattleType;
 import games.strategy.triplea.delegate.battle.MustFightBattle;
+import games.strategy.triplea.delegate.battle.PeaceAttacks;
 import games.strategy.triplea.delegate.battle.ScrambleLogic;
 import games.strategy.triplea.delegate.battle.UnitBattleComparator;
 import games.strategy.triplea.delegate.battle.steps.fire.CoastalArtilleryFire;
@@ -3270,6 +3277,7 @@ class Gw1936SmokeTest {
     final GameData data = GameParser.parse(xml, false).orElseThrow();
     Assumptions.assumeTrue(InPort.inUse(data), "the full map only");
     final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+    setIncome(data, usa, 70); // above the peacetime limits on its ships
     final Map<String, Integer> start =
         Map.of(
             "New York", 4,
@@ -3577,6 +3585,7 @@ class Gw1936SmokeTest {
     final GameData data = GameParser.parse(xml, false).orElseThrow();
     Assumptions.assumeTrue(InPort.inUse(data), "the full map only");
     final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+    setIncome(data, usa, 70); // above the peacetime limits on its ships
     final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
     declareWar(data, usa, japan);
     final Territory hawaii = territory(data, "Hawaii");
@@ -3720,6 +3729,7 @@ class Gw1936SmokeTest {
     Assumptions.assumeTrue(ShipCrews.inUse(data), "the full map only");
     final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
     final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+    setIncome(data, usa, 70); // above the peacetime limits on its ships
     declareWar(data, japan, usa);
     final Territory hawaii = territory(data, "Hawaii");
     final Territory p29 = territory(data, "P29");
@@ -7889,6 +7899,355 @@ class Gw1936SmokeTest {
     relate(data, germany, ussr, "War");
     Alignment.update(german);
     assertThat(territory(data, "Central Romania").getOwner()).isEqualTo(germany);
+  }
+
+  /**
+   * Rule 10.5.2: once Germany has attacked Poland, Germany may clash with France at the border of
+   * Alsace-Lorraine: one round, from its land zones beside it, without Militia; nothing is
+   * conquered, the survivors go back and may not move again, and they stay at peace. A
+   * non-aggression pact forbids border clashes (rule 6.3).
+   */
+  @Test
+  void borderClashesAreOneRoundAtPeace() {
+    final GameData data = declarationsData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = player(germany, "France");
+    final Territory alsace = territory(data, "Alsace-Lorraine");
+    final Territory bavaria = territory(data, "Bavaria");
+    data.performChange(
+        ChangeFactory.removeUnits(bavaria, bavaria.getMatches(Matches.unitIsNotInfrastructure())));
+    final List<Unit> army = create(data, bavaria, germany, "infantry", 3);
+    final List<Unit> militia = create(data, bavaria, germany, "militia", 1);
+    final List<Unit> french = alsace.getMatches(Matches.unitIsOwnedBy(france));
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    final Player remote = remote(bridge);
+    diceByPlayer(bridge, germany, 0, 11);
+    final List<Collection<Unit>> offered = new ArrayList<>();
+    when(remote.selectUnitsQuery(any(), any(), anyString()))
+        .thenAnswer(
+            i -> {
+              offered.add(new ArrayList<>(i.getArgument(1, Collection.class)));
+              return army;
+            });
+    data.getSequence().setRoundAndStep(1, "Combat Move", germany);
+    PeaceAttacks.afterCombatMove(bridge);
+    assertThat(offered).as("not before Germany attacks Poland").isEmpty();
+    relate(data, germany, player(germany, "Poland"), "War");
+    PeaceAttacks.afterCombatMove(bridge);
+    assertThat(offered).hasSize(1);
+    assertThat(offered.get(0)).containsAll(army).doesNotContainAnyElementsOf(militia);
+    assertThat(alsace.getOwner()).isEqualTo(france);
+    assertThat(germany.isAtWar(france)).isFalse();
+    assertThat(alsace.getUnits()).doesNotContainAnyElementsOf(army);
+    assertThat(bavaria.getUnits()).containsAll(army);
+    assertThat(army).allMatch(u -> u.getMovementLeft().signum() <= 0);
+    assertThat(alsace.getMatches(Matches.unitIsOwnedBy(france)).size())
+        .as("France lost units")
+        .isLessThan(french.size());
+
+    // Japan and the USSR, under the Japanese-Soviet Non-Aggression Pact
+    final GamePlayer japan = player(germany, "Japan");
+    final GamePlayer ussr = player(germany, "USSR");
+    final Territory chita = territory(data, "Chita");
+    final Territory manchuria = territory(data, "Northern Manchuria");
+    create(data, chita, ussr, "infantry", 1);
+    final List<Unit> japanese = create(data, manchuria, japan, "infantry", 2);
+    final IDelegateBridge japanBridge = bridge(data, japan, 0);
+    final Player japanRemote = remote(japanBridge);
+    when(japanRemote.selectUnitsQuery(any(), any(), anyString())).thenReturn(List.of());
+    data.getSequence().setRoundAndStep(1, "Combat Move", japan);
+    relate(data, japan, ussr, "Japanese-Soviet Non-Aggression Pact");
+    PeaceAttacks.afterCombatMove(japanBridge);
+    verify(japanRemote, never()).selectUnitsQuery(any(), any(), anyString());
+    relate(data, japan, ussr, "Peace");
+    PeaceAttacks.afterCombatMove(japanBridge);
+    verify(japanRemote).selectUnitsQuery(eq(chita), any(), anyString());
+    assertThat(manchuria.getUnits()).containsAll(japanese);
+  }
+
+  /**
+   * Rule 5.5: the USA attacks Comintern units beside the Americas without declaring war, whatever
+   * its income; a whole battle, after which they are still at peace (the user's choice,
+   * 2026-12-10). The AI attacks where it is clearly the stronger.
+   */
+  @Test
+  void theUsaAttacksCominternUnitsNearTheAmericasAtPeace() {
+    final GameData data = declarationsData();
+    final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+    final GamePlayer ussr = player(usa, "USSR");
+    final Territory a24 = territory(data, "A24");
+    final Territory a18 = territory(data, "A18");
+    assertThat(ShipLimits.mayNotMove(data, usa)).as("below 35 IPP").isTrue();
+    final List<Unit> soviet = create(data, a24, ussr, "destroyer", 1);
+    final List<Unit> fleet = create(data, a18, usa, "destroyer", 2);
+    final IDelegateBridge bridge = bridge(data, usa, 0);
+    final Player remote = remote(bridge);
+    diceByPlayer(bridge, usa, 0, 11);
+    when(remote.selectUnitsQuery(any(), any(), anyString()))
+        .thenAnswer(i -> a24.equals(i.getArgument(0)) ? fleet : List.of());
+    data.getSequence().setRoundAndStep(1, "Combat Move", usa);
+    PeaceAttacks.afterCombatMove(bridge);
+    verify(remote).selectUnitsQuery(eq(a24), any(), anyString());
+    assertThat(a24.getUnits()).doesNotContainAnyElementsOf(soviet).containsAll(fleet);
+    assertThat(usa.isAtWar(ussr)).isFalse();
+
+    // the AI
+    usa.setWhoAmI("AI:Hard (AI)");
+    final List<Unit> more = create(data, a24, ussr, "destroyer", 1);
+    final List<Unit> second = create(data, a18, usa, "destroyer", 4);
+    PeaceAttacks.afterCombatMove(bridge);
+    assertThat(a24.getUnits()).doesNotContainAnyElementsOf(more).containsAll(second);
+    verify(remote, times(1)).selectUnitsQuery(eq(a24), any(), anyString());
+  }
+
+  /**
+   * Rule 5.5: an Axis Major Power at peace with the USA that ends a Surface Ship's move within 3
+   * sea zones of USA Home Country declares war on it. The AI does not make such moves.
+   */
+  @Test
+  void anAxisShipNearTheUsaDeclaresWarOnIt() {
+    final GameData data = declarationsData();
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer usa = player(japan, "USA");
+    final Territory a25 = territory(data, "A25");
+    final Territory a26 = territory(data, "A26");
+    assertThat(MonroeDoctrine.isMonroeSea(a25)).isTrue();
+    assertThat(MonroeDoctrine.isMonroeSea(territory(data, "A9"))).isFalse();
+    assertThat(MonroeDoctrine.isAmericas(territory(data, "Panama"))).isTrue();
+    assertThat(MonroeDoctrine.isAmericas(territory(data, "Hawaii"))).isFalse();
+    final List<Unit> cruiser = create(data, a25, japan, "light_cruiser", 1);
+    final IDelegateBridge bridge = bridge(data, japan, 0);
+    remote(bridge);
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", japan);
+    MonroeDoctrine.afterMovement(bridge, false);
+    assertThat(japan.isAtWar(usa)).as("it has not moved").isFalse();
+    data.performChange(
+        ChangeFactory.unitPropertyChange(cruiser.get(0), BigDecimal.ONE, "alreadyMoved"));
+    MonroeDoctrine.afterMovement(bridge, false);
+    assertThat(japan.isAtWar(usa)).isTrue();
+
+    final GamePlayer germany = player(japan, "Germany");
+    final List<Unit> destroyer = create(data, a26, germany, "destroyer", 1);
+    final Route route = new Route(a26, a25);
+    assertThat(MonroeDoctrine.aiMoveError(data, germany, destroyer, route, true)).isNull();
+    germany.setWhoAmI("AI:Hard (AI)");
+    assertThat(MonroeDoctrine.aiMoveError(data, germany, destroyer, route, true))
+        .contains("declare war on USA");
+  }
+
+  /**
+   * The USA sheet: below 35 IPP the USA's ships do not move; below 63 they end their moves beside
+   * its land zones, keep out of the Panama Canal and escort only in the Atlantic near its Home
+   * Country; from 63 they are free.
+   */
+  @Test
+  void theUsasShipsMoveByItsIncome() {
+    final GameData data = declarationsData();
+    final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+    final Predicate<Territory> besideUsa =
+        t ->
+            data.getMap().getNeighbors(t, Matches.territoryIsLand()).stream()
+                .anyMatch(n -> n.isOwnedBy(usa));
+    Territory from = null;
+    Territory near = null;
+    Territory far = null;
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (!t.isWater() || !besideUsa.test(t)) {
+        continue;
+      }
+      final List<Territory> seas =
+          new ArrayList<>(data.getMap().getNeighbors(t, Matches.territoryIsWater()));
+      seas.sort(Comparator.comparing(Territory::getName));
+      final Optional<Territory> n = seas.stream().filter(besideUsa).findFirst();
+      final Optional<Territory> f = seas.stream().filter(besideUsa.negate()).findFirst();
+      if (n.isPresent() && f.isPresent()) {
+        from = t;
+        near = n.get();
+        far = f.get();
+        break;
+      }
+    }
+    assertThat(from).isNotNull();
+    final List<Unit> ships = create(data, from, usa, "destroyer", 1);
+    final Territory a40 = territory(data, "A40");
+    final Territory p76 = territory(data, "P76");
+    final List<Unit> panama = create(data, a40, usa, "destroyer", 1);
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", usa);
+    final MoveValidator validator = new MoveValidator(data, true);
+    setIncome(data, usa, 20);
+    assertThat(ProMatches.unitCanBeMovedAndIsOwned(usa).test(ships.get(0))).isFalse();
+    assertThat(
+            validator
+                .validateMove(new MoveDescription(ships, new Route(from, near)), usa, List.of())
+                .getError())
+        .contains("may not move until its income reaches 35");
+    setIncome(data, usa, 40);
+    assertThat(ProMatches.unitCanBeMovedAndIsOwned(usa).test(ships.get(0))).isTrue();
+    assertThat(
+            validator
+                .validateMove(new MoveDescription(ships, new Route(from, near)), usa, List.of())
+                .isMoveValid())
+        .isTrue();
+    assertThat(
+            validator
+                .validateMove(new MoveDescription(ships, new Route(from, far)), usa, List.of())
+                .getError())
+        .contains("beside its land zones");
+    assertThat(
+            validator
+                .validateMove(new MoveDescription(panama, new Route(a40, p76)), usa, List.of())
+                .getError())
+        .contains("Panama Canal");
+    assertThat(ShipLimits.mayEscortIn(data, usa, territory(data, "A25"))).isTrue();
+    assertThat(ShipLimits.mayEscortIn(data, usa, p76)).isFalse();
+    setIncome(data, usa, 63);
+    assertThat(
+            validator
+                .validateMove(new MoveDescription(ships, new Route(from, far)), usa, List.of())
+                .isMoveValid())
+        .isTrue();
+    assertThat(
+            validator
+                .validateMove(new MoveDescription(panama, new Route(a40, p76)), usa, List.of())
+                .isMoveValid())
+        .isTrue();
+    assertThat(ShipLimits.mayEscortIn(data, usa, p76)).isTrue();
+  }
+
+  /**
+   * Rule 5.7: Italy surrenders at the end of its turn once its enemies possess Rome: its units go,
+   * its land zones are no longer possessed, a ship on its build queue is captured on 8 or more, and
+   * it keeps no IPP. FEC surrenders with Great Britain; KMT when it possesses no land zones.
+   */
+  @Test
+  void nationsSurrender() {
+    final GameData data = alignmentData();
+    final GamePlayer italy = data.getPlayerList().getPlayerId("Italy");
+    final GamePlayer france = player(italy, "France");
+    final Territory rome = territory(data, "Rome");
+    relate(data, italy, france, "War");
+    final IDelegateBridge bridge = bridge(data, italy, 7);
+    remote(bridge);
+    Surrender.atEndOfTurn(bridge, italy);
+    assertThat(Surrender.hasSurrendered(italy)).isFalse();
+    data.performChange(ChangeFactory.changeOwner(rome, france));
+    final UnitType hull =
+        data.getUnitTypeList().stream()
+            .filter(
+                t ->
+                    t.getUnitAttachment().getNextBuildStage() != null
+                        && t.getUnitAttachment().isSea())
+            .findFirst()
+            .orElseThrow();
+    data.performChange(ChangeFactory.addUnits(italy, hull.create(1, italy)));
+    setPus(data, italy, 10);
+    Surrender.atEndOfTurn(bridge, italy);
+    assertThat(Surrender.hasSurrendered(italy)).isTrue();
+    assertThat(owned(data, italy)).isEmpty();
+    assertThat(rome.getOwner()).isEqualTo(france);
+    assertThat(
+            data.getMap().getTerritories().stream()
+                .flatMap(t -> t.getUnits().stream())
+                .filter(Matches.unitIsOwnedBy(italy))
+                .filter(Matches.unitIsNotInfrastructure()))
+        .isEmpty();
+    assertThat(italy.getUnits()).isEmpty();
+    assertThat(france.getUnits()).anyMatch(u -> u.getType().equals(hull));
+    assertThat(italy.getResources().getQuantity("PUs")).isZero();
+
+    final GamePlayer britain = player(italy, "Great_Britain");
+    Surrender.surrender(bridge, britain, player(italy, "Germany"), "a test");
+    assertThat(Surrender.hasSurrendered(player(italy, "FEC"))).isTrue();
+    assertThat(Surrender.hasSurrendered(player(italy, "ANZAC"))).isFalse();
+
+    final GamePlayer japan = player(italy, "Japan");
+    final GamePlayer kmt = player(italy, "KMT");
+    final IDelegateBridge japanBridge = bridge(data, japan, 0);
+    remote(japanBridge);
+    owned(data, kmt).stream()
+        .skip(1)
+        .forEach(t -> data.performChange(ChangeFactory.changeOwner(t, japan)));
+    Surrender.afterCombat(japanBridge);
+    assertThat(Surrender.hasSurrendered(kmt)).isFalse();
+    owned(data, kmt).forEach(t -> data.performChange(ChangeFactory.changeOwner(t, japan)));
+    Surrender.afterCombat(japanBridge);
+    assertThat(Surrender.hasSurrendered(kmt)).isTrue();
+  }
+
+  /**
+   * Rules 1.8, 1.13: the USSR takes one submarine a turn through the Baltic-White Sea Canal in
+   * non-combat movement, and one naval unit a turn along the Northern Sea Route with all its
+   * movement; others only with its permission or a treaty's right of passage, never at war with it.
+   */
+  @Test
+  void passagesAreForTheirControllersAndThoseTheyPermit() {
+    final GameData data = declarationsData();
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    final GamePlayer germany = player(ussr, "Germany");
+    final Territory a14 = territory(data, "A14");
+    final Territory a9 = territory(data, "A9");
+    final Territory p1 = territory(data, "P1");
+    final Passages.Passage canal = Passages.named(data, "Baltic-White Sea Canal").orElseThrow();
+    assertThat(Passages.controllers(canal)).containsExactly(ussr);
+    final Route around = data.getMap().getRoute(a14, a9, Matches.territoryIsWater()).orElseThrow();
+    final List<Unit> subs =
+        a14.getMatches(Matches.unitIsOwnedBy(ussr).and(u -> isType(u, "submarine")));
+    assertThat(subs).hasSize(2);
+    final IDelegateBridge bridge = bridge(data, ussr, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, ussr);
+    assertThat(moves.performMove(new MoveDescription(subs.subList(0, 1), around)))
+        .hasValueSatisfying(e -> assertThat(e).contains("only in non-combat movement"));
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", ussr);
+    moves.setDelegateBridgeAndPlayer(bridge);
+    assertThat(moves.performMove(new MoveDescription(subs.subList(0, 1), around))).isEmpty();
+    assertThat(a9.getUnits()).contains(subs.get(0));
+    assertThat(moves.getMovesMade().get(moves.getMovesMade().size() - 1).getPassage())
+        .isEqualTo(canal.name());
+    assertThat(moves.performMove(new MoveDescription(subs.subList(1, 2), around)))
+        .hasValueSatisfying(e -> assertThat(e).contains("1 unit a turn"));
+    final List<Unit> destroyer =
+        a14.getMatches(Matches.unitIsOwnedBy(ussr).and(u -> isType(u, "destroyer")));
+    assertThat(moves.performMove(new MoveDescription(destroyer, around)))
+        .hasValueSatisfying(e -> assertThat(e).contains("submarines"));
+    assertThat(moves.performMove(new MoveDescription(subs.subList(1, 2), new Route(a14, a9))))
+        .as("straight across, still counted")
+        .hasValueSatisfying(e -> assertThat(e).contains("1 unit a turn"));
+
+    // the Northern Sea Route
+    final Passages.Passage route = Passages.named(data, "Northern Sea Route").orElseThrow();
+    final Unit cruiser = create(data, a9, ussr, "light_cruiser", 1).get(0);
+    final Route longWay = data.getMap().getRoute(a9, p1, Matches.territoryIsWater()).orElseThrow();
+    assertThat(moves.performMove(new MoveDescription(List.of(cruiser), longWay))).isEmpty();
+    assertThat(p1.getUnits()).contains(cruiser);
+    assertThat(cruiser.getMovementLeft()).isNotPositive();
+
+    // Germany
+    assertThat(Passages.mayUse(data, germany, canal)).isFalse();
+    relate(data, germany, ussr, "Molotov-Ribbentrop Pact");
+    assertThat(Passages.mayUse(data, germany, canal)).isTrue();
+    assertThat(Passages.mayUse(data, germany, route)).isTrue();
+    relate(data, germany, ussr, "Peace");
+    assertThat(Passages.mayUse(data, germany, canal)).isFalse();
+    Passages.grant(bridge, ussr, canal.name(), germany, true);
+    assertThat(Passages.mayUse(data, germany, canal)).isTrue();
+    assertThat(Passages.mayUse(data, germany, route)).isFalse();
+    final Unit uboat = create(data, a14, germany, "submarine", 1).get(0);
+    final IDelegateBridge germanBridge = bridge(data, germany, 0);
+    remote(germanBridge);
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", germany);
+    moves.setDelegateBridgeAndPlayer(germanBridge);
+    assertThat(moves.performMove(new MoveDescription(List.of(uboat), around))).isEmpty();
+    assertThat(a9.getUnits()).contains(uboat);
+    relate(data, germany, ussr, "War");
+    assertThat(Passages.mayUse(data, germany, canal)).isFalse();
+    Passages.grant(bridge, ussr, canal.name(), germany, false);
+    assertThat(Passages.grants(ussr, canal, germany)).isFalse();
+  }
+
+  private static void setIncome(final GameData data, final GamePlayer player, final int income) {
+    setShortfall(data, player.getName(), 0);
+    setShortfall(data, player.getName(), StagedTechnology.income(data, player) - income);
   }
 
   private static GameData treatyData() {

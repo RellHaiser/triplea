@@ -45,6 +45,7 @@ import games.strategy.triplea.delegate.RocketsFireHelper;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipCrews;
 import games.strategy.triplea.delegate.SphereOfInfluence;
+import games.strategy.triplea.delegate.Surrender;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.Treaties;
@@ -258,6 +259,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     // rule 6.6: a land zone the attacker shared, held by the other side after the battle
     Treaties.defendersKeepSharedZones(bridge);
     Eliminations.record(bridge);
+    // rule 5.7: KMT surrenders when it possesses no land zones
+    Surrender.afterCombat(bridge);
     // rules 4.5, 4.7, 4.9: the nations attacked Align, or come under Control, at the end of the
     // Combat Phase
     MinorAlignments.afterCombat(bridge);

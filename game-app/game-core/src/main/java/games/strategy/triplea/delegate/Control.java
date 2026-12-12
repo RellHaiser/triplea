@@ -223,6 +223,45 @@ public final class Control {
   }
 
   /**
+   * {@code former} has surrendered (rule 5.7): {@code minor} comes under the Control of the Major
+   * Power of its Alliance whose Home Country is nearest, that has not surrendered and is not at war
+   * with it; with none, it has no controller.
+   */
+  public static void handOver(
+      final IDelegateBridge bridge, final GamePlayer minor, final GamePlayer former) {
+    final GameState data = bridge.getData();
+    final RelationshipType type = type(data);
+    if (type == null) {
+      return;
+    }
+    final Collection<String> alliances = data.getAllianceTracker().getAlliancesPlayerIsIn(former);
+    final Set<Territory> from = landZones(data, minor);
+    final Optional<GamePlayer> next =
+        data.getPlayerList().getPlayers().stream()
+            .filter(p -> !p.equals(former) && !p.equals(minor) && isMajorPower(p))
+            .filter(
+                p ->
+                    data.getAllianceTracker().getAlliancesPlayerIsIn(p).stream()
+                        .anyMatch(alliances::contains))
+            .filter(p -> !Surrender.hasSurrendered(p) && !Alignment.hasSurrendered(p))
+            .filter(p -> !p.isAtWar(minor))
+            .min(Comparator.comparingInt(p -> distance(data, from, homeCountry(data, p))));
+    final RelationshipType before =
+        next.map(p -> data.getRelationshipTracker().getRelationshipType(minor, p))
+            .orElse(data.getRelationshipTypeList().getDefaultAlliedRelationship());
+    final CompositeChange change = new CompositeChange();
+    change.add(ChangeFactory.relationshipChange(minor, former, type, before));
+    next.ifPresent(p -> change.add(ChangeFactory.relationshipChange(minor, p, before, type)));
+    bridge
+        .getHistoryWriter()
+        .addChildToEvent(
+            minor.getName()
+                + next.map(p -> " comes under the Control of " + p.getName())
+                    .orElse(" is no longer Controlled"));
+    bridge.addChange(change);
+  }
+
+  /**
    * At the end of a Major Power's Combat Phase: the nations it is at war with that have no
    * controller come under the Control of a Major Power of another Alliance.
    */

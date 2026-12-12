@@ -176,6 +176,8 @@ public class MustFightBattle extends DependentBattle
   private boolean onlyRaidersDefend = false;
   // one round during movement, which does not change what the attackers can do this turn
   @Getter private boolean reaction = false;
+  // a border clash (e.g. Global War 1936 rule 10.5.2): one round, no conquest ({@link PeaceBattle})
+  @Getter private boolean clash = false;
   // the units that changed type when damaged, in a reaction
   private final Map<Unit, Unit> transformed = new HashMap<>();
   // The round limit comes from the battle site's terrain (maxBattleRounds): at the limit the
@@ -399,6 +401,11 @@ public class MustFightBattle extends DependentBattle
     reaction = true;
   }
 
+  /** Makes it a border clash: a single round, after which nothing is conquered. */
+  void setClash() {
+    clash = true;
+  }
+
   /** What {@code unit} has become: another unit if it changed type when damaged, or itself. */
   Unit getTransformed(final Unit unit) {
     final Unit changed = transformed.get(unit);
@@ -556,7 +563,11 @@ public class MustFightBattle extends DependentBattle
   @Override
   public BattleStatus getStatus() {
     return BattleStatus.of(
-        round, onlyRaidersDefend || reaction ? 1 : maxRounds, isOver, isAmphibious, headless);
+        round,
+        onlyRaidersDefend || reaction || clash ? 1 : maxRounds,
+        isOver,
+        isAmphibious,
+        headless);
   }
 
   @Override
@@ -820,7 +831,7 @@ public class MustFightBattle extends DependentBattle
             unitsKilledDuringRound, Matches.unitAtMaxHitPointDamageChangesInto()));
     final TransformDamagedUnitsHistoryChange transformDamagedUnitsHistoryChange =
         HistoryChangeFactory.transformDamagedUnits(battleSite, unitsThatMightTransform, !reaction);
-    if (reaction) {
+    if (reaction || clash) {
       transformed.putAll(transformDamagedUnitsHistoryChange.getTransformingUnits());
     }
 
@@ -1037,6 +1048,13 @@ public class MustFightBattle extends DependentBattle
   }
 
   private String getBattleTitle() {
+    if (clash) {
+      return attacker.getName()
+          + " clash with "
+          + defender.getName()
+          + " at the border of "
+          + battleSite.getName();
+    }
     return reaction
         ? defender.getName() + " engage " + attacker.getName() + " in " + battleSite.getName()
         : attacker.getName() + " attack " + defender.getName() + " in " + battleSite.getName();
@@ -1791,8 +1809,8 @@ Round 10,000 reached in a battle. Something must be wrong. Please report this to
       }
     }
 
-    // do we need to change ownership
-    if (attackingUnits.stream().anyMatch(Matches.unitIsNotAir())) {
+    // do we need to change ownership (never after a border clash)
+    if (!clash && attackingUnits.stream().anyMatch(Matches.unitIsNotAir())) {
       if (Matches.isTerritoryEnemyAndNotUnownedWater(attacker).test(battleSite)) {
         battleTracker.addToConquered(battleSite);
       }

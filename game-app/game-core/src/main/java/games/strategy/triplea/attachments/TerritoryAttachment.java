@@ -87,6 +87,10 @@ public class TerritoryAttachment extends DefaultAttachment {
   // the region of the map this territory's Strategic Rail Movement counts against (e.g. Global War
   // 1936 rule 11.2); see StrategicRail
   @Getter private @Nullable String railRegion = null;
+  // rule 5.5: a land zone of North or South America (MonroeDoctrine)
+  @Getter private boolean americas = false;
+  // rule 5.5: a sea zone within 3 sea zones of USA Home Country (MonroeDoctrine)
+  @Getter private boolean monroeDoctrine = false;
   // Narrow crossings (e.g. Global War 1936 rule 1.9), one entry each: "Picardy:3:A22:A23", the
   // land territory across, the units that may cross a Player Turn and the sea zones the crossing
   // line touches. Passages: "Picardy:A22:A23", moving between those two sea zones passes the line
@@ -857,6 +861,14 @@ public class TerritoryAttachment extends DefaultAttachment {
     return this;
   }
 
+  private void setAmericas(final Boolean value) {
+    americas = value;
+  }
+
+  private void setMonroeDoctrine(final Boolean value) {
+    monroeDoctrine = value;
+  }
+
   @VisibleForTesting
   public void setRailRegion(final @Nullable String value) {
     railRegion = value;
@@ -1269,6 +1281,17 @@ public class TerritoryAttachment extends DefaultAttachment {
           Optional.of(
               MutableProperty.of(
                   this::setRivers, this::setRivers, this::getRivers, () -> rivers = null));
+      case "americas" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool, this::setAmericas, this::isAmericas, () -> false));
+      case "monroeDoctrine" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setMonroeDoctrine,
+                  this::isMonroeDoctrine,
+                  () -> false));
       case "railRegion" ->
           Optional.of(
               MutableProperty.ofString(

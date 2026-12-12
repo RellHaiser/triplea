@@ -231,6 +231,22 @@ public final class Properties implements Constants {
   }
 
   /**
+   * Surrender (e.g. Global War 1936 rule 5.7): a ship of a surrendering nation still being built is
+   * captured on a die roll of this or more, otherwise scuttled; 0 for no surrender. See Surrender.
+   */
+  public static int getSurrenderedShipsCapturedFrom(final GameProperties properties) {
+    return properties.get(SURRENDERED_SHIPS_CAPTURED_FROM, 0);
+  }
+
+  /**
+   * Passages (e.g. Global War 1936 rules 1.8, 1.13): moves between two sea zones not otherwise
+   * joined; empty for none. See Passages.
+   */
+  public static String getPassages(final GameProperties properties) {
+    return properties.get(PASSAGES, "");
+  }
+
+  /**
    * Diplomacy (e.g. Global War 1936 rule 8.8), with Supply Paths: the die roll that moves a Major
    * Power's relationship with a neutral player a stage up; 0 for no diplomacy. See Diplomacy.
    */

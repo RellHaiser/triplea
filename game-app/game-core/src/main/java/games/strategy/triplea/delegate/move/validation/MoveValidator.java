@@ -29,9 +29,12 @@ import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.MonroeDoctrine;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.NarrowCrossings;
+import games.strategy.triplea.delegate.Passages;
 import games.strategy.triplea.delegate.Screening;
+import games.strategy.triplea.delegate.ShipLimits;
 import games.strategy.triplea.delegate.StrategicNaval;
 import games.strategy.triplea.delegate.StrategicRail;
 import games.strategy.triplea.delegate.TechTracker;
@@ -155,6 +158,17 @@ public class MoveValidator {
 
   private MoveValidationResult validate(
       final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    if (!getEditMode(data.getProperties())) {
+      // the USA's income-determined ship movement, and moves the AI may not make
+      String limit = ShipLimits.error(data, player, move.getUnits(), move.getRoute());
+      if (limit == null) {
+        limit =
+            MonroeDoctrine.aiMoveError(data, player, move.getUnits(), move.getRoute(), isNonCombat);
+      }
+      if (limit != null) {
+        return new MoveValidationResult().setErrorReturnResult(limit);
+      }
+    }
     final String screening =
         getEditMode(data.getProperties())
             ? null
@@ -177,12 +191,31 @@ public class MoveValidator {
           ? new MoveValidationResult()
           : new MoveValidationResult().setErrorReturnResult(why);
     }
+    if (passageShaped(move)
+        && !data.getMap()
+            .getNeighbors(move.getRoute().getStart())
+            .contains(move.getRoute().getEnd())
+        && move.getRoute().numberOfSteps() == 1) {
+      // straight from one end of a passage to the other: only through it
+      final String why =
+          Passages.error(data, player, move.getUnits(), move.getRoute(), isNonCombat);
+      return why == null
+          ? new MoveValidationResult()
+          : new MoveValidationResult().setErrorReturnResult(why);
+    }
     final MoveValidationResult result = validateOrdinaryMove(move, player, undoableMoves);
     if (!result.isMoveValid()
         && (railRoute(move, player, undoableMoves).isPresent()
             || navalRoute(move, player, undoableMoves).isPresent()
-            || crossing(move, player, undoableMoves).isPresent())) {
+            || crossing(move, player, undoableMoves).isPresent()
+            || passageOf(move, player).isPresent())) {
       return new MoveValidationResult();
+    }
+    if (!result.isMoveValid() && passageShaped(move)) {
+      // say why a move between the two ends of a passage may not go through it
+      return new MoveValidationResult()
+          .setErrorReturnResult(
+              Passages.error(data, player, move.getUnits(), move.getRoute(), isNonCombat));
     }
     if (!result.isMoveValid()) {
       // say why a move between the two sides of a narrow crossing may not cross it
@@ -247,6 +280,34 @@ public class MoveValidator {
                     !isNonCombat,
                     NarrowCrossings.left(data, c, undoableMoves)))
         .orElse(null);
+  }
+
+  /**
+   * The passage ({@link Passages}) the units go through when the move is not an ordinary one but
+   * they may make it that way; empty otherwise.
+   */
+  public Optional<Passages.Passage> passage(
+      final MoveDescription move, final GamePlayer player, final List<UndoableMove> undoableMoves) {
+    return validateOrdinaryMove(move, player, undoableMoves).isMoveValid()
+        ? Optional.empty()
+        : passageOf(move, player);
+  }
+
+  private boolean passageShaped(final MoveDescription move) {
+    return move.getRoute().numberOfSteps() >= 1
+        && move.getUnitsToSeaTransports().isEmpty()
+        && move.getAirTransportsDependents().isEmpty()
+        && move.getRoute().getStart().isWater()
+        && Passages.between(move.getRoute().getStart(), move.getRoute().getEnd()).isPresent();
+  }
+
+  private Optional<Passages.Passage> passageOf(
+      final MoveDescription move, final GamePlayer player) {
+    if (!passageShaped(move)
+        || Passages.error(data, player, move.getUnits(), move.getRoute(), isNonCombat) != null) {
+      return Optional.empty();
+    }
+    return Passages.between(move.getRoute().getStart(), move.getRoute().getEnd());
   }
 
   /**

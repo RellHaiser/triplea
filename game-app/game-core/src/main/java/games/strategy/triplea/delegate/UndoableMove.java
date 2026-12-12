@@ -58,6 +58,8 @@ public class UndoableMove extends AbstractUndoableMove {
   @Getter @Setter private boolean portMove;
   // across a narrow crossing (NarrowCrossings): the crossing's key; null for any other move
   @Getter @Setter private @Nullable String narrowCrossing;
+  // through a passage (Passages): its name; null for any other move
+  @Getter @Setter private @Nullable String passage;
 
   public UndoableMove(final Collection<Unit> units, final Route route) {
     super(new CompositeChange(), units);

@@ -12,6 +12,7 @@ import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.engine.random.IRandomStats.DiceType;
 import games.strategy.triplea.Properties;
+import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.delegate.battle.BattleTracker;
 import games.strategy.triplea.delegate.battle.IBattle;
 import games.strategy.triplea.delegate.battle.IBattle.BattleType;
@@ -178,6 +179,12 @@ public final class EscortsAndRaiders {
       }
       if (ConvoyRaids.isRaiding(unit)) {
         return "Ships that raid convoys cannot be escorts";
+      }
+      if (!ShipLimits.mayEscortIn(data, player, sea)) {
+        return player.getName().replace('_', ' ')
+            + "'s ships may not escort there until its income reaches "
+            + PlayerAttachment.get(player).getShipsFreeFrom()
+            + " IPP";
       }
       return attackers.contains(unit) ? "Ships that attack cannot be escorts" : null;
     }

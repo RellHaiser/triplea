@@ -41,6 +41,32 @@ public class DiplomacyDelegate extends BasePersistentDelegate implements IDiplom
     return null;
   }
 
+  @Override
+  public synchronized @Nullable String requestPassage(
+      final GamePlayer player, final String passage, final String nation, final boolean permit) {
+    final GameData data = player.getData();
+    try (GameData.Unlocker ignored = data.acquireReadLock()) {
+      final GamePlayer by = data.getPlayerList().getPlayerId(player.getName());
+      final GamePlayer to = data.getPlayerList().getPlayerId(nation);
+      if (by == null
+          || to == null
+          || Passages.controlled(data, by).stream().noneMatch(p -> p.name().equals(passage))) {
+        return player.getName() + " does not control the " + passage;
+      }
+    }
+    final Request request =
+        new Request(
+            player.getName(),
+            PASSAGE + (permit ? "permit:" : "withdraw:") + passage + ":" + nation);
+    if (!requests.contains(request)) {
+      requests.add(request);
+    }
+    return null;
+  }
+
+  /** The prefix of a request about a passage: "passage:permit|withdraw:Passage:Nation". */
+  static final String PASSAGE = "passage:";
+
   /** The requests since the last call. */
   synchronized List<Request> takeRequests() {
     final List<Request> out = new ArrayList<>(requests);

@@ -102,6 +102,8 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
     if (!needToInitialize) {
       return;
     }
+    // rule 5.7: a nation surrenders at the end of its own Player Turn
+    Surrender.atEndOfTurn(bridge, bridge.getGamePlayer());
     final StringBuilder endTurnReport = new StringBuilder();
     hasPostedTurnSummary = false;
     final PlayerAttachment pa = PlayerAttachment.get(player);

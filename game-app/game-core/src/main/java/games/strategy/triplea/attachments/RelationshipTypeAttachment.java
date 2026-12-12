@@ -60,6 +60,10 @@ public class RelationshipTypeAttachment extends DefaultAttachment {
   // "Player:Original owner": once signed, the player's captures of zones that the original owner
   // Originally possessed do not count in the other's sphere of influence (SphereOfInfluence)
   @Getter private @Nullable String sphereExempt = null;
+  // rule 6.3: no border clashes between the players (BorderClashes)
+  @Getter private boolean noBorderClashes = false;
+  // rule 6.4: "Player:Passage": the player may use the passage (Passages)
+  private @Nullable List<String> rightOfPassage = null;
 
   public RelationshipTypeAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -528,6 +532,29 @@ public class RelationshipTypeAttachment extends DefaultAttachment {
     sphereExempt = null;
   }
 
+  private void setNoBorderClashes(final Boolean value) {
+    noBorderClashes = value;
+  }
+
+  private void setRightOfPassage(final String value) {
+    if (rightOfPassage == null) {
+      rightOfPassage = new ArrayList<>();
+    }
+    rightOfPassage.add(value.intern());
+  }
+
+  private void setRightOfPassage(final List<String> value) {
+    rightOfPassage = value;
+  }
+
+  public List<String> getRightOfPassage() {
+    return getListProperty(rightOfPassage);
+  }
+
+  private void resetRightOfPassage() {
+    rightOfPassage = null;
+  }
+
   /** Indicates whether this relationship is based on the WAR_ARCHETYPE. */
   public boolean isWar() {
     return archeType.equals(RelationshipTypeAttachment.ARCHETYPE_WAR);
@@ -588,6 +615,20 @@ public class RelationshipTypeAttachment extends DefaultAttachment {
           Optional.of(
               MutableProperty.ofString(
                   this::setSphereExempt, this::getSphereExempt, this::resetSphereExempt));
+      case "noBorderClashes" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setNoBorderClashes,
+                  this::isNoBorderClashes,
+                  () -> false));
+      case "rightOfPassage" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setRightOfPassage,
+                  this::setRightOfPassage,
+                  this::getRightOfPassage,
+                  this::resetRightOfPassage));
       case "archeType" ->
           Optional.of(
               MutableProperty.ofString(

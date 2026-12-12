@@ -146,6 +146,15 @@ public final class Declarations {
       if (by == null) {
         continue;
       }
+      if (request.action().startsWith(DiplomacyDelegate.PASSAGE)) {
+        // "passage:permit|withdraw:Passage:Nation"
+        final String[] p = request.action().split(":");
+        final GamePlayer nation = data.getPlayerList().getPlayerId(p[3]);
+        if (nation != null) {
+          Passages.grant(bridge, by, p[2], nation, p[1].equals("permit"));
+        }
+        continue;
+      }
       final PoliticalActionAttachment action =
           (PoliticalActionAttachment) by.getAttachment(request.action());
       if (action != null && Treaties.available(data, by).contains(action)) {
