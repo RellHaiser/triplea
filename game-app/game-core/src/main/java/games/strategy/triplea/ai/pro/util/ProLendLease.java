@@ -31,7 +31,9 @@ import lombok.experimental.UtilityClass;
  *   <li>Declaring, before it purchases: to each nation it may send to that is at war, in its own
  *       alliance or at war with one of its enemies, it sends the cheapest land unit that fights,
  *       while the Lend-lease costs no more than a quarter of its IPP and the delivery's Supply Path
- *       meets less than half an expected interdiction hit.
+ *       meets less than half an expected interdiction hit. Where an air transport could fly one
+ *       (e.g. Global War 1936 rule 15.6, International Red Aid: a Militia upgrade to CCP), it sends
+ *       the cheapest such instead, for up to half of its IPP, if the recipient can use it.
  *   <li>Receiving: it places the bases and upgrades it received where the place step allows, in the
  *       zones of its Home Country that produce most first.
  * </ul>
@@ -48,9 +50,24 @@ public final class ProLendLease {
     final int ipp =
         player.getResources().getQuantity(data.getResourceList().getResourceOrThrow(Constants.PUS));
     int budget = ipp / 4;
+    int spent = 0;
     final List<LendLease.Order> orders = new ArrayList<>();
     for (final GamePlayer recipient : LendLease.recipients(data, player)) {
       if (!wants(data, player, recipient)) {
+        continue;
+      }
+      final Optional<LendLease.Choice> byAir =
+          LendLease.choices(data, player, recipient).stream()
+              .filter(
+                  c ->
+                      c.order().kind() == LendLease.Kind.BUY
+                          && canUse(data, recipient, c.order().type())
+                          && LendLease.couldDeliverByAir(data, player, recipient, c.order().type()))
+              .min(Comparator.comparingInt(LendLease.Choice::cost));
+      if (byAir.isPresent() && spent + byAir.get().cost() <= ipp / 2) {
+        budget -= byAir.get().cost();
+        spent += byAir.get().cost();
+        orders.add(byAir.get().order());
         continue;
       }
       final Optional<LendLease.Choice> choice =
@@ -65,6 +82,7 @@ public final class ProLendLease {
         continue;
       }
       budget -= choice.get().cost();
+      spent += choice.get().cost();
       orders.add(choice.get().order());
     }
     if (orders.isEmpty()) {
@@ -94,6 +112,20 @@ public final class ProLendLease {
     return sameAlliance
         || data.getPlayerList().getPlayers().stream()
             .anyMatch(p -> relationships.isAtWar(player, p) && relationships.isAtWar(recipient, p));
+  }
+
+  /** Whether {@code recipient} has a unit for {@code type} to upgrade, if it is an upgrade. */
+  static boolean canUse(final GameState data, final GamePlayer recipient, final UnitType type) {
+    final UnitAttachment ua = type.getUnitAttachment();
+    if (ua.getUpgradesTo() == null) {
+      return true;
+    }
+    final long upgradable =
+        data.getMap().getTerritories().stream()
+            .flatMap(t -> t.getUnits().stream())
+            .filter(u -> u.isOwnedBy(recipient) && ua.getUpgradesFrom().contains(u.getType()))
+            .count();
+    return upgradable > recipient.getUnitCollection().countMatches(u -> u.getType().equals(type));
   }
 
   private static boolean fights(final UnitType type, final GamePlayer player) {
@@ -151,7 +183,10 @@ public final class ProLendLease {
             || !placeable.getUnits().contains(u)) {
           continue;
         }
-        if (placeDelegate.placeUnits(List.of(u), t).isEmpty()) {
+        // (the two-argument placeUnits cannot be called remotely)
+        if (placeDelegate
+            .placeUnits(List.of(u), t, IAbstractPlaceDelegate.BidMode.NOT_BID)
+            .isEmpty()) {
           ProLogger.info(
               player.getName()
                   + " places Lend-lease "

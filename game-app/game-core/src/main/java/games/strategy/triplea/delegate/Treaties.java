@@ -487,7 +487,11 @@ public final class Treaties {
       bridge
           .getHistoryWriter()
           .startEvent(player.getName() + " attacks in " + t.getName() + ", a land zone it shared");
-      tracker.addBattle(new Route(t), mine, player, bridge, null, List.of());
+      // rule 6.6: "If KMT breaks the truce ... these are eliminated if they roll a 10 or more"
+      final List<Unit> attacking = LowMorale.atSharedZone(bridge, player, t, mine);
+      if (!attacking.isEmpty()) {
+        tracker.addBattle(new Route(t), attacking, player, bridge, null, List.of());
+      }
     }
   }
 

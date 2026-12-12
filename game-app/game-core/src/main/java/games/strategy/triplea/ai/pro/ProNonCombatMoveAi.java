@@ -260,6 +260,15 @@ class ProNonCombatMoveAi {
       proTerritory.addCantMoveUnits(cantMoveUnits);
     }
 
+    // Add the units that are to stay where they are
+    for (final Unit u : proData.getStayingUnits()) {
+      unitMoveMap.remove(u);
+      final ProTerritory staysIn = moveMap.get(unitTerritoryMap.get(u));
+      if (staysIn != null && !staysIn.getCantMoveUnits().contains(u)) {
+        staysIn.addCantMoveUnit(u);
+      }
+    }
+
     // Add all units that only have 1 move option and can't be transported
     for (final Iterator<Unit> it = unitMoveMap.keySet().iterator(); it.hasNext(); ) {
       final Unit u = it.next();

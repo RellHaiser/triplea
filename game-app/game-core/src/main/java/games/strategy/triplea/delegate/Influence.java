@@ -39,6 +39,8 @@ import lombok.experimental.UtilityClass;
  *   <li>On success the target Aligns with influenceAlignsWith: its land zones and units become that
  *       nation's. On the die's highest result, whatever was spent, it Aligns with
  *       influenceBackfiresTo instead, unless that nation has surrendered.
+ *   <li>A nation that evolves to a Major Power ({@link Evolution}) makes no more rolls (rule
+ *       14.3.1: "As a Major Power, CCP neither gets recruitments nor influence rolls").
  * </ul>
  *
  * <p>APPROX: an Influencing Zone is a land zone that held the player's units at the beginning of
@@ -130,6 +132,10 @@ public final class Influence {
   /** The nations {@code roller} may make an influence roll on now, with its chances. */
   public static List<InfluenceOption> options(final GameState data, final GamePlayer roller) {
     final List<InfluenceOption> out = new ArrayList<>();
+    // rule 14.3.1: "As a Major Power, CCP neither gets recruitments nor influence rolls"
+    if (Evolution.hasEvolved(roller)) {
+      return out;
+    }
     final List<Territory> influencing = influencingZones(data, roller);
     if (influencing.isEmpty()) {
       return out;

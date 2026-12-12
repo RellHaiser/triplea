@@ -32,6 +32,7 @@ public abstract class BaseTripleADelegate extends AbstractDelegate {
       triggerWhenTriggerAttachments(TriggerAttachment.BEFORE);
       Alignment.update(bridge);
       MinorAlignments.atStepStart(bridge);
+      Eliminations.ceaseWithoutUnits(bridge);
       Evolution.update(bridge);
       Influence.atStepStart(bridge);
       ChineseWarlords.atStepStart(bridge);
@@ -54,6 +55,7 @@ public abstract class BaseTripleADelegate extends AbstractDelegate {
       endBaseStepsFinished = true;
       triggerWhenTriggerAttachments(TriggerAttachment.AFTER);
       Alignment.update(bridge);
+      Eliminations.ceaseWithoutUnits(bridge);
       Evolution.update(bridge);
       SphereOfInfluence.update(bridge);
       TriggerAttachment.fireImmediateTriggers(bridge);

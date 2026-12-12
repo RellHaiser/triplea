@@ -206,6 +206,31 @@ public class PlayerAttachment extends DefaultAttachment {
   // rule 15.4: land zones of the Minor Powers the player Controls count as its own for influence
   // rolls ("Japan Controls/Possesses")
   @Getter private boolean influenceCountsControlled = false;
+  // rule 15.7 Low Morale: the unit types that, attacking, go back to the land zone they
+  // attacked from on a die of lowMoraleRoll or more, until the player is a Major Power
+  private @Nullable List<String> lowMorale = null;
+  // rule 15.7: the die (1 to the dice sides) at or above which a lowMorale unit goes back
+  @Getter private int lowMoraleRoll = 0;
+  // rules 14.3, 15.2 (the user's reading): the player ceases to exist when it has no units,
+  // until it is a Major Power; its land zones and facilities pass to this player
+  @Getter private @Nullable String ceasesWithoutUnits = null;
+  // rule 15.6 International Red Aid: the recipients the player may deliver airDeliveryCargo
+  // to by one of its airDeliveryUnits that has not moved this turn
+  private @Nullable List<String> airDeliveryTo = null;
+  // rule 15.6: the unit types that deliver by air
+  private @Nullable List<String> airDeliveryUnits = null;
+  // rule 15.6: the unit types delivered by air
+  private @Nullable List<String> airDeliveryCargo = null;
+  // rule 15.6: nations at peace whose land zones the delivery may fly over
+  private @Nullable List<String> airDeliveryOver = null;
+  // rule 15.6, recorded at the end of the non-combat movement: the airDeliveryUnits that did
+  // not move this turn, by id
+  private @Nullable List<String> airDeliveryReady = null;
+  // rule 15.6, recorded: the round of airDeliveryReady
+  @Getter private int airDeliveryRound = 0;
+  // rule 15.6: "recipient:canal:nation": the player's Lend-lease to the recipient may go
+  // through the canal while the nation, neutral and not Controlled, possesses its land zones
+  private @Nullable List<String> lendLeaseCanals = null;
   // rule 15.4: with influenceCountsControlled, the Minor Powers the player plays from the start
   // (Siam, the Dadao Government), whose land zones and units count as its own as do those of the
   // nations it Controls in play
@@ -1295,6 +1320,167 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetInfluenceControlled() {
     influenceControlled = null;
+  }
+
+  private void setLowMorale(final String value) {
+    if (lowMorale == null) {
+      lowMorale = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      lowMorale.add(s.intern());
+    }
+  }
+
+  private void setLowMorale(final List<String> value) {
+    lowMorale = value;
+  }
+
+  public List<String> getLowMorale() {
+    return getListProperty(lowMorale);
+  }
+
+  private void resetLowMorale() {
+    lowMorale = null;
+  }
+
+  private void setLowMoraleRoll(final Integer value) {
+    lowMoraleRoll = value;
+  }
+
+  private void setCeasesWithoutUnits(final String value) {
+    ceasesWithoutUnits = value.intern();
+  }
+
+  private void resetCeasesWithoutUnits() {
+    ceasesWithoutUnits = null;
+  }
+
+  private void setAirDeliveryTo(final String value) {
+    if (airDeliveryTo == null) {
+      airDeliveryTo = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      airDeliveryTo.add(s.intern());
+    }
+  }
+
+  private void setAirDeliveryTo(final List<String> value) {
+    airDeliveryTo = value;
+  }
+
+  public List<String> getAirDeliveryTo() {
+    return getListProperty(airDeliveryTo);
+  }
+
+  private void resetAirDeliveryTo() {
+    airDeliveryTo = null;
+  }
+
+  private void setAirDeliveryUnits(final String value) {
+    if (airDeliveryUnits == null) {
+      airDeliveryUnits = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      airDeliveryUnits.add(s.intern());
+    }
+  }
+
+  private void setAirDeliveryUnits(final List<String> value) {
+    airDeliveryUnits = value;
+  }
+
+  public List<String> getAirDeliveryUnits() {
+    return getListProperty(airDeliveryUnits);
+  }
+
+  private void resetAirDeliveryUnits() {
+    airDeliveryUnits = null;
+  }
+
+  private void setAirDeliveryCargo(final String value) {
+    if (airDeliveryCargo == null) {
+      airDeliveryCargo = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      airDeliveryCargo.add(s.intern());
+    }
+  }
+
+  private void setAirDeliveryCargo(final List<String> value) {
+    airDeliveryCargo = value;
+  }
+
+  public List<String> getAirDeliveryCargo() {
+    return getListProperty(airDeliveryCargo);
+  }
+
+  private void resetAirDeliveryCargo() {
+    airDeliveryCargo = null;
+  }
+
+  private void setAirDeliveryOver(final String value) {
+    if (airDeliveryOver == null) {
+      airDeliveryOver = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      airDeliveryOver.add(s.intern());
+    }
+  }
+
+  private void setAirDeliveryOver(final List<String> value) {
+    airDeliveryOver = value;
+  }
+
+  public List<String> getAirDeliveryOver() {
+    return getListProperty(airDeliveryOver);
+  }
+
+  private void resetAirDeliveryOver() {
+    airDeliveryOver = null;
+  }
+
+  private void setAirDeliveryReady(final String value) {
+    if (airDeliveryReady == null) {
+      airDeliveryReady = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      airDeliveryReady.add(s.intern());
+    }
+  }
+
+  private void setAirDeliveryReady(final List<String> value) {
+    airDeliveryReady = value;
+  }
+
+  public List<String> getAirDeliveryReady() {
+    return getListProperty(airDeliveryReady);
+  }
+
+  private void resetAirDeliveryReady() {
+    airDeliveryReady = null;
+  }
+
+  private void setAirDeliveryRound(final Integer value) {
+    airDeliveryRound = value;
+  }
+
+  private void setLendLeaseCanals(final String value) {
+    if (lendLeaseCanals == null) {
+      lendLeaseCanals = new ArrayList<>();
+    }
+    lendLeaseCanals.add(value.intern());
+  }
+
+  private void setLendLeaseCanals(final List<String> value) {
+    lendLeaseCanals = value;
+  }
+
+  public List<String> getLendLeaseCanals() {
+    return getListProperty(lendLeaseCanals);
+  }
+
+  private void resetLendLeaseCanals() {
+    lendLeaseCanals = null;
   }
 
   private void setRecruitmentInHomeCountry(final Boolean value) {
@@ -2592,6 +2778,75 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setInfluenceControlled,
                   this::getInfluenceControlled,
                   this::resetInfluenceControlled));
+      case "lowMorale" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setLowMorale,
+                  this::setLowMorale,
+                  this::getLowMorale,
+                  this::resetLowMorale));
+      case "lowMoraleRoll" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setLowMoraleRoll,
+                  this::getLowMoraleRoll,
+                  () -> 0));
+      case "ceasesWithoutUnits" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setCeasesWithoutUnits,
+                  this::getCeasesWithoutUnits,
+                  this::resetCeasesWithoutUnits));
+      case "airDeliveryTo" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAirDeliveryTo,
+                  this::setAirDeliveryTo,
+                  this::getAirDeliveryTo,
+                  this::resetAirDeliveryTo));
+      case "airDeliveryUnits" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAirDeliveryUnits,
+                  this::setAirDeliveryUnits,
+                  this::getAirDeliveryUnits,
+                  this::resetAirDeliveryUnits));
+      case "airDeliveryCargo" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAirDeliveryCargo,
+                  this::setAirDeliveryCargo,
+                  this::getAirDeliveryCargo,
+                  this::resetAirDeliveryCargo));
+      case "airDeliveryOver" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAirDeliveryOver,
+                  this::setAirDeliveryOver,
+                  this::getAirDeliveryOver,
+                  this::resetAirDeliveryOver));
+      case "airDeliveryReady" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAirDeliveryReady,
+                  this::setAirDeliveryReady,
+                  this::getAirDeliveryReady,
+                  this::resetAirDeliveryReady));
+      case "airDeliveryRound" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setAirDeliveryRound,
+                  this::getAirDeliveryRound,
+                  () -> 0));
+      case "lendLeaseCanals" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setLendLeaseCanals,
+                  this::setLendLeaseCanals,
+                  this::getLendLeaseCanals,
+                  this::resetLendLeaseCanals));
       case "recruitmentInHomeCountry" ->
           Optional.of(
               MutableProperty.ofMapper(

@@ -64,6 +64,8 @@ public class MoveDelegate extends AbstractMoveDelegate {
   private boolean needToDoRockets = true;
   // the screening battles of a continuing move (Screening) are still to come
   private boolean needToScreen = true;
+  // rule 15.7: the parts of a move split by Low Morale do not roll again
+  private boolean lowMoraleRolled = false;
   private IntegerMap<Territory> pusLost = new IntegerMap<>();
   // narrow crossings (NarrowCrossings): the units across each in earlier phases of this Player
   // Turn, by key, and the coastal artillery shots fired at passing ships, by unit id
@@ -294,6 +296,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
       CivilWar.recallCondorLegion(bridge, bridge.getGamePlayer());
     }
 
+    // rule 15.6: the air transports that did not move this turn may deliver International Red Aid
+    if (GameStepPropertiesHelper.isNonCombatMove(data, true)) {
+      LendLease.recordAirDelivery(bridge, bridge.getGamePlayer());
+    }
     // do at the end of the round, if we do it at the start of non combat, then we may do it in the
     // middle of the round,
     // while loading.
@@ -807,6 +813,29 @@ public class MoveDelegate extends AbstractMoveDelegate {
       return Optional.empty();
     }
 
+    // rule 15.7: units with Low Morale roll as they attack land zones without defending units
+    if (!lowMoraleRolled
+        && LowMorale.applies(player)
+        && GameStepPropertiesHelper.isCombatMove(data)
+        && !EditDelegate.getEditMode(data.getProperties())
+        && railRoute.isEmpty()
+        && navalRoute.isEmpty()
+        && crossing.isEmpty()
+        && passage.isEmpty()) {
+      final LowMorale.MoveOutcome morale =
+          LowMorale.atMove(
+              bridge,
+              player,
+              requestedMove,
+              WarByMove.newEnemies(
+                  player,
+                  WarByMove.declarations(
+                      data, player, requestedMove.getUnits(), requestedMove.getRoute())));
+      if (morale.rolled()) {
+        return lowMoraleMoves(requestedMove, morale.stops());
+      }
+    }
+
     // nations at peace that the units meet may go to war (rules 0.3, 9.1)
     final Declarations.Entry entry =
         railRoute.isPresent()
@@ -928,6 +957,45 @@ public class MoveDelegate extends AbstractMoveDelegate {
     }
     Declarations.atSafePoint(bridge);
     return Optional.empty();
+  }
+
+  /**
+   * Rule 15.7: the units that go on, and those that stop on the way, each as a move of its own;
+   * those that stop where they began have no movement left. None can be undone.
+   */
+  private Optional<String> lowMoraleMoves(
+      final MoveDescription move, final Map<Integer, List<Unit>> stops) {
+    final int before = movesToUndo.size();
+    final List<Unit> going = new ArrayList<>(move.getUnits());
+    stops.values().forEach(going::removeAll);
+    final List<Territory> all = move.getRoute().getAllTerritories();
+    Optional<String> error = Optional.empty();
+    lowMoraleRolled = true;
+    try {
+      if (!going.isEmpty()) {
+        error = performMove(new MoveDescription(going, move.getRoute()));
+      }
+      for (final Map.Entry<Integer, List<Unit>> e : stops.entrySet()) {
+        if (e.getKey() > 0) {
+          final Optional<String> part =
+              performMove(
+                  new MoveDescription(e.getValue(), new Route(all.subList(0, e.getKey() + 1))));
+          if (error.isEmpty()) {
+            error = part;
+          }
+        }
+      }
+    } finally {
+      lowMoraleRolled = false;
+    }
+    final List<Unit> stayed = stops.getOrDefault(0, List.of());
+    if (!stayed.isEmpty()) {
+      bridge.addChange(ChangeFactory.markNoMovementChange(stayed));
+    }
+    for (int i = before; i < movesToUndo.size(); i++) {
+      movesToUndo.get(i).setCantUndo("Low Morale dice were rolled");
+    }
+    return error;
   }
 
   @Override

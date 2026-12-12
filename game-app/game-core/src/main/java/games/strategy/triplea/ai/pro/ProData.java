@@ -49,6 +49,8 @@ public final class ProData {
   private final Set<Unit> plannedAmphibiousUnits = new HashSet<>();
   // combat movement's landings that wait for a screening battle (ProScreening)
   private final List<MoveDescription> heldLandings = new ArrayList<>();
+  // units that non-combat movement leaves where they are (ProRedAid)
+  private final Set<Unit> stayingUnits = new HashSet<>();
   private double minCostPerHitPoint = Double.MAX_VALUE;
 
   private AbstractProAi proAi;
@@ -99,6 +101,7 @@ public final class ProData {
     this.isSimulation = isSimulation;
     plannedAmphibiousUnits.clear();
     heldLandings.clear();
+    stayingUnits.clear();
 
     if (!Properties.getLowLuck(data.getProperties())) {
       winPercentage = 90;

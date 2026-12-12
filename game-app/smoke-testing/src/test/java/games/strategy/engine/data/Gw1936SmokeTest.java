@@ -22,6 +22,7 @@ import games.strategy.engine.framework.startup.ui.PlayerTypes;
 import games.strategy.engine.history.Event;
 import games.strategy.engine.history.IDelegateHistoryWriter;
 import games.strategy.engine.history.Step;
+import games.strategy.engine.message.RemoteActionCode;
 import games.strategy.engine.player.Player;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.ResourceLoader;
@@ -47,6 +48,7 @@ import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.ai.pro.util.ProPorts;
 import games.strategy.triplea.ai.pro.util.ProRecruitment;
+import games.strategy.triplea.ai.pro.util.ProRedAid;
 import games.strategy.triplea.ai.pro.util.ProScreening;
 import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
@@ -54,6 +56,7 @@ import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProTreaties;
 import games.strategy.triplea.ai.pro.util.ProUpgradeUtils;
 import games.strategy.triplea.ai.pro.util.ProWarByMove;
+import games.strategy.triplea.attachments.CanalAttachment;
 import games.strategy.triplea.attachments.ICondition;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
@@ -86,6 +89,7 @@ import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Influence;
 import games.strategy.triplea.delegate.Interdiction;
 import games.strategy.triplea.delegate.LendLease;
+import games.strategy.triplea.delegate.LowMorale;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MinorAlignments;
 import games.strategy.triplea.delegate.MonroeDoctrine;
@@ -140,6 +144,7 @@ import games.strategy.triplea.delegate.move.validation.MoveValidator;
 import games.strategy.triplea.delegate.power.calculator.CombatValue;
 import games.strategy.triplea.delegate.power.calculator.CombatValueBuilder;
 import games.strategy.triplea.delegate.power.calculator.PowerStrengthAndRolls;
+import games.strategy.triplea.delegate.remote.IAbstractPlaceDelegate;
 import games.strategy.triplea.odds.calculator.AggregateResults;
 import games.strategy.triplea.odds.calculator.ConcurrentBattleCalculator;
 import games.strategy.triplea.settings.ClientSetting;
@@ -415,6 +420,16 @@ class Gw1936SmokeTest {
   private static void logSummary(final GameData data) {
     // upgrades used (rule 8.4): the place step's "... used in <territory>" events
     log.info("GW1936 summary: {} upgrade placements", events(data, " used in "));
+    log.info(
+        "GW1936 summary: {} Low Morale lines, {} International Red Aid deliveries, {} Chinese"
+            + " factions ceased",
+        Collections.list(
+                ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+            .stream()
+            .filter(n -> n.toString().contains("Low Morale"))
+            .count(),
+        events(data, "International Red Aid"),
+        events(data, "no units left and ceases"));
     for (final String china : List.of("KMT", "CCP")) {
       log.info("GW1936 summary: {} placed {}", china, placements(data, china));
     }
@@ -9200,6 +9215,316 @@ class Gw1936SmokeTest {
     assertThat(hopeh.isAtWar(japan)).isFalse();
     assertThat(beiping.getOwner()).isEqualTo(hopeh);
     assertThat(hopehZone.getOwner()).isEqualTo(hopeh);
+  }
+
+  /**
+   * Rule 15.7 Low Morale: KMT infantry and cavalry that roll 10 or more go back to the land zone
+   * they attacked from, in every round of a battle and, into an empty land zone, at the move (the
+   * user's readings); breaking the truce, those in shared land zones are eliminated on 10 or more.
+   * Not once KMT is a Major Power.
+   */
+  @Test
+  void kmtLowMorale() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Evolution.inUse(data), "the full map only");
+    final GamePlayer kmt = data.getPlayerList().getPlayerId("KMT");
+    final GamePlayer kwangtung = player(kmt, "Warlord_Kwangtung");
+    final Territory hunan = territory(data, "Hunan");
+    final Territory kwangtungZone = territory(data, "Kwangtung");
+    assertThat(LowMorale.applies(kmt)).isTrue();
+    assertThat(LowMorale.applies(player(kmt, "CCP"))).isFalse();
+    declareWar(data, kmt, kwangtung);
+    final List<Unit> attackers = hunan.getMatches(Matches.unitIsOwnedBy(kmt));
+    assertThat(attackers).isNotEmpty().allMatch(LowMorale::subject);
+
+    // a battle: every KMT die shows 10, the defenders all miss; they go back to Hunan
+    final IDelegateBridge bridge = bridge(data, kmt, 0);
+    diceByPlayer(bridge, kmt, 9, 11);
+    final MoveDelegate moves = combatMove(data, bridge, kmt);
+    assertThat(moves.performMove(new MoveDescription(attackers, new Route(hunan, kwangtungZone))))
+        .isEmpty();
+    moves.end();
+    fightAt(data, bridge, kmt, kwangtungZone);
+    assertThat(hunan.getUnits()).containsAll(attackers);
+    assertThat(kwangtungZone.getOwner()).isEqualTo(kwangtung);
+    assertThat(kwangtungZone.getUnits()).noneMatch(Matches.unitIsOwnedBy(kmt));
+
+    // into an empty land zone they roll at the move: on 10 they stay, on 1 they take it
+    final GameData empty = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer kmt2 = empty.getPlayerList().getPlayerId("KMT");
+    final GamePlayer hopeh = player(kmt2, "Warlord_Hopeh");
+    final Territory shantung = territory(empty, "Shantung");
+    final Territory hopehZone = territory(empty, "Hopeh");
+    empty.performChange(
+        ChangeFactory.removeUnits(hopehZone, hopehZone.getMatches(Matches.unitIsOwnedBy(hopeh))));
+    declareWar(empty, kmt2, hopeh);
+    final List<Unit> infantry =
+        shantung.getMatches(Matches.unitIsOwnedBy(kmt2).and(LowMorale::subject));
+    assertThat(infantry).isNotEmpty();
+    final MoveDelegate stay = combatMove(empty, bridge(empty, kmt2, 9), kmt2);
+    assertThat(stay.performMove(new MoveDescription(infantry, new Route(shantung, hopehZone))))
+        .isEmpty();
+    assertThat(shantung.getUnits()).containsAll(infantry);
+    assertThat(hopehZone.getOwner()).isEqualTo(hopeh);
+    assertThat(infantry).noneMatch(Unit::hasMovementLeft);
+    final List<Unit> fresh =
+        create(empty, shantung, kmt2, "infantry", 1).stream().filter(LowMorale::subject).toList();
+    final MoveDelegate go = combatMove(empty, bridge(empty, kmt2, 0), kmt2);
+    assertThat(go.performMove(new MoveDescription(fresh, new Route(shantung, hopehZone))))
+        .isEmpty();
+    assertThat(hopehZone.getOwner()).isEqualTo(kmt2);
+    assertThat(go.getMovesMade()).singleElement().matches(m -> !m.getCanUndo());
+
+    // breaking the truce: KMT infantry in a land zone shared with CCP, eliminated on 10
+    final GameData truce = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer kmt3 = truce.getPlayerList().getPlayerId("KMT");
+    final GamePlayer ccp3 = player(kmt3, "CCP");
+    final Territory shensi = territory(truce, "Shensi");
+    final List<Unit> shared = create(truce, shensi, kmt3, "infantry", 2);
+    truce.getSequence().setRoundAndStep(1, "Combat Move", kmt3);
+    assertThat(kmt3.isAtWar(ccp3)).isTrue();
+    Treaties.sharedZoneBattles(bridge(truce, kmt3, 9));
+    assertThat(shensi.getUnits()).doesNotContainAnyElementsOf(shared);
+    assertThat(AbstractMoveDelegate.getBattleTracker(truce).hasPendingNonBombingBattle(shensi))
+        .isFalse();
+    final List<Unit> shared2 = create(truce, shensi, kmt3, "infantry", 2);
+    Treaties.sharedZoneBattles(bridge(truce, kmt3, 0));
+    assertThat(shensi.getUnits()).containsAll(shared2);
+    assertThat(AbstractMoveDelegate.getBattleTracker(truce).hasPendingNonBombingBattle(shensi))
+        .isTrue();
+
+    // the battle calculator, and so the AI's plans, count on it
+    assertThat(kmtWinsAtKwangtung(empty, true)).isLessThan(kmtWinsAtKwangtung(empty, false) - 5);
+
+    // an evolved KMT no longer suffers it
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(PlayerAttachment.get(kmt), true, "majorPower"));
+    assertThat(LowMorale.applies(kmt)).isFalse();
+  }
+
+  /** How often (in percent) 6 KMT infantry beat 4 infantry in Kwangtung, with Low Morale or not. */
+  private static double kmtWinsAtKwangtung(final GameData data, final boolean lowMorale) {
+    final GamePlayer kmt = data.getPlayerList().getPlayerId("KMT");
+    final GamePlayer warlord = player(kmt, "Warlord_Kwangtung");
+    final Territory kwangtung = territory(data, "Kwangtung");
+    final List<Unit> attackers = create(data, territory(data, "Hunan"), kmt, "infantry", 6);
+    final List<Unit> defenders = create(data, kwangtung, warlord, "infantry", 4);
+    final int roll = PlayerAttachment.get(kmt).getLowMoraleRoll();
+    if (!lowMorale) {
+      data.performChange(
+          ChangeFactory.attachmentPropertyChange(PlayerAttachment.get(kmt), 0, "lowMoraleRoll"));
+    }
+    final ConcurrentBattleCalculator calculator = new ConcurrentBattleCalculator();
+    try {
+      calculator.setGameData(data).get();
+      return 100
+          * calculator
+              .calculate(
+                  kmt,
+                  warlord,
+                  kwangtung,
+                  attackers,
+                  defenders,
+                  List.of(),
+                  TerritoryEffectHelper.getEffects(kwangtung),
+                  false,
+                  1000)
+              .getAttackerWinPercent();
+    } catch (final InterruptedException | java.util.concurrent.ExecutionException e) {
+      throw new IllegalStateException(e);
+    } finally {
+      calculator.setGameData(null);
+      data.performChange(
+          ChangeFactory.attachmentPropertyChange(PlayerAttachment.get(kmt), roll, "lowMoraleRoll"));
+    }
+  }
+
+  /**
+   * International Red Aid by the AI: its only air transport goes from Moscow to where it can fly to
+   * CCP, stays there, and delivers a Militia upgrade.
+   */
+  @Test
+  void aiFliesInternationalRedAid() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(LendLease.inUse(data), "the full map only");
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    final GamePlayer ccp = player(ussr, "CCP");
+    final UnitType upgrade = data.getUnitTypeList().getUnitTypeOrThrow("upgrade_militia");
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    int round = 1;
+    for (; round <= 4 && !LendLease.couldDeliverByAir(data, ussr, ccp, upgrade); round++) {
+      data.getSequence().setRoundAndStep(round, "Non Combat Move", ussr);
+      moves.setDelegateBridgeAndPlayer(bridge(data, ussr, 0));
+      moves.start();
+      assertThat(ProRedAid.station(data, ussr, moves)).as("round " + round).hasSize(1);
+      moves.end();
+    }
+    log.info("GW1936 Red Aid: the AI's air transport is in place after {} rounds", round - 1);
+    assertThat(LendLease.couldDeliverByAir(data, ussr, ccp, upgrade)).isTrue();
+
+    data.getSequence().setRoundAndStep(round, "Purchase", ussr);
+    final PurchaseDelegate purchase = (PurchaseDelegate) data.getDelegate("purchase");
+    purchase.setDelegateBridgeAndPlayer(bridge(data, ussr, 0));
+    purchase.start();
+    assertThat(ProLendLease.declare(purchase, data, ussr)).isTrue();
+    assertThat(LendLease.pending(data, ussr))
+        .anyMatch(o -> o.recipient().equals(ccp) && o.unit().getType().equals(upgrade));
+    data.getSequence().setRoundAndStep(round, "Non Combat Move", ussr);
+    moves.setDelegateBridgeAndPlayer(bridge(data, ussr, 0));
+    moves.start();
+    final Set<Unit> staying = ProRedAid.station(data, ussr, moves);
+    assertThat(staying).singleElement().matches(u -> u.getAlreadyMoved().signum() == 0);
+    moves.end();
+    assertThat(LendLease.airDelivery(data, ussr, ccp, upgrade)).isPresent();
+    data.getSequence().setRoundAndStep(round, "Place Units", ussr);
+    LendLease.deliver(bridge(data, ussr, 0), ussr);
+    assertThat(ccp.getUnitCollection().getUnitCount(upgrade)).isEqualTo(1);
+
+    // CCP's AI places it, through a remote as in a game: one militia becomes infantry
+    final Territory shensi = territory(data, "Shensi");
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final long before =
+        shensi.getUnits().stream().filter(u -> u.getType().equals(infantry)).count();
+    data.getSequence().setRoundAndStep(round, "Place Units", ccp);
+    final PlaceDelegate place = (PlaceDelegate) data.getDelegate("place");
+    place.setDelegateBridgeAndPlayer(bridge(data, ccp, 11));
+    place.start();
+    ProLendLease.place(remoteOnly(place), data, ccp);
+    assertThat(ccp.getUnitCollection().getUnitCount(upgrade)).isZero();
+    assertThat(shensi.getUnits().stream().filter(u -> u.getType().equals(infantry)).count())
+        .isEqualTo(before + 1);
+  }
+
+  /** {@code delegate} as an AI in a game sees it: only methods with a RemoteActionCode work. */
+  private static IAbstractPlaceDelegate remoteOnly(final IAbstractPlaceDelegate delegate) {
+    return (IAbstractPlaceDelegate)
+        java.lang.reflect.Proxy.newProxyInstance(
+            IAbstractPlaceDelegate.class.getClassLoader(),
+            new Class<?>[] {IAbstractPlaceDelegate.class},
+            (proxy, method, args) -> {
+              assertThat(method.getAnnotation(RemoteActionCode.class))
+                  .as("%s can be called remotely", method)
+                  .isNotNull();
+              return method.invoke(delegate, args);
+            });
+  }
+
+  /**
+   * The end of the Chinese civil war (the user's readings): an unevolved faction with no units
+   * ceases to exist, its land zones passing to the other. Rule 14.3.1: an evolved CCP makes no
+   * influence rolls.
+   */
+  @Test
+  void chineseCivilWarEnds() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Evolution.inUse(data), "the full map only");
+    final GamePlayer ccp = data.getPlayerList().getPlayerId("CCP");
+    final GamePlayer kmt = player(ccp, "KMT");
+    final Territory shensi = territory(data, "Shensi");
+    Eliminations.ceaseWithoutUnits(bridge(data, ccp, 0));
+    assertThat(shensi.getOwner()).as("CCP still has units").isEqualTo(ccp);
+    for (final Territory t : data.getMap().getTerritories()) {
+      final List<Unit> mine =
+          t.getMatches(Matches.unitIsOwnedBy(ccp).and(Matches.unitIsNotInfrastructure()));
+      if (!mine.isEmpty()) {
+        data.performChange(ChangeFactory.removeUnits(t, mine));
+      }
+    }
+    // an evolved CCP stays, as a Major Power
+    final PlayerAttachment pa = PlayerAttachment.get(ccp);
+    data.performChange(ChangeFactory.attachmentPropertyChange(pa, true, "majorPower"));
+    Eliminations.ceaseWithoutUnits(bridge(data, ccp, 0));
+    assertThat(shensi.getOwner()).isEqualTo(ccp);
+    data.getSequence().setRoundAndStep(1, "Place Units", ccp);
+    Influence.atStepStart(bridge(data, ccp, 0));
+    assertThat(Influence.options(data, ccp)).as("rule 14.3.1").isEmpty();
+    data.performChange(ChangeFactory.attachmentPropertyChange(pa, false, "majorPower"));
+    Eliminations.ceaseWithoutUnits(bridge(data, ccp, 0));
+    assertThat(shensi.getOwner()).isEqualTo(kmt);
+    assertThat(pa.isEliminated()).isTrue();
+    assertThat(Eliminations.hasBeenEliminated(data, ccp)).isTrue();
+  }
+
+  /**
+   * Rule 15.6 International Red Aid: a Soviet air transport that has not moved flies a Militia
+   * upgrade to CCP, over warlords' land zones, and lands in a Soviet land zone; Lend-lease to the
+   * Spanish Republicans goes through the Turkish Straits while Turkey is a neutral.
+   */
+  @Test
+  void internationalRedAid() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(LendLease.inUse(data), "the full map only");
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    final GamePlayer ccp = player(ussr, "CCP");
+    final Territory kazakhstan = territory(data, "Eastern Kazakhstan");
+    final UnitType upgrade = data.getUnitTypeList().getUnitTypeOrThrow("upgrade_militia");
+    final Unit transport = create(data, kazakhstan, ussr, "air_transport", 1).get(0);
+    data.getSequence().setRoundAndStep(1, "Purchase", ussr);
+    assertThat(LendLease.couldDeliverByAir(data, ussr, ccp, upgrade)).isTrue();
+    assertThat(LendLease.airDelivery(data, ussr, ccp, upgrade)).as("not yet recorded").isEmpty();
+    assertThat(
+            LendLease.declare(
+                bridge(data, ussr, 0), ussr, List.of(LendLease.Order.buy(ccp, upgrade))))
+        .isEmpty();
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", ussr);
+    LendLease.recordAirDelivery(bridge(data, ussr, 0), ussr);
+    assertThat(PlayerAttachment.get(ussr).getAirDeliveryReady())
+        .contains(transport.getId().toString());
+    final LendLease.AirDelivery flight =
+        LendLease.airDelivery(data, ussr, ccp, upgrade).orElseThrow();
+    assertThat(flight.to()).isEqualTo(territory(data, "Shensi"));
+    assertThat(flight.transport()).as("the nearest").isEqualTo(transport);
+    data.getSequence().setRoundAndStep(1, "Place Units", ussr);
+    LendLease.deliver(bridge(data, ussr, 0), ussr);
+    assertThat(LendLease.pending(data, ussr)).isEmpty();
+    assertThat(ccp.getUnitCollection().getUnitCount(upgrade)).isEqualTo(1);
+    assertThat(flight.landing().getOwner()).isEqualTo(ussr);
+    assertThat(flight.landing().getUnits()).contains(transport);
+    assertThat(flight.landing()).isEqualTo(kazakhstan);
+    assertThat(PlayerAttachment.get(ussr).getAirDeliveryReady())
+        .as("the USSR's other air transport may still fly one")
+        .doesNotContain(flight.transport().getId().toString());
+    // a transport that moved this turn does not fly it
+    data.getSequence().setRoundAndStep(2, "Non Combat Move", ussr);
+    for (final Territory t : data.getMap().getTerritories()) {
+      for (final Unit u : t.getMatches(Matches.unitIsOwnedBy(ussr))) {
+        if (isType(u, "air_transport")) {
+          data.performChange(
+              ChangeFactory.unitPropertyChange(
+                  u, java.math.BigDecimal.ONE, Unit.PropertyName.ALREADY_MOVED));
+        }
+      }
+    }
+    LendLease.recordAirDelivery(bridge(data, ussr, 0), ussr);
+    assertThat(LendLease.airDelivery(data, ussr, ccp, upgrade)).isEmpty();
+
+    // the Turkish Straits, while Turkey is a Non-controlled neutral
+    final GamePlayer republicans = player(ussr, "Spanish_Republicans");
+    final GamePlayer turkey = player(ussr, "Turkey");
+    final Set<Territory> straits = new HashSet<>();
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (CanalAttachment.get(t).stream()
+          .anyMatch(ca -> ca.getCanalName().equals("Turkish Straits"))) {
+        straits.add(t);
+      }
+    }
+    assertThat(straits).hasSize(2);
+    final Function<GameData, Optional<SupplyPaths.Delivery>> route =
+        d ->
+            SupplyPaths.lendLeaseRoute(
+                d,
+                ussr,
+                republicans,
+                false,
+                0,
+                Interdiction.seaCost(d, ussr, republicans),
+                Interdiction.stepCost(d, ussr));
+    assertThat(route.apply(data))
+        .hasValueSatisfying(r -> assertThat(r.seas()).containsAll(straits));
+    declareWar(data, ussr, turkey);
+    assertThat(route.apply(data).map(r -> r.seas().containsAll(straits)).orElse(false))
+        .as("closed at war")
+        .isFalse();
   }
 
   private static GameData treatyData() {

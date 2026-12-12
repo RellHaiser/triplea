@@ -530,7 +530,7 @@ public final class WarByMove {
   }
 
   /** The players {@code actions} put {@code player} at war with (Annexations aside). */
-  static Set<GamePlayer> newEnemies(
+  public static Set<GamePlayer> newEnemies(
       final GamePlayer player, final Collection<PoliticalActionAttachment> actions) {
     return actions.stream()
         .filter(a -> !annexes(a))

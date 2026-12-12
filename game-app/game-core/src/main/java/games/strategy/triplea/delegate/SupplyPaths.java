@@ -309,7 +309,55 @@ public final class SupplyPaths {
                   }
                   return Optional.empty();
                 });
-    return cheapest(data, land, facilities, facing, blockaded, held, landing, seaCost, stepCost);
+    // rule 15.6: canals the sender may pass for this recipient while a neutral possesses them
+    final Set<Territory> canalLand = openCanals(data, sender, recipient);
+    return cheapest(
+        data,
+        land,
+        facilities,
+        facing,
+        blockaded,
+        canalLand.isEmpty() ? held : held.or(canalLand::contains),
+        landing,
+        seaCost,
+        stepCost);
+  }
+
+  /**
+   * The land zones of the canals {@code sender}'s Lend-lease to {@code recipient} may pass through
+   * (PlayerAttachment lendLeaseCanals, "recipient:canal:nation") while the nation, not at war with
+   * the sender and not Controlled, possesses all of them (e.g. Global War 1936 rule 15.6: the USSR
+   * to the Spanish Republicans through the Turkish Straits while Turkey is a Non-controlled
+   * neutral).
+   */
+  private static Set<Territory> openCanals(
+      final GameData data, final GamePlayer sender, final GamePlayer recipient) {
+    final PlayerAttachment pa = PlayerAttachment.get(sender);
+    final Set<Territory> out = new HashSet<>();
+    if (pa == null) {
+      return out;
+    }
+    for (final String entry : pa.getLendLeaseCanals()) {
+      final String[] parts = entry.split(":");
+      if (parts.length != 3 || !parts[0].equals(recipient.getName())) {
+        continue;
+      }
+      final GamePlayer nation = data.getPlayerList().getPlayerId(parts[2]);
+      if (nation == null
+          || sender.isAtWar(nation)
+          || Control.controller(data, nation).isPresent()) {
+        continue;
+      }
+      for (final Territory t : data.getMap().getTerritories()) {
+        for (final CanalAttachment ca : CanalAttachment.get(t)) {
+          if (ca.getCanalName().equals(parts[1])
+              && ca.getLandTerritories().stream().allMatch(l -> l.isOwnedBy(nation))) {
+            out.addAll(ca.getLandTerritories());
+          }
+        }
+      }
+    }
+    return out;
   }
 
   /** A land zone of {@code destinations} a railroad, river or {@code roads} joins to {@code t}. */

@@ -35,6 +35,7 @@ import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.ai.pro.util.ProPorts;
 import games.strategy.triplea.ai.pro.util.ProPurchaseUtils;
+import games.strategy.triplea.ai.pro.util.ProRedAid;
 import games.strategy.triplea.ai.pro.util.ProScreening;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
@@ -227,6 +228,8 @@ public abstract class AbstractProAi extends AbstractAi {
       // aircraft return from Maritime Air Patrol
       ProAirPatrol.land(data, player, moveDel);
     }
+    // and the air transport for International Red Aid goes where it can deliver
+    final Set<Unit> stayingUnits = nonCombat ? ProRedAid.station(data, player, moveDel) : Set.of();
     initializeData();
     prepareData(data);
     boolean didCombatMove = false;
@@ -240,6 +243,7 @@ public abstract class AbstractProAi extends AbstractAi {
         initializeData();
         prepareData(data);
       }
+      proData.getStayingUnits().addAll(stayingUnits);
       nonCombatMoveAi.doNonCombatMove(storedFactoryMoveMap, storedPurchaseTerritories, moveDel);
       storedFactoryMoveMap = null;
       didNonCombatMove = true;

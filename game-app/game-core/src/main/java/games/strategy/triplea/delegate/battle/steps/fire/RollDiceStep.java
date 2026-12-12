@@ -7,6 +7,7 @@ import static games.strategy.triplea.delegate.battle.BattleStepStrings.UNITS;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.ExecutionStack;
+import games.strategy.triplea.delegate.LowMorale;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.steps.BattleStep;
 import java.util.List;
@@ -61,6 +62,15 @@ public class RollDiceStep implements BattleStep {
     final DiceRoll dice = rollDice.apply(bridge, this);
 
     fireRoundState.setDice(dice);
+    // rule 15.7: attackers with Low Morale that rolled high go back before the hits are assigned
+    if (rollDice instanceof MainDiceRoller && side == BattleState.Side.OFFENSE) {
+      LowMorale.afterAttackRoll(
+          bridge,
+          battleState,
+          firingGroup.getFiringUnits(),
+          dice,
+          MainDiceRoller.buildCombatValue(this));
+    }
     if (rollDice instanceof MainDiceRoller) {
       fireRoundState.setTargetSelectionHits(
           TargetSelection.findHits(

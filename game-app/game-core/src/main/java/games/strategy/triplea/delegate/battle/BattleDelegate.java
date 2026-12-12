@@ -264,6 +264,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     Eliminations.record(bridge);
     // rule 5.7: KMT surrenders when it possesses no land zones
     Surrender.afterCombat(bridge);
+    // the end of the Chinese civil war: a faction with no units ceases to exist
+    Eliminations.ceaseWithoutUnits(bridge);
     // rule 14.1: a civil war ends when one side possesses its zones
     CivilWar.afterCombat(bridge);
     // rule 14.2: a campaign is won when one side possesses its zones

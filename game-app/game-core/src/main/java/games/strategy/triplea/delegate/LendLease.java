@@ -17,16 +17,21 @@ import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TechAbilityAttachment;
+import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import javax.annotation.Nullable;
 import lombok.experimental.UtilityClass;
 
@@ -51,7 +56,9 @@ import lombok.experimental.UtilityClass;
  *   <li>Delivered at the end of the sender's place step ({@link #deliver}), along the Supply Path
  *       of {@link SupplyPaths#lendLeaseRoute} with the fewest expected interdiction hits, plus
  *       PlayerAttachment lendLeaseRangeBonus for the recipient. {@link Interdiction}: one hit
- *       eliminates it. A delivery with no path, or barred now, waits for the next turn.
+ *       eliminates it. A delivery with no path, or barred now, waits for the next turn. By air
+ *       instead, uninterdicted, whenever {@link #airDelivery} finds a flight (e.g. Global War 1936
+ *       rule 15.6, International Red Aid).
  *   <li>Arrival: a unit becomes the recipient's in the destination land zone (a naval unit in the
  *       sea zone it arrives by), as its lendLeasedAs type, then as the recipient's technology turns
  *       that type (TechAbilityAttachment unitsBecome); a base or an upgrade goes to the recipient's
@@ -403,6 +410,14 @@ public final class LendLease {
           .startEvent(sender.getName() + "'s " + what + " waits: " + barred.get());
       return;
     }
+    // rule 15.6 International Red Aid: by air transport, whenever one may fly it
+    if (o.kind() != Kind.REPAIR) {
+      final Optional<AirDelivery> air = airDelivery(data, sender, r, u.getType());
+      if (air.isPresent()) {
+        deliverByAir(bridge, sender, o, what, air.get());
+        return;
+      }
+    }
     final boolean naval = o.kind() != Kind.REPAIR && Matches.unitIsSea().test(u);
     final PlayerAttachment pa = PlayerAttachment.get(sender);
     final Optional<SupplyPaths.Delivery> route =
@@ -496,6 +511,247 @@ public final class LendLease {
                 + (placedOnArrival(u.getType()) ? " in " + where : " to place in its Home Country"),
             Set.of(arrived));
     bridge.addChange(change);
+  }
+
+  /**
+   * Rule 15.6 International Red Aid: an air delivery, by {@code transport} from its land zone over
+   * {@code to} (a land zone of the recipient) to {@code landing} (one of the sender's).
+   */
+  public record AirDelivery(Unit transport, Territory from, Territory to, Territory landing) {}
+
+  /**
+   * Rule 15.6: how {@code sender} may fly a {@code cargo} to {@code recipient} now: one of its
+   * airDeliveryUnits that did not move this turn (airDeliveryReady), in a land zone its Supply
+   * Paths reach, flies within its movement to a land zone the recipient possesses and on to land in
+   * one of the sender's. It flies over sea zones, land zones of its own, its allies', the nations
+   * it Controls, enemies' and those of airDeliveryOver and the recipient; not over other neutrals
+   * or impassable zones. The shortest flight is chosen.
+   */
+  public static Optional<AirDelivery> airDelivery(
+      final GameData data,
+      final GamePlayer sender,
+      final GamePlayer recipient,
+      final UnitType cargo) {
+    return airDelivery(data, sender, recipient, cargo, false);
+  }
+
+  /**
+   * Whether {@code sender} could fly a {@code cargo} to {@code recipient} if its air transports did
+   * not move this turn (for the AI, before it moves).
+   */
+  public static boolean couldDeliverByAir(
+      final GameData data,
+      final GamePlayer sender,
+      final GamePlayer recipient,
+      final UnitType cargo) {
+    return airDelivery(data, sender, recipient, cargo, true).isPresent();
+  }
+
+  /**
+   * The land zones of {@code sender} in its Supply Paths from which {@code transport} could fly a
+   * {@code cargo} to {@code recipient}, the shortest flights first (for the AI).
+   */
+  public static List<Territory> airDeliveryBases(
+      final GameData data,
+      final GamePlayer sender,
+      final GamePlayer recipient,
+      final UnitType cargo,
+      final Unit transport) {
+    final Optional<Flights> flights = flights(data, sender, recipient, cargo);
+    if (flights.isEmpty()) {
+      return List.of();
+    }
+    return SupplyPaths.of(data, sender).land().stream()
+        .filter(t -> t.isOwnedBy(sender))
+        .flatMap(t -> flights.get().shortest(transport, t).stream())
+        .sorted(
+            Comparator.comparingInt(Flight::distance)
+                .thenComparing(f -> f.delivery().from().getName()))
+        .map(f -> f.delivery().from())
+        .toList();
+  }
+
+  private record Flight(AirDelivery delivery, int distance) {}
+
+  /** Where air deliveries may fly, and from each land zone of the recipient the nearest landing. */
+  private record Flights(
+      GameData data, Predicate<Territory> over, Map<Territory, Territory> landings) {
+
+    private Optional<Flight> shortest(final Unit transport, final Territory from) {
+      final int movement = transport.getMaxMovementAllowed();
+      Flight best = null;
+      for (final Map.Entry<Territory, Territory> e : landings.entrySet()) {
+        final int out = data.getMap().getDistance(from, e.getKey(), over);
+        if (out < 0 || out >= movement) {
+          continue;
+        }
+        final int all = out + data.getMap().getDistance(e.getKey(), e.getValue(), over);
+        if (all <= movement && (best == null || all < best.distance())) {
+          best = new Flight(new AirDelivery(transport, from, e.getKey(), e.getValue()), all);
+        }
+      }
+      return Optional.ofNullable(best);
+    }
+  }
+
+  private static Optional<Flights> flights(
+      final GameData data,
+      final GamePlayer sender,
+      final GamePlayer recipient,
+      final UnitType cargo) {
+    final PlayerAttachment pa = PlayerAttachment.get(sender);
+    if (pa == null
+        || !pa.getAirDeliveryTo().contains(recipient.getName())
+        || !pa.getAirDeliveryCargo().contains(cargo.getName())
+        || !SupplyPaths.inUse(data)) {
+      return Optional.empty();
+    }
+    final Set<String> over = new HashSet<>(pa.getAirDeliveryOver());
+    over.add(recipient.getName());
+    final Predicate<Territory> flies =
+        t -> {
+          if (TerritoryAttachment.get(t).map(TerritoryAttachment::getIsImpassable).orElse(false)) {
+            return false;
+          }
+          if (t.isWater()) {
+            return true;
+          }
+          final GamePlayer owner = t.getOwner();
+          return owner != null
+              && !owner.isNull()
+              && (owner.equals(sender)
+                  || sender.isAllied(owner)
+                  || sender.isAtWar(owner)
+                  || Control.controls(data, sender, owner)
+                  || over.contains(owner.getName()));
+        };
+    final List<Territory> own =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.isOwnedBy(sender) && flies.test(t))
+            .toList();
+    final Map<Territory, Territory> landings = new LinkedHashMap<>();
+    for (final Territory to : data.getMap().getTerritories()) {
+      if (to.isWater() || !to.isOwnedBy(recipient) || !flies.test(to)) {
+        continue;
+      }
+      int nearest = Integer.MAX_VALUE;
+      for (final Territory landing : own) {
+        final int back = data.getMap().getDistance(to, landing, flies);
+        if (back >= 0 && back < nearest) {
+          nearest = back;
+          landings.put(to, landing);
+        }
+      }
+    }
+    return Optional.of(new Flights(data, flies, landings));
+  }
+
+  private static Optional<AirDelivery> airDelivery(
+      final GameData data,
+      final GamePlayer sender,
+      final GamePlayer recipient,
+      final UnitType cargo,
+      final boolean anyTransport) {
+    final Optional<Flights> flights = flights(data, sender, recipient, cargo);
+    final PlayerAttachment pa = PlayerAttachment.get(sender);
+    if (flights.isEmpty()
+        || (!anyTransport && pa.getAirDeliveryRound() != data.getSequence().getRound())) {
+      return Optional.empty();
+    }
+    Flight best = null;
+    for (final Territory from : SupplyPaths.of(data, sender).land()) {
+      for (final Unit transport :
+          from.getMatches(
+              u ->
+                  u.isOwnedBy(sender)
+                      && pa.getAirDeliveryUnits().contains(u.getType().getName())
+                      && (anyTransport
+                          || pa.getAirDeliveryReady().contains(u.getId().toString())))) {
+        final Optional<Flight> flight = flights.get().shortest(transport, from);
+        if (flight.isPresent() && (best == null || flight.get().distance() < best.distance())) {
+          best = flight.get();
+        }
+      }
+    }
+    return Optional.ofNullable(best).map(Flight::delivery);
+  }
+
+  private static void deliverByAir(
+      final IDelegateBridge bridge,
+      final GamePlayer sender,
+      final Order o,
+      final String what,
+      final AirDelivery air) {
+    final GameData data = bridge.getData();
+    final GamePlayer r = o.recipient();
+    final Unit u = o.unit();
+    bridge
+        .getHistoryWriter()
+        .startEvent(
+            String.format(
+                "%s delivers %s by air (International Red Aid): %s flies from %s to %s and lands"
+                    + " in %s",
+                sender.getName(),
+                what,
+                air.transport().getType().getName(),
+                air.from().getName(),
+                air.to().getName(),
+                air.landing().getName()),
+            Set.of(u));
+    final CompositeChange change = new CompositeChange();
+    if (!air.landing().equals(air.from())) {
+      change.add(ChangeFactory.moveUnits(air.from(), air.landing(), List.of(air.transport())));
+    }
+    final PlayerAttachment pa = PlayerAttachment.get(sender);
+    final List<String> ready = new ArrayList<>(pa.getAirDeliveryReady());
+    ready.remove(air.transport().getId().toString());
+    change.add(ChangeFactory.attachmentPropertyChange(pa, ready, "airDeliveryReady"));
+    final UnitType type = arrivingAs(data, u.getType(), r);
+    final Unit arrived = type.create(1, r).get(0);
+    change.add(ChangeFactory.removeUnits(sender, List.of(u)));
+    if (placedOnArrival(u.getType())) {
+      change.add(ChangeFactory.addUnits(air.to(), List.of(arrived)));
+    } else {
+      change.add(ChangeFactory.addUnits(r, List.of(arrived)));
+      change.add(ChangeFactory.unitPropertyChange(arrived, true, Unit.PropertyName.LEND_LEASED));
+    }
+    bridge
+        .getHistoryWriter()
+        .addChildToEvent(
+            r.getName()
+                + " receives a "
+                + type.getName()
+                + (placedOnArrival(u.getType())
+                    ? " in " + air.to().getName()
+                    : " to place in its Home Country"),
+            Set.of(arrived));
+    bridge.addChange(change);
+  }
+
+  /**
+   * Rule 15.6, at the end of {@code player}'s non-combat movement: records its airDeliveryUnits on
+   * the board that did not move this turn.
+   */
+  public static void recordAirDelivery(final IDelegateBridge bridge, final GamePlayer player) {
+    final GameData data = bridge.getData();
+    final PlayerAttachment pa = player == null ? null : PlayerAttachment.get(player);
+    if (pa == null || pa.getAirDeliveryUnits().isEmpty()) {
+      return;
+    }
+    final List<String> ready = new ArrayList<>();
+    for (final Territory t : data.getMap().getTerritories()) {
+      for (final Unit u : t.getUnits()) {
+        if (u.isOwnedBy(player)
+            && pa.getAirDeliveryUnits().contains(u.getType().getName())
+            && u.getAlreadyMoved().signum() == 0) {
+          ready.add(u.getId().toString());
+        }
+      }
+    }
+    bridge.addChange(ChangeFactory.attachmentPropertyChange(pa, ready, "airDeliveryReady"));
+    bridge.addChange(
+        ChangeFactory.attachmentPropertyChange(
+            pa, data.getSequence().getRound(), "airDeliveryRound"));
   }
 
   /** Records who attempted, and who succeeded, to interdict {@code sender}'s Lend-lease. */
