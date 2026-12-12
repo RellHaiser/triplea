@@ -63,7 +63,10 @@ public final class Control {
   /** The Major Power that Controls {@code player}, if any. */
   public static Optional<GamePlayer> controller(final GameState data, final GamePlayer player) {
     final RelationshipType type = type(data);
-    if (type == null || player == null || controlledBy(player).isEmpty()) {
+    if (type == null
+        || player == null
+        || controlledBy(player).isEmpty()
+        || MinorAlignments.incorporated(data, player)) {
       return Optional.empty();
     }
     return data.getPlayerList().getPlayers().stream()
@@ -208,7 +211,8 @@ public final class Control {
     for (final GamePlayer minor : data.getPlayerList().getPlayers()) {
       if (controlledBy(minor).isEmpty()
           || !attacker.isAtWar(minor)
-          || controller(data, minor).isPresent()) {
+          || controller(data, minor).isPresent()
+          || MinorAlignments.incorporated(data, minor)) {
         continue;
       }
       toGainControl(data, minor, attacker)

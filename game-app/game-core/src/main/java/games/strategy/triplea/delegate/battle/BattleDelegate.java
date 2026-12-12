@@ -36,6 +36,7 @@ import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.MinorAlignments;
 import games.strategy.triplea.delegate.PortAttacks;
 import games.strategy.triplea.delegate.RocketsFireHelper;
 import games.strategy.triplea.delegate.Screening;
@@ -249,7 +250,9 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       needToCheckDefendingPlanesCanLand = false;
     }
     AirPatrol.removeStranded(bridge);
-    // rule 4.5: the nations attacked come under Control at the end of the Combat Phase
+    // rules 4.5, 4.7: the nations attacked Align, or come under Control, at the end of the Combat
+    // Phase
+    MinorAlignments.afterCombat(bridge);
     Control.assign(bridge);
     super.end();
     needToInitialize = true;

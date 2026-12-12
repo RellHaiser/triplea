@@ -102,6 +102,11 @@ public class PlayerAttachment extends DefaultAttachment {
   // who gains Control of the player when it is attacked (Control): "Alliance:Major:Major..." for
   // an attacker of that Alliance
   private @Nullable List<String> controlledBy = null;
+  // with whom and when the player Aligns (MinorAlignments): "Major:condition:args..."
+  private @Nullable List<String> alignsWith = null;
+  // the place steps since a nation surrendered in which the player could Align nations of its
+  // choice (recorded by the game; MinorAlignments)
+  @Getter private int alignmentPhases = 0;
   // no Lend-lease while the player's income is below this
   @Getter private int lendLeaseMinimumIncome = 0;
   // "recipient:n": +n Supply Path range when delivering Lend-lease to the recipient
@@ -279,6 +284,35 @@ public class PlayerAttachment extends DefaultAttachment {
       controlledBy = new ArrayList<>();
     }
     controlledBy.add(value);
+  }
+
+  private void setAlignsWith(final String value) throws GameParseException {
+    final String[] parts = splitOnColon(value);
+    if (parts.length < 2
+        || (!parts[0].equals("*") && getData().getPlayerList().getPlayerId(parts[0]) == null)) {
+      throw new GameParseException(
+          "alignsWith must be Major:condition:args..., not " + value + thisErrorMsg());
+    }
+    if (alignsWith == null) {
+      alignsWith = new ArrayList<>();
+    }
+    alignsWith.add(value);
+  }
+
+  private void setAlignsWith(final List<String> value) {
+    alignsWith = value;
+  }
+
+  public List<String> getAlignsWith() {
+    return getListProperty(alignsWith);
+  }
+
+  private void resetAlignsWith() {
+    alignsWith = null;
+  }
+
+  private void setAlignmentPhases(final Integer value) {
+    alignmentPhases = value;
   }
 
   private void setControlledBy(final List<String> value) {
@@ -1021,6 +1055,20 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setSurrendersWithout,
                   this::getSurrendersWithout,
                   this::resetSurrendersWithout));
+      case "alignsWith" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAlignsWith,
+                  this::setAlignsWith,
+                  this::getAlignsWith,
+                  this::resetAlignsWith));
+      case "alignmentPhases" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setAlignmentPhases,
+                  this::getAlignmentPhases,
+                  () -> 0));
       case "controlledBy" ->
           Optional.of(
               MutableProperty.of(

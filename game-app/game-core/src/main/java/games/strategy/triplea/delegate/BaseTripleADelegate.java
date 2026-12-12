@@ -31,6 +31,7 @@ public abstract class BaseTripleADelegate extends AbstractDelegate {
       startBaseStepsFinished = true;
       triggerWhenTriggerAttachments(TriggerAttachment.BEFORE);
       Alignment.update(bridge);
+      MinorAlignments.atStepStart(bridge);
       TriggerAttachment.fireImmediateTriggers(bridge);
       Declarations.atSafePoint(bridge);
     }

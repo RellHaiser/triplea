@@ -70,6 +70,7 @@ import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Interdiction;
 import games.strategy.triplea.delegate.LendLease;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.MinorAlignments;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.NarrowCrossings;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
@@ -5420,6 +5421,11 @@ class Gw1936SmokeTest {
       final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
       // no other wars: the AI might plan for one of those instead
       data.getProperties().set("Use Politics", false);
+      // nor Poland Aligning with Great Britain (rule 4.7), which would give Germany easier targets
+      final PlayerAttachment poland =
+          PlayerAttachment.get(data.getPlayerList().getPlayerId("Poland"));
+      data.performChange(
+          ChangeFactory.attachmentPropertyChange(poland, new ArrayList<String>(), "alignsWith"));
       declareWar(data, germany, britain);
       for (final Territory t : data.getMap().getTerritories()) {
         data.performChange(
@@ -6297,9 +6303,9 @@ class Gw1936SmokeTest {
         .isEqualTo(12 - 5 - 2);
     assertThat(income(data, "USSR"))
         .as(
-            "Full Production, +3 Wartime Bonus Income for Moscow, Leningrad and Stalingrad, and"
-                + " +2 for Arctic Lend-lease")
-        .isEqualTo(46 + 3 + 2);
+            "Full Production, +3 Wartime Bonus Income for Moscow, Leningrad and Stalingrad, +2"
+                + " for Arctic Lend-lease, and Mongolia's land zones: it Aligns at war (rule 4.7)")
+        .isEqualTo(46 + 3 + 2 + 2);
     TriggerAttachment.fireImmediateTriggers(bridge);
     assertThat(PlayerAttachment.getIncomeShortfall(britain)).as("each only once").isEqualTo(11);
   }
@@ -7016,6 +7022,192 @@ class Gw1936SmokeTest {
     assertThat(SupplyPaths.friendly(data, poland, britain)).isTrue();
     data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
     assertThat(new MoveValidator(data, true).validateMove(over, britain).getError()).isNull();
+  }
+
+  /**
+   * Rules 4.5, 4.6: a controlled nation at war with the same Major Power as its controller Aligns
+   * at once (not Turkey); Poland Aligns with Great Britain once it is at war, unless controlled. An
+   * Aligned nation's land zones and units become the Major Power's.
+   */
+  @Test
+  void minorPowersAlignAtWar() {
+    final GameData data = alignData();
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer italy = player(britain, "Italy");
+    final GamePlayer greece = player(britain, "Greece");
+    final GamePlayer turkey = player(britain, "Turkey");
+    final IDelegateBridge bridge = bridge(data, britain, 0);
+    remote(bridge);
+    // "Had British Commonwealth and Italy been at war, Greece would have immediately Aligned with
+    // Italy."
+    relate(data, britain, italy, "War");
+    relate(data, britain, greece, "War");
+    relate(data, britain, turkey, "War");
+    data.getSequence().setRoundAndStep(1, "Combat", britain);
+    final List<Unit> greek = new ArrayList<>(territory(data, "Thessaly").getUnits());
+    assertThat(greek).isNotEmpty();
+    Control.assign(bridge);
+    final GamePlayer turkeysController = Control.controller(data, turkey).orElseThrow();
+    relate(data, britain, turkeysController, "War");
+    Alignment.update(bridge);
+    assertThat(MinorAlignments.incorporated(data, greece)).isTrue();
+    assertThat(territory(data, "Thessaly").getOwner()).isEqualTo(italy);
+    assertThat(greek).allMatch(u -> u.isOwnedBy(italy));
+    assertThat(greece.isAllied(italy)).isTrue();
+    assertThat(Control.controller(data, greece)).isEmpty();
+    assertThat(OriginalOwnerTracker.getOriginalOwner(territory(data, "Thessaly"))).contains(greece);
+    assertThat(MinorAlignments.incorporated(data, turkey)).as("Turkey never Aligns").isFalse();
+    assertThat(Control.controller(data, turkey)).contains(turkeysController);
+
+    // Poland, not controlled: as soon as Great Britain is at war with a Major Power
+    final GameData other = alignData();
+    final GamePlayer britain2 = other.getPlayerList().getPlayerId("Great_Britain");
+    final IDelegateBridge bridge2 = bridge(other, britain2, 0);
+    remote(bridge2);
+    relate(other, britain2, player(britain2, "Japan"), "War");
+    Alignment.update(bridge2);
+    assertThat(territory(other, "Warsaw").getOwner()).isEqualTo(britain2);
+    // controlled by Great Britain, it Aligns only at war with Poland's enemy
+    final GameData third = alignData();
+    final GamePlayer britain3 = third.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany3 = player(britain3, "Germany");
+    final IDelegateBridge german = bridge(third, germany3, 0);
+    remote(german);
+    relate(third, germany3, player(britain3, "Poland"), "War");
+    third.getSequence().setRoundAndStep(1, "Combat", germany3);
+    Control.assign(german);
+    relate(third, britain3, player(britain3, "Japan"), "War");
+    Alignment.update(german);
+    assertThat(territory(third, "Warsaw").getOwner().getName()).isEqualTo("Poland");
+    relate(third, britain3, germany3, "War");
+    Alignment.update(german);
+    assertThat(territory(third, "Warsaw").getOwner()).isEqualTo(britain3);
+  }
+
+  /**
+   * Rule 4.7: Bulgaria, Hungary and Romania Align with Germany when the USSR attacks them, and
+   * Sweden when the USSR attacks Sweden, Norway or Denmark, at the end of the Soviet Combat Phase,
+   * instead of coming under Control.
+   */
+  @Test
+  void minorPowersAlignWhenTheUssrAttacks() {
+    final GameData data = alignData();
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    final GamePlayer germany = player(ussr, "Germany");
+    final IDelegateBridge bridge = bridge(data, ussr, 0);
+    remote(bridge);
+    relate(data, ussr, player(ussr, "Hungary"), "War");
+    relate(data, ussr, player(ussr, "Norway"), "War");
+    data.getSequence().setRoundAndStep(1, "Combat", ussr);
+    MinorAlignments.afterCombat(bridge);
+    Control.assign(bridge);
+    assertThat(territory(data, "Hungary").getOwner()).isEqualTo(germany);
+    assertThat(territory(data, "Götaland").getOwner()).isEqualTo(germany);
+    assertThat(Control.controller(data, player(ussr, "Hungary"))).isEmpty();
+    assertThat(Control.controller(data, player(ussr, "Norway")))
+        .contains(player(ussr, "Great_Britain"));
+    assertThat(territory(data, "Bulgaria").getOwner().getName()).isEqualTo("Bulgaria");
+  }
+
+  /**
+   * Rule 4.7: after France has surrendered, Germany may Align one of Bulgaria, Hungary and Romania
+   * in each of its next three Place Units Phases; the others Align once it is at war with the USSR.
+   */
+  @Test
+  void germanyAlignsTheBalkansAfterFranceSurrenders() {
+    final GameData data = alignData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer ussr = player(germany, "USSR");
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    final Player remote = remote(bridge);
+    final List<List<String>> asked = new ArrayList<>();
+    when(remote.chooseAlignment(any(), any()))
+        .thenAnswer(
+            i -> {
+              final List<String> nations = i.getArgument(1);
+              asked.add(nations);
+              return asked.size() == 1 ? nations.indexOf("Hungary") : -1;
+            });
+    data.getSequence().setRoundAndStep(1, "Place Units", germany);
+    MinorAlignments.atStepStart(bridge);
+    relate(data, germany, ussr, "War");
+    Alignment.update(bridge);
+    assertThat(asked).as("France has not surrendered").isEmpty();
+    assertThat(territory(data, "Hungary").getOwner().getName()).isEqualTo("Hungary");
+
+    final GameData after = alignData();
+    final GamePlayer germany2 = after.getPlayerList().getPlayerId("Germany");
+    final IDelegateBridge bridge2 = bridge(after, germany2, 0);
+    final Player remote2 = remote(bridge2);
+    asked.clear();
+    when(remote2.chooseAlignment(any(), any()))
+        .thenAnswer(
+            i -> {
+              final List<String> nations = i.getArgument(1);
+              asked.add(nations);
+              return asked.size() == 1 ? nations.indexOf("Hungary") : -1;
+            });
+    relate(after, germany2, player(germany2, "France"), "War");
+    after.performChange(ChangeFactory.changeOwner(territory(after, "Paris"), germany2));
+    after.getSequence().setRoundAndStep(1, "Place Units", germany2);
+    for (int i = 0; i < 4; i++) {
+      MinorAlignments.atStepStart(bridge2);
+    }
+    assertThat(asked)
+        .containsExactly(
+            List.of("Bulgaria", "Hungary", "Romania"),
+            List.of("Bulgaria", "Romania"),
+            List.of("Bulgaria", "Romania"));
+    assertThat(territory(after, "Hungary").getOwner()).isEqualTo(germany2);
+    assertThat(PlayerAttachment.get(germany2).getAlignmentPhases()).isEqualTo(3);
+    relate(after, germany2, player(germany2, "USSR"), "War");
+    Alignment.update(bridge2);
+    assertThat(territory(after, "Bulgaria").getOwner()).isEqualTo(germany2);
+    assertThat(territory(after, "Central Romania").getOwner()).isEqualTo(germany2);
+  }
+
+  /**
+   * Rule 4.7: Iraq Aligns with Germany or Italy at the beginning of its Production Phase when one
+   * of its land units is next to a neutral or British-controlled Iraq; Siam with Japan in January
+   * 1939. The AI Aligns the nation that produces the most.
+   */
+  @Test
+  void minorPowersAlignAtTheBeginningOfAPlayerTurn() {
+    final GameData data = alignData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer italy = player(germany, "Italy");
+    final IDelegateBridge italian = bridge(data, italy, 0);
+    remote(italian);
+    create(data, territory(data, "Syria"), germany, "infantry", 1);
+    data.getSequence().setRoundAndStep(1, "Politics", italy);
+    MinorAlignments.atStepStart(italian);
+    assertThat(territory(data, "Northern Iraq").getOwner().getName()).isEqualTo("Iraq");
+    final IDelegateBridge german = bridge(data, germany, 0);
+    remote(german);
+    data.getSequence().setRoundAndStep(1, "Politics", germany);
+    MinorAlignments.atStepStart(german);
+    assertThat(territory(data, "Northern Iraq").getOwner()).isEqualTo(germany);
+    assertThat(territory(data, "Southern Iraq").getOwner()).isEqualTo(germany);
+
+    final GamePlayer japan = player(germany, "Japan");
+    final IDelegateBridge japanese = bridge(data, japan, 0);
+    remote(japanese);
+    data.getSequence().setRoundAndStep(5, "Politics", japan);
+    MinorAlignments.atStepStart(japanese);
+    assertThat(territory(data, "Siam").getOwner().getName()).isEqualTo("Siam");
+    data.getSequence().setRoundAndStep(6, "Politics", japan);
+    MinorAlignments.atStepStart(japanese);
+    assertThat(territory(data, "Siam").getOwner()).isEqualTo(japan);
+
+    assertThat(MinorAlignments.largest(data, List.of("Bulgaria", "Hungary", "Romania")))
+        .map(GamePlayer::getName)
+        .contains("Romania");
+  }
+
+  private static GameData alignData() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(MinorAlignments.inUse(data), "Alignment of Minor Powers only");
+    return data;
   }
 
   private static Player human(final GamePlayer player) {

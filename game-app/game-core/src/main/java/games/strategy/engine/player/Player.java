@@ -226,6 +226,14 @@ public interface Player extends IRemote {
   int chooseDeclarationOfWar(
       String question, List<String> options, @Nullable Territory zone, Collection<Unit> arriving);
 
+  /**
+   * Global War 1936 rule 4.7: which of these nations, if any, to Align with this player now.
+   *
+   * @return the index of the nation, or -1 for none.
+   */
+  @RemoteActionCode(32)
+  int chooseAlignment(String question, List<String> nations);
+
   @RemoteActionCode(7)
   Collection<Unit> getNumberOfFightersToMoveToNewCarrier(
       Collection<Unit> fightersThatCanBeMoved, Territory from);

@@ -60,8 +60,16 @@ public final class Alignment {
     return data.getAllianceTracker().getAllies(a).contains(b);
   }
 
-  /** Allies the players of each alliance that are at war with the same Major Power. */
+  /**
+   * Allies the players of each alliance that are at war with the same Major Power; then the Minor
+   * Powers that Align at once ({@link MinorAlignments#atOnce}).
+   */
   public static void update(final IDelegateBridge bridge) {
+    allyAtWar(bridge);
+    MinorAlignments.atOnce(bridge);
+  }
+
+  private static void allyAtWar(final IDelegateBridge bridge) {
     final GameData data = bridge.getData();
     final List<GamePlayer> players =
         data.getPlayerList().getPlayers().stream().filter(Alignment::aligns).toList();
@@ -102,7 +110,7 @@ public final class Alignment {
   }
 
   /** The game's own allied relationship type, or the default one. */
-  private static RelationshipType alliedType(final GameState data) {
+  static RelationshipType alliedType(final GameState data) {
     final Set<String> builtIn =
         Set.of(Constants.RELATIONSHIP_TYPE_SELF, Constants.RELATIONSHIP_TYPE_DEFAULT_ALLIED);
     return data.getRelationshipTypeList().getAllRelationshipTypes().stream()

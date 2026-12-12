@@ -45,6 +45,7 @@ import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.MinorAlignments;
 import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.battle.AirBattle;
@@ -173,6 +174,14 @@ public abstract class AbstractProAi extends AbstractAi {
    * actually being able to run properly. This method should take care of that.
    */
   protected abstract void prepareData(GameData data);
+
+  /** Aligns the nation whose land zones produce the most. */
+  @Override
+  public int chooseAlignment(final String question, final List<String> nations) {
+    return MinorAlignments.largest(getGameData(), nations)
+        .map(n -> nations.indexOf(n.getName()))
+        .orElse(-1);
+  }
 
   /**
    * Declares war on a nation whose units arrive where its own are, when that nation is already at

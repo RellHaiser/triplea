@@ -811,6 +811,34 @@ public class TripleAPlayer extends AbstractBasePlayer {
   }
 
   @Override
+  public int chooseAlignment(final String question, final List<String> nations) {
+    if (nations.isEmpty() || getPlayerBridge().isGameOver()) {
+      return -1;
+    }
+    final String title = "Alignment: " + getGamePlayer().getName();
+    return Interruptibles.awaitResult(
+            () ->
+                SwingAction.invokeAndWaitResult(
+                    () -> {
+                      final String none = "No Alignment";
+                      final List<String> choices = new ArrayList<>(nations);
+                      choices.add(none);
+                      final Object chosen =
+                          JOptionPane.showInputDialog(
+                              ui,
+                              question,
+                              title,
+                              JOptionPane.QUESTION_MESSAGE,
+                              null,
+                              choices.toArray(),
+                              none);
+                      return chosen == null ? -1 : nations.indexOf(chosen);
+                    }))
+        .result
+        .orElse(-1);
+  }
+
+  @Override
   public int chooseDeclarationOfWar(
       final String question,
       final List<String> options,

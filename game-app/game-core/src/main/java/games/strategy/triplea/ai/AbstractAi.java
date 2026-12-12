@@ -369,6 +369,12 @@ public abstract class AbstractAi extends AbstractBasePlayer {
     return false;
   }
 
+  /** Aligns no nation of its choice. */
+  @Override
+  public int chooseAlignment(final String question, final List<String> nations) {
+    return -1;
+  }
+
   /** Declines declarations of war asked about outside its own politics step. */
   @Override
   public int chooseDeclarationOfWar(
