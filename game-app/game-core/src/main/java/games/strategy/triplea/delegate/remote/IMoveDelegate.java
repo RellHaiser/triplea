@@ -37,6 +37,16 @@ public interface IMoveDelegate
   Optional<String> designate(Collection<Unit> units, EscortsAndRaiders.Role role);
 
   /**
+   * Declares that ships raid the named convoy lines in their sea zones this turn, the losses taken
+   * from the first line first; no lines: that they raid none ({@link
+   * games.strategy.triplea.delegate.ConvoyRaids}).
+   *
+   * @return an error message if one cannot, when none do; empty otherwise
+   */
+  @RemoteActionCode(21)
+  Optional<String> raidConvoys(Collection<Unit> units, List<String> lines);
+
+  /**
    * Get what air units must move before the end of the players turn.
    *
    * @param player referring player ID

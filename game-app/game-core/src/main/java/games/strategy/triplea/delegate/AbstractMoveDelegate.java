@@ -192,6 +192,11 @@ public abstract class AbstractMoveDelegate extends BaseTripleADelegate implement
     return Optional.of("Ships cannot be designated in this phase");
   }
 
+  @Override
+  public Optional<String> raidConvoys(final Collection<Unit> units, final List<String> lines) {
+    return Optional.of("Convoy raids cannot be declared in this phase");
+  }
+
   /** Add more PUs lost to a territory due to bombing, rockets, etc. */
   public abstract void pusLost(Territory t, int amt);
 

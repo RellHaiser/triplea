@@ -175,6 +175,9 @@ public final class EscortsAndRaiders {
       if (!unit.getUnitAttachment().isSurfaceWarship()) {
         return "Only surface warships can be escorts";
       }
+      if (ConvoyRaids.isRaiding(unit)) {
+        return "Ships that raid convoys cannot be escorts";
+      }
       return attackers.contains(unit) ? "Ships that attack cannot be escorts" : null;
     }
     if (!unit.getUnitAttachment().isCanBeRaider()) {
@@ -346,6 +349,25 @@ public final class EscortsAndRaiders {
     return false;
   }
 
+  /** The chance that {@code raider} wins the Battlecruiser die roll against {@code opponents}. */
+  public static double chanceToSlip(
+      final GameData data, final Unit raider, final Collection<Unit> opponents) {
+    final int lead = raiderBonus(data, raider) - opponentBonus(data, opponents);
+    int wins = 0;
+    int ties = 0;
+    for (int a = 0; a < data.getDiceSides(); a++) {
+      for (int b = 0; b < data.getDiceSides(); b++) {
+        if (a + lead > b) {
+          wins++;
+        } else if (a + lead == b) {
+          ties++;
+        }
+      }
+    }
+    // ties are rolled again
+    return (double) wins / (data.getDiceSides() * data.getDiceSides() - ties);
+  }
+
   private static int roll(
       final IDelegateBridge bridge, final GamePlayer player, final Territory where) {
     return bridge
@@ -411,7 +433,9 @@ public final class EscortsAndRaiders {
 
   private static List<Unit> attackers(final BattleTracker tracker, final Territory sea) {
     final IBattle battle = tracker.getPendingBattle(sea, BattleType.NORMAL);
-    return battle == null ? List.of() : List.copyOf(battle.getAttackingUnits());
+    return battle == null
+        ? List.of()
+        : CollectionUtils.getMatches(battle.getAttackingUnits(), u -> !ConvoyRaids.isRaiding(u));
   }
 
   /** The escorts in {@code sea} that protect what {@code sender} sends against {@code enemy}. */

@@ -12,6 +12,7 @@ import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.delegate.AbstractMoveDelegate.MoveType;
+import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.EditDelegate;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
@@ -25,6 +26,7 @@ import games.strategy.triplea.delegate.move.validation.MoveValidator;
 import games.strategy.triplea.delegate.remote.IMoveDelegate;
 import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.ui.AbstractMovePanel;
+import games.strategy.triplea.ui.ConvoyRaidsDialog;
 import games.strategy.triplea.ui.DefaultMapSelectionListener;
 import games.strategy.triplea.ui.EscortsAndRaidersDialog;
 import games.strategy.triplea.ui.MouseDetails;
@@ -1615,15 +1617,83 @@ public class MovePanel extends AbstractMovePanel {
 
   @Override
   protected List<Component> getAdditionalButtons() {
+    final List<Component> buttons = new ArrayList<>();
     try (GameData.Unlocker ignored = getData().acquireReadLock()) {
-      if (nonCombat || !EscortsAndRaiders.inUse(getData())) {
-        return List.of();
+      if (!nonCombat && EscortsAndRaiders.inUse(getData())) {
+        final JButton button = new JButton("Escorts and raiders...");
+        button.setToolTipText("Designate warships as escorts, and Battlecruisers as raiders");
+        button.addActionListener(e -> designateEscortsAndRaiders());
+        buttons.add(SwingComponents.leftBox(button));
+      }
+      if (!nonCombat && ConvoyRaids.inUse(getData())) {
+        final JButton button = new JButton("Convoy raids...");
+        button.setToolTipText("Raid enemy convoy lines with submarines and Battlecruisers");
+        button.addActionListener(e -> declareConvoyRaids());
+        buttons.add(SwingComponents.leftBox(button));
       }
     }
-    final JButton button = new JButton("Escorts and raiders...");
-    button.setToolTipText("Designate warships as escorts, and Battlecruisers as raiders");
-    button.addActionListener(e -> designateEscortsAndRaiders());
-    return List.of(SwingComponents.leftBox(button));
+    return buttons;
+  }
+
+  private void declareConvoyRaids() {
+    if (!getListening()) {
+      return;
+    }
+    cancelMove();
+    final List<ConvoyRaidsDialog.Option> options;
+    try (GameData.Unlocker ignored = getData().acquireReadLock()) {
+      options = convoyRaidOptions();
+    }
+    if (options.isEmpty()) {
+      JOptionPane.showMessageDialog(
+          getTopLevelAncestor(),
+          "You have no submarines or Battlecruisers on an open enemy convoy line.");
+      return;
+    }
+    final List<ConvoyRaidsDialog.Raid> raids =
+        ConvoyRaidsDialog.choose(getTopLevelAncestor(), options).orElse(List.of());
+    for (final ConvoyRaidsDialog.Raid raid : raids) {
+      ((IMoveDelegate) getRemoteDelegate())
+          .raidConvoys(raid.ships(), raid.lines())
+          .ifPresent(
+              error ->
+                  JOptionPane.showMessageDialog(
+                      getTopLevelAncestor(), error, "Convoy raids", JOptionPane.ERROR_MESSAGE));
+    }
+  }
+
+  /** The sea zones with convoy lines the player can raid, and its ships there that can. */
+  private List<ConvoyRaidsDialog.Option> convoyRaidOptions() {
+    final GameData data = getData();
+    final GamePlayer player = getCurrentPlayer();
+    final List<ConvoyRaidsDialog.Option> options = new ArrayList<>();
+    for (final Territory sea : data.getMap().getTerritories()) {
+      final Map<String, List<Unit>> ships = new LinkedHashMap<>();
+      sea.getMatches(u -> ConvoyRaids.shipError(data, player, u, sea) == null)
+          .forEach(
+              u -> ships.computeIfAbsent(u.getType().getName(), k -> new ArrayList<>()).add(u));
+      if (ships.isEmpty()) {
+        continue;
+      }
+      final List<ConvoyRaidsDialog.Line> lines =
+          ConvoyRaids.targets(data, player, sea).stream()
+              .map(
+                  line ->
+                      new ConvoyRaidsDialog.Line(
+                          line.name(),
+                          String.format(
+                              "%s (%s): %d of %d PUs left to take, defender +%d",
+                              line.name(),
+                              line.owner().getName(),
+                              ConvoyRaids.left(line),
+                              line.value(),
+                              ConvoyRaids.defenseBonus(data, player, sea, List.of(line)))))
+              .toList();
+      if (!lines.isEmpty()) {
+        options.add(new ConvoyRaidsDialog.Option(sea, ships, lines));
+      }
+    }
+    return options;
   }
 
   private void designateEscortsAndRaiders() {

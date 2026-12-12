@@ -246,6 +246,15 @@ public class UnitUtils {
       unitChange.add(
           ChangeFactory.unitPropertyChange(receivingUnit, true, Unit.PropertyName.ESCORT));
     }
+    if (!unitGivingAttributes.getConvoyRaid().isEmpty()) {
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(
+              receivingUnit, unitGivingAttributes.getConvoyRaid(), Unit.PropertyName.CONVOY_RAID));
+    }
+    if (unitGivingAttributes.isRaidedConvoy()) {
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(receivingUnit, true, Unit.PropertyName.RAIDED_CONVOY));
+    }
     if (unitGivingAttributes.getRaider() > 0) {
       unitChange.add(
           ChangeFactory.unitPropertyChange(

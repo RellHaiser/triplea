@@ -203,7 +203,7 @@ public final class ProPorts {
     return best;
   }
 
-  private static boolean isThreat(final GamePlayer player, final GamePlayer other) {
+  static boolean isThreat(final GamePlayer player, final GamePlayer other) {
     final GameData data = player.getData();
     if (data.getRelationshipTracker().isAtWar(player, other)) {
       return true;

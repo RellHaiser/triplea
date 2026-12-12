@@ -22,6 +22,7 @@ import games.strategy.triplea.ai.pro.simulate.ProDummyDelegateBridge;
 import games.strategy.triplea.ai.pro.simulate.ProSimulateTurnUtils;
 import games.strategy.triplea.ai.pro.util.ProBattleUtils;
 import games.strategy.triplea.ai.pro.util.ProCasualtyUtils;
+import games.strategy.triplea.ai.pro.util.ProConvoyRaids;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProEscorts;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
@@ -218,6 +219,8 @@ public abstract class AbstractProAi extends AbstractAi {
       } finally {
         isAttackingPorts = false;
       }
+      // and submarines and Battlecruisers left over raid convoys
+      ProConvoyRaids.raid(proData, calc, data, player, moveDel);
       // and ships that stay out of battle become escorts and raiders
       ProEscorts.designate(data, player, proData.getUnitValueMap(), moveDel);
       didCombatMove = true;

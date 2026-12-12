@@ -103,6 +103,7 @@ public class UndoableMove extends AbstractUndoableMove {
       units.forEach(u -> bridge.addChange(EscortsAndRaiders.clear(u)));
     }
     bridge.addChange(EscortsAndRaiders.undone(units));
+    bridge.addChange(ConvoyRaids.undone(data, units, route.getStart()));
     // clean up dependencies
     for (final UndoableMove other : dependencies) {
       other.dependents.remove(this);

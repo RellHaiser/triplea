@@ -8,6 +8,7 @@ import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.ConvoyLines;
+import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
@@ -149,6 +150,7 @@ public class TerritoryDetailPanel extends JPanel {
         convoyLines(territory)
             + inPort(territory)
             + escortsAndRaiders(territory)
+            + convoyRaiders(territory)
             + frame.getAdditionalTerritoryDetails().computeAdditionalText(territory);
     final Optional<TerritoryAttachment> optionalTerritoryAttachment =
         TerritoryAttachment.get(territory);
@@ -202,6 +204,7 @@ public class TerritoryDetailPanel extends JPanel {
             .append(line.owner().getName())
             .append("): ")
             .append(line.value())
+            .append(ConvoyRaids.lost(line) > 0 ? ", lost " + ConvoyRaids.lost(line) : "")
             .append(line.isOpen() ? "" : ", closed")
             .append("<br>");
       }
@@ -232,6 +235,29 @@ public class TerritoryDetailPanel extends JPanel {
                 .map(e -> e.getValue() + " " + e.getKey())
                 .collect(Collectors.joining(", "))
             + "<br>";
+  }
+
+  /** The ships that raid convoys in a sea zone, e.g. "Germany raids convoys: 2 submarine". */
+  private String convoyRaiders(final Territory territory) {
+    final Map<String, Integer> ships = new TreeMap<>();
+    try (GameData.Unlocker ignored = gameData.acquireReadLock()) {
+      for (final Unit u : territory.getUnits()) {
+        if (ConvoyRaids.isRaiding(u) || u.isRaidedConvoy()) {
+          ships.merge(
+              u.getOwner().getName()
+                  + (ConvoyRaids.isRaiding(u)
+                      ? " raids " + String.join(", ", u.getConvoyRaid())
+                      : " raided convoys last turn")
+                  + ": %d "
+                  + u.getType().getName(),
+              1,
+              Integer::sum);
+        }
+      }
+    }
+    return ships.entrySet().stream()
+        .map(e -> String.format(e.getKey(), e.getValue()) + "<br>")
+        .collect(Collectors.joining());
   }
 
   /** The escorts and raiders in a sea zone, e.g. "British escorts: 2 destroyer". */

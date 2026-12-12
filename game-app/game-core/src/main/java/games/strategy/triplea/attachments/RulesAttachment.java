@@ -22,6 +22,7 @@ import games.strategy.engine.posted.game.pbem.PbemMessagePoster;
 import games.strategy.engine.random.IRandomStats.DiceType;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
+import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.TechAdvance;
 import games.strategy.triplea.delegate.TechTracker;
@@ -65,6 +66,9 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
   private int atWarCount = -1;
   // condition for having declared war (through a political action) on any of these players
   private @Nullable Set<GamePlayer> declaredWarOn = null;
+  // no enemy that raided convoys on its last turn is on an open convoy line of these players
+  // (ConvoyRaids)
+  private @Nullable Set<GamePlayer> noConvoyRaiders = null;
   // condition for having destroyed at least X enemy non-neutral TUV (total unit value) [according
   // to
   // the prices the defender pays for the units]
@@ -586,6 +590,30 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
     declaredWarOn = null;
   }
 
+  private void setNoConvoyRaiders(final String value) throws GameParseException {
+    noConvoyRaiders = new HashSet<>();
+    for (final String name : splitOnColon(value)) {
+      noConvoyRaiders.add(
+          getPlayerByName(name)
+              .orElseThrow(
+                  () ->
+                      new GameParseException(
+                          "noConvoyRaiders: no player called " + name + thisErrorMsg())));
+    }
+  }
+
+  private void setNoConvoyRaiders(final Set<GamePlayer> value) {
+    noConvoyRaiders = value;
+  }
+
+  private Set<GamePlayer> getNoConvoyRaiders() {
+    return getSetProperty(noConvoyRaiders);
+  }
+
+  private void resetNoConvoyRaiders() {
+    noConvoyRaiders = null;
+  }
+
   private Set<GamePlayer> getAtWarPlayers() {
     return getSetProperty(atWarPlayers);
   }
@@ -673,6 +701,7 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
             && getIsAI() == null
             && (atWarPlayers == null || atWarPlayers.isEmpty())
             && (declaredWarOn == null || declaredWarOn.isEmpty())
+            && (noConvoyRaiders == null || noConvoyRaiders.isEmpty())
             && (techs == null || techs.isEmpty())
             && (relationship == null || relationship.isEmpty())
             && destroyedTuv == null
@@ -878,6 +907,10 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
                   p ->
                       PlayerAttachment.getDeclaredWarOn(p).stream()
                           .anyMatch(getDeclaredWarOn()::contains));
+    }
+    // check for convoy raiders
+    if (objectiveMet && !getNoConvoyRaiders().isEmpty()) {
+      objectiveMet = !ConvoyRaids.hasRaiders(data, playerAttachedTo, getNoConvoyRaiders());
     }
     // check for techs
     if (objectiveMet && !getTechs().isEmpty()) {
@@ -1252,6 +1285,13 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
                   this::getAtWarPlayers,
                   this::resetAtWarPlayers));
       case "atWarCount" -> Optional.of(MutableProperty.ofReadOnly(this::getAtWarCount));
+      case "noConvoyRaiders" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setNoConvoyRaiders,
+                  this::setNoConvoyRaiders,
+                  this::getNoConvoyRaiders,
+                  this::resetNoConvoyRaiders));
       case "declaredWarOn" ->
           Optional.of(
               MutableProperty.of(

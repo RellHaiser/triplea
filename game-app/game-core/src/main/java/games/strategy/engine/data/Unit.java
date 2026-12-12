@@ -70,6 +70,8 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
     SKELETON_CREW("skeletonCrew"),
     ESCORT("escort"),
     RAIDER("raider"),
+    CONVOY_RAID("convoyRaid"),
+    RAIDED_CONVOY("raidedConvoy"),
     ;
 
     private final String value;
@@ -167,6 +169,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
   @Getter private boolean escort = false;
   // this ship is designated as a raider (EscortsAndRaiders): 0 no, 1 and has not moved since, 2 yes
   @Getter private int raider = 0;
+  // the names of the convoy lines this ship is to raid this turn (ConvoyRaids)
+  private @Nullable List<String> convoyRaid = null;
+  // this ship raided convoys on its owner's last turn (ConvoyRaids)
+  @Getter private boolean raidedConvoy = false;
 
   /**
    * Replaces where new units get their ids; null restores random ids. Ids decide the iteration
@@ -399,6 +405,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
                             MutableProperty.ofSimple(this::setSkeletonCrew, this::getSkeletonCrew);
                         case ESCORT -> MutableProperty.ofSimple(this::setEscort, this::isEscort);
                         case RAIDER -> MutableProperty.ofSimple(this::setRaider, this::getRaider);
+                        case CONVOY_RAID ->
+                            MutableProperty.ofSimple(this::setConvoyRaid, this::getConvoyRaid);
+                        case RAIDED_CONVOY ->
+                            MutableProperty.ofSimple(this::setRaidedConvoy, this::isRaidedConvoy);
                       });
     };
   }
@@ -530,6 +540,18 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
 
   private void setRaider(final int value) {
     raider = value;
+  }
+
+  public List<String> getConvoyRaid() {
+    return convoyRaid == null ? List.of() : convoyRaid;
+  }
+
+  private void setConvoyRaid(final @Nullable List<String> value) {
+    convoyRaid = value == null || value.isEmpty() ? null : List.copyOf(value);
+  }
+
+  private void setRaidedConvoy(final boolean value) {
+    raidedConvoy = value;
   }
 
   private void setProductionLimit(final int value) {

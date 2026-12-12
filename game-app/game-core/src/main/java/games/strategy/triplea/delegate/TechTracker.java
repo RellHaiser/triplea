@@ -12,6 +12,7 @@ import games.strategy.triplea.attachments.TechAbilityAttachment;
 import games.strategy.triplea.attachments.TechAttachment;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -191,6 +192,50 @@ public class TechTracker {
         .filter(Objects::nonNull)
         .mapToInt(TechAbilityAttachment::getRaiderRollBonus)
         .sum();
+  }
+
+  /** Added to the convoy rolls of the player's raiding ships (see ConvoyRaids). */
+  public int getConvoyRaidBonus(GamePlayer player) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(TechAbilityAttachment::getConvoyRaidBonus)
+        .sum();
+  }
+
+  /** Added for its submarines when more than one raids in a sea zone (see ConvoyRaids). */
+  public int getConvoyWolfpackBonus(GamePlayer player) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(TechAbilityAttachment::getConvoyWolfpackBonus)
+        .sum();
+  }
+
+  /** The player's roll against each submarine raiding its lines, or 0 (see ConvoyRaids). */
+  public int getConvoyDefenseRoll(GamePlayer player) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(TechAbilityAttachment::getConvoyDefenseRoll)
+        .sum();
+  }
+
+  /**
+   * Added to the convoy rolls against raids on the players' convoy lines, each technology once (see
+   * ConvoyRaids).
+   */
+  public int getConvoyDefenseBonus(Collection<GamePlayer> players) {
+    final Map<String, Integer> bonuses = new HashMap<>();
+    for (final GamePlayer player : players) {
+      for (final TechAdvance advance : getCurrentTechAdvances(player)) {
+        final TechAbilityAttachment taa = TechAbilityAttachment.get(advance);
+        if (taa != null) {
+          bonuses.put(advance.getName(), taa.getConvoyDefenseBonus());
+        }
+      }
+    }
+    return bonuses.values().stream().mapToInt(Integer::intValue).sum();
   }
 
   /** More sea zones the player's Supply Paths cross from each naval facility. */

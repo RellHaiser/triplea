@@ -29,6 +29,7 @@ import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.BaseTripleADelegate;
+import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PortAttacks;
@@ -166,6 +167,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
 
   @Override
   public void end() {
+    // after the battles, which may have sunk the convoys' escorts
+    ConvoyRaids.resolve(bridge, player);
     if (needToRecordBattleStatistics) {
       getBattleTracker().sendBattleRecordsToGameData(bridge);
       needToRecordBattleStatistics = false;
@@ -316,6 +319,22 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     return battleTracker.getBattleListingFromPendingBattles();
   }
 
+  private static void cancelWithoutFighting(
+      final BattleTracker battleTracker, final IDelegateBridge bridge, final IBattle battle) {
+    battleTracker
+        .getBattleRecords()
+        .addResultToBattle(
+            bridge.getGamePlayer(),
+            battle.getBattleId(),
+            null,
+            0,
+            0,
+            BattleRecord.BattleResultDescription.NO_BATTLE,
+            new BattleResults(battle, WhoWon.NOT_FINISHED, bridge.getData()));
+    battle.cancelBattle(bridge);
+    battleTracker.removeBattle(battle, bridge.getData());
+  }
+
   /** Add bombardment units to battles. */
   @VisibleForTesting
   public void addBombardmentSources() {
@@ -324,7 +343,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     final Predicate<Unit> ownedAndCanBombard =
         Matches.unitCanBombard(attacker)
             .and(Matches.unitIsOwnedBy(attacker))
-            .and(u -> !u.isEscort());
+            .and(u -> !u.isEscort() && !ConvoyRaids.isRaiding(u));
     final Map<Territory, Collection<IBattle>> adjBombardment = getPossibleBombardingTerritories();
     for (final Territory t : adjBombardment.keySet()) {
       if (!battleTracker.hasPendingNonBombingBattle(t)) {
@@ -515,6 +534,11 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       final boolean engagement = Engagement.inUse(data, territory);
       if (engagement) {
         attackingUnits = Engagement.attackers(battleTracker, territory, attackingUnits);
+        final IBattle pending = battleTracker.getPendingBattle(territory, BattleType.NORMAL);
+        if (pending instanceof MustFightBattle && pending.getAttackingUnits().isEmpty()) {
+          // all that moved in raid convoys instead
+          cancelWithoutFighting(battleTracker, bridge, pending);
+        }
       }
       if (attackingUnits.stream().allMatch(Matches.unitIsInfrastructure())) {
         continue;
@@ -566,18 +590,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       }
       if (engagement && battle instanceof MustFightBattle mustFight) {
         if (Engagement.settle(bridge, mustFight)) {
-          battleTracker
-              .getBattleRecords()
-              .addResultToBattle(
-                  player,
-                  battle.getBattleId(),
-                  null,
-                  0,
-                  0,
-                  BattleRecord.BattleResultDescription.NO_BATTLE,
-                  new BattleResults(battle, WhoWon.NOT_FINISHED, data));
-          battle.cancelBattle(bridge);
-          battleTracker.removeBattle(battle, data);
+          cancelWithoutFighting(battleTracker, bridge, battle);
           continue;
         }
         enemyUnits.removeAll(mustFight.getNotEngaged());

@@ -22,6 +22,7 @@ import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
+import games.strategy.triplea.ai.pro.util.ProConvoyRaids;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProEscorts;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
@@ -44,6 +45,7 @@ import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.ConvoyLines;
+import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.Diplomacy;
 import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
@@ -255,6 +257,24 @@ class Gw1936SmokeTest {
         .count();
   }
 
+  /** What convoy raids took, e.g. "Great_Britain loses 3 PUs from the Atlantic Line". */
+  private static Map<String, Integer> convoyLosses(final GameData data) {
+    final Map<String, Integer> losses = new java.util.TreeMap<>();
+    final java.util.regex.Pattern loss =
+        java.util.regex.Pattern.compile("(\\w+) loses (\\d+) PUs from the .*");
+    Collections.list(((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+        .forEach(
+            n -> {
+              final java.util.regex.Matcher m = loss.matcher(n.toString());
+              if (m.matches()) {
+                losses.merge(m.group(1), Integer.parseInt(m.group(2)), Integer::sum);
+              } else if (n.toString().startsWith("Sunk: ")) {
+                losses.merge("submarines sunk (times)", 1, Integer::sum);
+              }
+            });
+    return losses;
+  }
+
   private static void logSummary(final GameData data) {
     // upgrades used (rule 8.4): the place step's "... used in <territory>" events
     log.info("GW1936 summary: {} upgrade placements", events(data, " used in "));
@@ -278,6 +298,11 @@ class Gw1936SmokeTest {
         events(data, " designated as raiders"),
         events(data, " taken off escort or raider designation"),
         events(data, " meets escorts or raiders in "));
+    log.info(
+        "GW1936 summary: {} convoy raids declared, {} made: {}",
+        events(data, " will raid convoys in "),
+        events(data, " raids convoys in "),
+        convoyLosses(data));
     final List<GamePlayer> players = data.getPlayerList().getPlayers();
     for (int i = 0; i < players.size(); i++) {
       for (int j = i + 1; j < players.size(); j++) {
@@ -4070,6 +4095,288 @@ class Gw1936SmokeTest {
     ProEscorts.clear(data, britain, moves);
     assertThat(destroyers).noneMatch(Unit::isEscort);
     assertThat(EscortsAndRaiders.isRaider(battlecruiser)).isFalse();
+  }
+
+  /**
+   * Rule 10.9's first example, in A44: an Advanced Submarine rolls 6 + 4 against 1, and Great
+   * Britain loses 9 IPP, from the lines in the attacker's order. The lines lose no more than their
+   * values (15) until the end of Great Britain's turn. The British Convoys bonus is off while the
+   * raider is there.
+   */
+  @Test
+  void convoyRaidsTakeIncome() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(ConvoyRaids.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final Territory a44 = emptySea(data, "A44");
+    final List<Unit> submarine = create(data, a44, germany, "advanced_submarine", 1);
+    final List<Unit> destroyer = create(data, a44, germany, "destroyer", 1);
+    final List<String> lines = List.of("Mediterranean Line", "West African Line", "Atlantic Line");
+
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    remote(bridge);
+    diceByPlayer(bridge, germany, 5, 0);
+    final MoveDelegate moves = combatMove(data, bridge, germany);
+    assertThat(moves.raidConvoys(submarine, lines)).as("at peace").isPresent();
+    declareWar(data, germany, britain);
+    final int bonus = bonus(data, britain);
+    assertThat(moves.raidConvoys(destroyer, lines)).as("a destroyer").isPresent();
+    assertThat(moves.raidConvoys(submarine, List.of("East Asian Line"))).isPresent();
+    assertThat(moves.raidConvoys(submarine, lines)).isEmpty();
+    assertThat(submarine.get(0).getConvoyRaid()).isEqualTo(lines);
+    assertThat(moves.raidConvoys(submarine, List.of())).isEmpty();
+    assertThat(ConvoyRaids.isRaiding(submarine.get(0))).isFalse();
+    assertThat(moves.raidConvoys(submarine, lines)).isEmpty();
+
+    final int pus = britain.getResources().getQuantity(Constants.PUS);
+    final int enough = 40;
+    data.performChange(
+        ChangeFactory.changeResourcesChange(
+            britain, data.getResourceList().getResourceOrThrow(Constants.PUS), enough - pus));
+    final Supplier<List<Integer>> lost =
+        () ->
+            lines.stream()
+                .map(
+                    name ->
+                        ConvoyLines.in(data, a44).stream()
+                            .filter(l -> l.name().equals(name))
+                            .mapToInt(ConvoyRaids::lost)
+                            .sum())
+                .toList();
+    makeRaids(data, bridge, germany);
+    assertThat(britain.getResources().getQuantity(Constants.PUS)).isEqualTo(enough - 9);
+    assertThat(lost.get()).containsExactly(6, 3, 0);
+    assertThat(ConvoyRaids.isRaiding(submarine.get(0))).isFalse();
+    assertThat(bonus(data, britain)).as("the British Convoys bonus").isEqualTo(bonus - 2);
+
+    // again before Great Britain's turn is over: only 6 are left
+    final MoveDelegate again = combatMove(data, bridge, germany);
+    assertThat(bonus(data, britain)).as("a raid is over next turn").isEqualTo(bonus);
+    assertThat(again.raidConvoys(submarine, lines)).isEmpty();
+    makeRaids(data, bridge, germany);
+    assertThat(britain.getResources().getQuantity(Constants.PUS)).isEqualTo(enough - 15);
+    assertThat(lost.get()).containsExactly(6, 3, 6);
+
+    final EndTurnDelegate endTurn = new EndTurnDelegate();
+    endTurn.initialize("endTurn", "endTurn");
+    data.getSequence().setRoundAndStep(1, "Collect Income", britain);
+    final IDelegateBridge british = bridge(data, britain, 0);
+    remote(british);
+    endTurn.setDelegateBridgeAndPlayer(british);
+    endTurn.start();
+    endTurn.end();
+    assertThat(lost.get()).containsExactly(0, 0, 0);
+
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Southern England"), germany));
+    assertThat(ConvoyRaids.targets(data, germany, a44))
+        .as("the Atlantic Line is closed")
+        .extracting(ConvoyLines.Line::name)
+        .containsExactlyInAnyOrder("Mediterranean Line", "West African Line");
+  }
+
+  /**
+   * Rule 10.9's modifiers: Radar for both sides, Advanced Submarines for a wolfpack, and for the
+   * defender Anti-submarine Warfare, Long-range Aircraft and each escort; a technology counts once
+   * when the lines of several nations are raided together.
+   */
+  @Test
+  void convoyRollModifiers() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(ConvoyRaids.inUse(data), "the full map only");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+    final GamePlayer anzac = data.getPlayerList().getPlayerId("ANZAC");
+    final GamePlayer fec = data.getPlayerList().getPlayerId("FEC");
+    List.of(usa, anzac, fec).forEach(p -> declareWar(data, japan, p));
+    final Territory p50 = emptySea(data, "P50");
+    final Unit submarine = create(data, p50, japan, "submarine", 1).get(0);
+    final Unit battlecruiser = create(data, p50, japan, "battlecruiser", 1).get(0);
+    assertThat(ConvoyRaids.attackBonus(data, submarine, 2)).isEqualTo(2);
+    assertThat(ConvoyRaids.attackBonus(data, battlecruiser, 2)).isEqualTo(2);
+    addTechnology(data, japan, "Radar");
+    addTechnology(data, japan, "Advanced Submarines");
+    assertThat(ConvoyRaids.attackBonus(data, submarine, 1)).isEqualTo(3);
+    assertThat(ConvoyRaids.attackBonus(data, submarine, 2)).isEqualTo(4);
+    assertThat(ConvoyRaids.attackBonus(data, battlecruiser, 2)).isEqualTo(3);
+
+    final List<ConvoyLines.Line> lines = ConvoyRaids.targets(data, japan, p50);
+    assertThat(lines).extracting(ConvoyLines.Line::owner).contains(usa, anzac, fec);
+    final List<ConvoyLines.Line> american =
+        lines.stream().filter(l -> l.owner().equals(usa)).toList();
+    assertThat(ConvoyRaids.defenseBonus(data, japan, p50, lines)).isZero();
+    addTechnology(data, usa, "Radar");
+    addTechnology(data, anzac, "Radar");
+    assertThat(ConvoyRaids.defenseBonus(data, japan, p50, lines)).as("Radar once").isEqualTo(1);
+    addTechnology(data, anzac, "Long-range Aircraft");
+    assertThat(ConvoyRaids.defenseBonus(data, japan, p50, lines)).isEqualTo(2);
+    assertThat(ConvoyRaids.defenseBonus(data, japan, p50, american)).isEqualTo(1);
+    assertThat(ConvoyRaids.defenseRoll(data, american)).isZero();
+    addTechnology(data, usa, "Anti-Submarine Warfare");
+    assertThat(ConvoyRaids.defenseBonus(data, japan, p50, american)).isEqualTo(2);
+    assertThat(ConvoyRaids.defenseRoll(data, american)).isEqualTo(2);
+    create(data, p50, usa, "destroyer", 1);
+    assertThat(ConvoyRaids.defenseBonus(data, japan, p50, american)).as("no escort").isEqualTo(2);
+    final Unit escort = create(data, p50, usa, "destroyer", 1).get(0);
+    data.performChange(ChangeFactory.unitPropertyChange(escort, true, Unit.PropertyName.ESCORT));
+    assertThat(ConvoyRaids.defenseBonus(data, japan, p50, american)).isEqualTo(3);
+  }
+
+  /**
+   * Rule 10.9: after the raids each escort rolls once against the raiding submarines, and
+   * Anti-submarine Warfare once against each of them; nothing rolls against Battlecruisers.
+   */
+  @Test
+  void convoysAreDefendedAgainstSubmarines() {
+    for (final boolean technology : List.of(false, true)) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(ConvoyRaids.inUse(data), "the full map only");
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+      declareWar(data, germany, britain);
+      final Territory a19 = emptySea(data, "A19");
+      final List<Unit> raiders = create(data, a19, germany, "battlecruiser", 1);
+      final Unit advanced = create(data, a19, germany, "advanced_submarine", 1).get(0);
+      final Unit submarine = create(data, a19, germany, "submarine", 1).get(0);
+      raiders.addAll(List.of(submarine, advanced));
+      if (technology) {
+        addTechnology(data, britain, "Anti-Submarine Warfare");
+      } else {
+        final Unit escort = create(data, a19, britain, "destroyer", 1).get(0);
+        data.performChange(
+            ChangeFactory.unitPropertyChange(escort, true, Unit.PropertyName.ESCORT));
+      }
+      final IDelegateBridge bridge = bridge(data, germany, 0);
+      remote(bridge);
+      final MoveDelegate moves = combatMove(data, bridge, germany);
+      assertThat(moves.raidConvoys(raiders, List.of("Europe-America Line"))).isEmpty();
+      makeRaids(data, bridge, germany);
+      assertThat(a19.getMatches(Matches.unitIsOwnedBy(germany)))
+          .as(technology ? "one roll for each submarine" : "the escort sinks the weaker one")
+          .containsExactlyInAnyOrderElementsOf(
+              technology ? raiders.subList(0, 1) : List.of(raiders.get(0), advanced));
+    }
+  }
+
+  /**
+   * Raiding submarines fight in no battle, even where they moved in on enemy ships; a Battlecruiser
+   * that moved in attacks instead. Moving or undoing a move takes a declared raid back.
+   */
+  @Test
+  void convoyRaidersStayOutOfBattle() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(ConvoyRaids.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    declareWar(data, germany, britain);
+    final Territory a18 = emptySea(data, "A18");
+    final Territory a19 = emptySea(data, "A19");
+    final List<Unit> submarine = create(data, a18, germany, "submarine", 1);
+    final List<Unit> battlecruiser = create(data, a18, germany, "battlecruiser", 1);
+    final Unit destroyer = create(data, a19, britain, "destroyer", 1).get(0);
+    final List<String> line = List.of("Europe-America Line");
+
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    final Player remote = remote(bridge);
+    when(remote.selectAttackUnits(any())).thenReturn(true);
+    when(remote.selectAttackSubs(any())).thenReturn(true);
+    final MoveDelegate moves = combatMove(data, bridge, germany);
+    final Route route = new Route(a18, a19);
+    assertThat(moves.raidConvoys(submarine, line)).isEmpty();
+    assertThat(moves.performMove(new MoveDescription(submarine, route))).isEmpty();
+    assertThat(ConvoyRaids.isRaiding(submarine.get(0))).as("it moved away").isFalse();
+    assertThat(moves.performMove(new MoveDescription(battlecruiser, route))).isEmpty();
+    assertThat(moves.raidConvoys(battlecruiser, line)).as("it attacks").isPresent();
+    assertThat(moves.undoMove(1)).isNull();
+    assertThat(moves.raidConvoys(submarine, line)).isEmpty();
+
+    final int pus = britain.getResources().getQuantity(Constants.PUS);
+    diceByPlayer(bridge, germany, 5, 0);
+    fightAt(data, bridge, germany, a19);
+    assertThat(a19.getUnits()).containsExactlyInAnyOrder(submarine.get(0), destroyer);
+    data.getBattleDelegate().end();
+    assertThat(britain.getResources().getQuantity(Constants.PUS))
+        .as("6 + 2 against 1, but the line is worth 5")
+        .isEqualTo(pus - Math.min(5, pus));
+  }
+
+  /** The AI moves a submarine to the convoy line nearby and raids it; a Battlecruiser raids too. */
+  @Test
+  void aiRaidsConvoys() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(ConvoyRaids.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    // nothing about that could sink them, and money to lose
+    for (final Territory t : data.getMap().getTerritories()) {
+      data.performChange(
+          ChangeFactory.removeUnits(t, t.getMatches(Matches.unitIsSea().or(Matches.unitIsAir()))));
+    }
+    data.performChange(
+        ChangeFactory.changeResourcesChange(
+            britain, data.getResourceList().getResourceOrThrow(Constants.PUS), 40));
+    final Unit submarine = create(data, territory(data, "A46"), germany, "submarine", 1).get(0);
+    final Unit battlecruiser =
+        create(data, territory(data, "A46"), germany, "battlecruiser", 1).get(0);
+
+    final ConcurrentBattleCalculator battles = new ConcurrentBattleCalculator();
+    battles.setGameData(data).join();
+    final ProOddsCalculator calc = new ProOddsCalculator(battles);
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    remote(bridge);
+    for (final boolean war : List.of(false, true)) {
+      if (war) {
+        declareWar(data, germany, britain);
+      }
+      final ProData proData = new ProData();
+      proData.initializeSimulation(null, data, germany);
+      final MoveDelegate moves = combatMove(data, bridge, germany);
+      ProConvoyRaids.raid(proData, calc, data, germany, moves);
+      assertThat(List.of(submarine, battlecruiser))
+          .allMatch(u -> ConvoyRaids.isRaiding(u) == war, "raiding: " + war);
+    }
+    assertThat(territory(data, "A44").getUnits())
+        .as("the richest sea zone")
+        .contains(submarine, battlecruiser);
+    assertThat(EscortsAndRaiders.isRaider(battlecruiser)).isTrue();
+  }
+
+  /** {@code name} without the units that start there. */
+  private static Territory emptySea(final GameData data, final String name) {
+    final Territory sea = territory(data, name);
+    data.performChange(ChangeFactory.removeUnits(sea, List.copyOf(sea.getUnits())));
+    return sea;
+  }
+
+  private static void addTechnology(
+      final GameData data, final GamePlayer player, final String name) {
+    TechTracker.addAdvance(
+        player,
+        bridge(data, player, 0),
+        TechAdvance.getTechAdvances(data.getTechnologyFrontier()).stream()
+            .filter(a -> a.getName().equals(name))
+            .findFirst()
+            .orElseThrow());
+  }
+
+  /** Starts {@code player}'s combat movement. */
+  private static MoveDelegate combatMove(
+      final GameData data, final IDelegateBridge bridge, final GamePlayer player) {
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    data.getSequence().setRoundAndStep(1, "Combat Move", player);
+    moves.setDelegateBridgeAndPlayer(bridge);
+    moves.start();
+    return moves;
+  }
+
+  /** {@code player}'s combat, with nothing but convoy raids. */
+  private static void makeRaids(
+      final GameData data, final IDelegateBridge bridge, final GamePlayer player) {
+    data.getMoveDelegate().end();
+    data.getSequence().setRoundAndStep(1, "Combat", player);
+    data.getBattleDelegate().setDelegateBridgeAndPlayer(bridge);
+    data.getBattleDelegate().start();
+    data.getBattleDelegate().end();
   }
 
   /** Starts {@code player}'s combat and fights the battle in {@code sea}, if there is one. */

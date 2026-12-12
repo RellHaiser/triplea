@@ -8,6 +8,7 @@ import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.ConvoyLines;
+import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.EscortsAndRaiders.Role;
 import games.strategy.triplea.delegate.InPort;
@@ -71,6 +72,9 @@ public final class ProEscorts {
           sea.getMatches(Matches.isUnitAllied(player).and(Matches.unitIsSea()));
       if (friends.size() == 1) {
         final Unit ship = friends.get(0);
+        if (EscortsAndRaiders.isRaider(ship)) {
+          continue;
+        }
         if (ship.getUnitAttachment().isCanBeRaider()
             && (ship.hasMoved() || InPort.ports(data, player, ship, sea).isEmpty())) {
           designate(moveDel, friends, Role.RAIDER);
@@ -87,7 +91,7 @@ public final class ProEscorts {
       final List<Unit> escorts =
           friends.stream()
               .filter(u -> u.isOwnedBy(player) && warship.test(u))
-              .filter(u -> EscortsAndRaiders.role(u) == Role.NONE)
+              .filter(u -> EscortsAndRaiders.role(u) == Role.NONE && !ConvoyRaids.isRaiding(u))
               .sorted(Comparator.comparingInt(u -> values.getInt(u.getType())))
               .limit(Math.max(0, wanted))
               .toList();
@@ -100,7 +104,9 @@ public final class ProEscorts {
     return ConvoyLines.in(data, sea).stream()
         .anyMatch(
             line ->
-                line.isOpen() && (line.owner().equals(player) || line.owner().isAllied(player)));
+                line.isOpen()
+                    && line.value() > 0
+                    && (line.owner().equals(player) || line.owner().isAllied(player)));
   }
 
   private static boolean hasSubmarinesNear(

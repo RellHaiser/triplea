@@ -6,6 +6,7 @@ import games.strategy.engine.data.GameStep;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.delegate.IDelegateBridge;
+import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.EscortsAndRaiders.Role;
 import games.strategy.triplea.delegate.Matches;
@@ -24,7 +25,8 @@ import org.triplea.java.collections.CollectionUtils;
  * and "Sharing Sea Zones"), settled when the battles are set up, at the start of combat:
  *
  * <ul>
- *   <li>Escorts do not attack, and a raider does not join other units' attacks.
+ *   <li>Escorts and ships that raid convoys ({@link ConvoyRaids}) do not attack, and a raider does
+ *       not join other units' attacks.
  *   <li>Units that share a sea zone with enemies, where none moved in to attack, fight only if
  *       their owner chooses to. After unloading troops into combat from there they must.
  *   <li>The attacker chooses whether to engage the escorts, all or none, and each raider. An
@@ -39,7 +41,7 @@ import org.triplea.java.collections.CollectionUtils;
 final class Engagement {
 
   static boolean inUse(final GameData data, final Territory t) {
-    return t.isWater() && EscortsAndRaiders.inUse(data);
+    return t.isWater() && (EscortsAndRaiders.inUse(data) || ConvoyRaids.inUse(data));
   }
 
   /** Whether combat is being set up, rather than a change of relations in another phase. */
@@ -51,11 +53,16 @@ final class Engagement {
   static List<Unit> attackers(
       final BattleTracker tracker, final Territory t, final List<Unit> present) {
     final IBattle battle = tracker.getPendingBattle(t, IBattle.BattleType.NORMAL);
+    if (battle instanceof MustFightBattle mustFight) {
+      mustFight.leaveOut(
+          CollectionUtils.getMatches(battle.getAttackingUnits(), ConvoyRaids::isRaiding));
+    }
     final List<Unit> moved = battle == null ? List.of() : List.copyOf(battle.getAttackingUnits());
     if (moved.stream().anyMatch(EscortsAndRaiders::isRaider) && moved.size() == 1) {
       return new ArrayList<>(moved);
     }
-    final List<Unit> out = CollectionUtils.getMatches(present, u -> !u.isEscort());
+    final List<Unit> out =
+        CollectionUtils.getMatches(present, u -> !u.isEscort() && !ConvoyRaids.isRaiding(u));
     final List<Unit> raiders = CollectionUtils.getMatches(out, EscortsAndRaiders::isRaider);
     if (!raiders.isEmpty()) {
       out.removeAll(raiders);

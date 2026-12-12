@@ -98,6 +98,15 @@ public class TechAbilityAttachment extends DefaultAttachment {
   @Getter private int antiDiplomacyRolls = 0;
   // added to the player's Battlecruiser die rolls (e.g. Radar, see EscortsAndRaiders)
   @Getter private int raiderRollBonus = 0;
+  // convoy raiding (e.g. Global War 1936 rule 10.9, see ConvoyRaids):
+  // added to the convoy rolls of the player's raiding ships
+  @Getter private int convoyRaidBonus = 0;
+  // the same for its submarines, when more than one raids in the sea zone
+  @Getter private int convoyWolfpackBonus = 0;
+  // added to the convoy rolls against raids on the player's convoy lines
+  @Getter private int convoyDefenseBonus = 0;
+  // the player rolls at this against each submarine raiding its convoy lines
+  @Getter private int convoyDefenseRoll = 0;
   // when the advance is gained, the player's units of a type become another type ("from:to")
   private @Nullable Map<UnitType, UnitType> unitsBecome = null;
 
@@ -763,6 +772,22 @@ public class TechAbilityAttachment extends DefaultAttachment {
     raiderRollBonus = value;
   }
 
+  private void setConvoyRaidBonus(final Integer value) {
+    convoyRaidBonus = value;
+  }
+
+  private void setConvoyWolfpackBonus(final Integer value) {
+    convoyWolfpackBonus = value;
+  }
+
+  private void setConvoyDefenseBonus(final Integer value) {
+    convoyDefenseBonus = value;
+  }
+
+  private void setConvoyDefenseRoll(final Integer value) {
+    convoyDefenseRoll = value;
+  }
+
   @VisibleForTesting
   public void setStrategicNavalRangeBonus(final Integer value) {
     strategicNavalRangeBonus = value;
@@ -1245,6 +1270,34 @@ public class TechAbilityAttachment extends DefaultAttachment {
                   this::setRaiderRollBonus,
                   this::getRaiderRollBonus,
                   () -> raiderRollBonus = 0));
+      case "convoyRaidBonus" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setConvoyRaidBonus,
+                  this::getConvoyRaidBonus,
+                  () -> convoyRaidBonus = 0));
+      case "convoyWolfpackBonus" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setConvoyWolfpackBonus,
+                  this::getConvoyWolfpackBonus,
+                  () -> convoyWolfpackBonus = 0));
+      case "convoyDefenseBonus" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setConvoyDefenseBonus,
+                  this::getConvoyDefenseBonus,
+                  () -> convoyDefenseBonus = 0));
+      case "convoyDefenseRoll" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setConvoyDefenseRoll,
+                  this::getConvoyDefenseRoll,
+                  () -> convoyDefenseRoll = 0));
       case "strategicNavalRangeBonus" ->
           Optional.of(
               MutableProperty.ofMapper(

@@ -215,6 +215,9 @@ public class UnitAttachment extends DefaultAttachment {
   // the unit can be designated as a raider (e.g. Battlecruisers, Global War 1936 rule 9.4.4, see
   // EscortsAndRaiders); surface warships can then be escorts
   @Getter private boolean canBeRaider = false;
+  // the unit can raid convoys (e.g. Global War 1936 rule 10.9, see ConvoyRaids), with this modifier
+  // to its convoy roll; 0: it cannot
+  @Getter private int convoyRaid = 0;
   // Lend-lease (e.g. Global War 1936 rule 8.7, see LendLease): a unit of this type may be sent to
   // another player, as the lendLeasedAs type if set
   @Getter private boolean canBeLendLeased = false;
@@ -1038,6 +1041,12 @@ public class UnitAttachment extends DefaultAttachment {
   @VisibleForTesting
   public UnitAttachment setCanBeRaider(final Boolean value) {
     canBeRaider = value;
+    return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setConvoyRaid(final Integer value) {
+    convoyRaid = value;
     return this;
   }
 
@@ -4369,6 +4378,13 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setCanBeRaider,
                   this::isCanBeRaider,
                   () -> canBeRaider = false));
+      case "convoyRaid" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setConvoyRaid,
+                  this::getConvoyRaid,
+                  () -> convoyRaid = 0));
       case "canBeLendLeased" ->
           Optional.of(
               MutableProperty.ofMapper(

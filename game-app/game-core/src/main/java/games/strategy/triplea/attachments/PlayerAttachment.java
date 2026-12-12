@@ -113,6 +113,9 @@ public class PlayerAttachment extends DefaultAttachment {
   // Convoy lines (e.g. Global War 1936 rule 1.5; ConvoyLines): "name:value:sea=sea=...", then
   // ":land=land" for the land territories the line starts or ends in. Territories by name.
   private @Nullable List<String> convoyLines = null;
+  // recorded by the game: "line:PUs" for each loss to convoy raids since the end of the player's
+  // last turn (ConvoyRaids)
+  private @Nullable List<String> convoyLosses = null;
 
   // the player's Home Country (e.g. Global War 1936): where units with UnitAttachment
   // homeCountryPlacement may (inside) or may not (outside) be placed
@@ -313,6 +316,25 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetDiplomacyRolled() {
     diplomacyRolled = null;
+  }
+
+  private void setConvoyLosses(final String value) {
+    if (convoyLosses == null) {
+      convoyLosses = new ArrayList<>();
+    }
+    convoyLosses.add(value);
+  }
+
+  private void setConvoyLosses(final List<String> value) {
+    convoyLosses = value;
+  }
+
+  public List<String> getConvoyLosses() {
+    return getListProperty(convoyLosses);
+  }
+
+  private void resetConvoyLosses() {
+    convoyLosses = null;
   }
 
   private void setConvoyLines(final String value) throws GameParseException {
@@ -934,6 +956,13 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setDiplomacyRolled,
                   this::getDiplomacyRolled,
                   this::resetDiplomacyRolled));
+      case "convoyLosses" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setConvoyLosses,
+                  this::setConvoyLosses,
+                  this::getConvoyLosses,
+                  this::resetConvoyLosses));
       case "convoyLine" ->
           Optional.of(
               MutableProperty.of(

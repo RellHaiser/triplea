@@ -361,6 +361,7 @@ public class MovePerformer implements Serializable {
             if (data != null && EscortsAndRaiders.inUse(data)) {
               change.add(EscortsAndRaiders.moved(arrived));
             }
+            change.add(ConvoyRaids.moved(arrived));
             // actually move the units
             final Change remove = ChangeFactory.removeUnits(route.getStart(), units);
             final Change add = ChangeFactory.addUnits(route.getEnd(), arrived);

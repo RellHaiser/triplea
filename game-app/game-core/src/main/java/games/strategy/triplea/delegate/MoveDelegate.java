@@ -171,6 +171,9 @@ public class MoveDelegate extends AbstractMoveDelegate {
       if (GameStepPropertiesHelper.isCombatMove(data) && EscortsAndRaiders.inUse(data)) {
         bridge.addChange(EscortsAndRaiders.startTurn(data, player));
       }
+      if (GameStepPropertiesHelper.isCombatMove(data) && ConvoyRaids.inUse(data)) {
+        bridge.addChange(ConvoyRaids.startTurn(data, player));
+      }
 
       // take away all movement from allied fighters sitting on damaged carriers
       removeMovementFromAirOnDamagedAlliedCarriers(bridge, player);
@@ -831,6 +834,42 @@ public class MoveDelegate extends AbstractMoveDelegate {
                     case RAIDER -> " designated as raiders";
                     case NONE -> " taken off escort or raider designation";
                   },
+              new ArrayList<>(units));
+      bridge.addChange(change);
+    }
+    return Optional.empty();
+  }
+
+  @Override
+  public Optional<String> raidConvoys(final Collection<Unit> units, final List<String> lines) {
+    final GameData data = getData();
+    final CompositeChange change = new CompositeChange();
+    final List<String> seas = new ArrayList<>();
+    for (final Territory sea : data.getMap().getTerritories()) {
+      for (final Unit u : sea.getMatches(units::contains)) {
+        final String error = ConvoyRaids.raidError(data, player, u, sea, lines);
+        if (error != null) {
+          return Optional.of(error);
+        }
+        if (!u.getConvoyRaid().equals(lines)) {
+          change.add(ConvoyRaids.raid(u, lines));
+          if (!seas.contains(sea.getName())) {
+            seas.add(sea.getName());
+          }
+        }
+      }
+    }
+    if (!change.isEmpty()) {
+      bridge
+          .getHistoryWriter()
+          .startEvent(
+              MyFormatter.unitsToText(units)
+                  + (lines.isEmpty()
+                      ? " will not raid convoys in " + String.join(", ", seas)
+                      : " will raid convoys in "
+                          + String.join(", ", seas)
+                          + ": "
+                          + String.join(", ", lines)),
               new ArrayList<>(units));
       bridge.addChange(change);
     }
