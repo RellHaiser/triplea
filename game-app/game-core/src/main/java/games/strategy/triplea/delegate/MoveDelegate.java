@@ -168,6 +168,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
         }
       }
 
+      if (GameStepPropertiesHelper.isCombatMove(data) && EscortsAndRaiders.inUse(data)) {
+        bridge.addChange(EscortsAndRaiders.startTurn(data, player));
+      }
+
       // take away all movement from allied fighters sitting on damaged carriers
       removeMovementFromAirOnDamagedAlliedCarriers(bridge, player);
 
@@ -681,13 +685,13 @@ public class MoveDelegate extends AbstractMoveDelegate {
         railRoute.isPresent() || navalRoute.isPresent()
             ? Optional.empty()
             : validator.narrowCrossing(requested, player, movesToUndo);
-    final MoveDescription move =
+    final MoveDescription requestedMove =
         railRoute
             .or(() -> navalRoute)
             .or(() -> crossing.map(NarrowCrossings::route))
             .map(r -> new MoveDescription(requested.getUnits(), r))
             .orElse(requested);
-    final MoveValidationResult result = validator.validateMove(move, player, movesToUndo);
+    final MoveValidationResult result = validator.validateMove(requestedMove, player, movesToUndo);
     final StringBuilder errorMsg = new StringBuilder(100);
     final int numProblems = result.getTotalWarningCount() - (result.hasError() ? 0 : 1);
     final String numErrorsMsg =
@@ -710,7 +714,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
     Collection<Unit> kamikazeUnits = new ArrayList<>();
 
     // confirm kamikaze moves, and remove them from unresolved units
-    if (getKamikazeAir || move.getUnits().stream().anyMatch(Matches.unitIsKamikaze())) {
+    if (getKamikazeAir || requestedMove.getUnits().stream().anyMatch(Matches.unitIsKamikaze())) {
       kamikazeUnits = result.getUnresolvedUnits(AirMovementValidator.NOT_ALL_AIR_UNITS_CAN_LAND);
       if (!kamikazeUnits.isEmpty() && bridge.getRemotePlayer().confirmMoveKamikaze()) {
         for (final Unit unit : kamikazeUnits) {
@@ -730,13 +734,21 @@ public class MoveDelegate extends AbstractMoveDelegate {
     final AaInMoveUtil aaInMoveUtil = new AaInMoveUtil();
     aaInMoveUtil.initialize(bridge);
     final Collection<Territory> aaFiringTerritores =
-        aaInMoveUtil.getTerritoriesWhereAaWillFire(move.getRoute(), move.getUnits());
+        aaInMoveUtil.getTerritoriesWhereAaWillFire(
+            requestedMove.getRoute(), requestedMove.getUnits());
     if (!aaFiringTerritores.isEmpty()
         && !bridge.getRemotePlayer().confirmMoveInFaceOfAa(aaFiringTerritores)) {
       return Optional.empty();
     }
 
-    // do the move
+    // do the move; a raider slipping through enemy sea zones may be caught on the way
+    final Route slipped =
+        GameStepPropertiesHelper.isCombatMove(data)
+            ? EscortsAndRaiders.slipThrough(
+                bridge, player, requestedMove.getUnits(), requestedMove.getRoute())
+            : null;
+    final MoveDescription move =
+        slipped == null ? requestedMove : new MoveDescription(requestedMove.getUnits(), slipped);
     final Route route = move.getRoute();
     final UndoableMove currentMove = new UndoableMove(move.getUnits(), move.getRoute());
     final boolean portMove = InPort.isPortMove(move.getUnits(), route);
@@ -771,11 +783,56 @@ public class MoveDelegate extends AbstractMoveDelegate {
     tempMovePerformer.initialize(this);
     tempMovePerformer.moveUnits(move, player, currentMove);
     tempMovePerformer = null;
+    if (slipped != null) {
+      currentMove.setCantUndo("The raider made a Battlecruiser die roll");
+      if (!slipped.equals(requestedMove.getRoute())) {
+        final Change caught = ChangeFactory.markNoMovementChange(move.getUnits());
+        bridge.addChange(caught);
+        currentMove.addChange(caught);
+      }
+    }
     // coastal artillery at narrow crossings fires at ships passing their lines
     if (route.hasWater()
         && NarrowCrossings.fireAtPassingShips(
             bridge, player, route, move.getUnits(), coastalShots)) {
       currentMove.setCantUndo("Coastal artillery fired at the ships");
+    }
+    return Optional.empty();
+  }
+
+  @Override
+  public Optional<String> designate(
+      final Collection<Unit> units, final EscortsAndRaiders.Role role) {
+    final GameData data = getData();
+    final CompositeChange change = new CompositeChange();
+    final List<Territory> seas = new ArrayList<>();
+    for (final Territory sea : data.getMap().getTerritories()) {
+      for (final Unit u : sea.getMatches(units::contains)) {
+        final String error =
+            EscortsAndRaiders.designateError(data, player, u, sea, role, !movesToUndo.isEmpty());
+        if (error != null) {
+          return Optional.of(error);
+        }
+        if (EscortsAndRaiders.role(u) != role) {
+          change.add(EscortsAndRaiders.designate(data, player, u, sea, role));
+          seas.add(sea);
+        }
+      }
+    }
+    if (!change.isEmpty()) {
+      // the maps draw the sea zones again
+      change.add(ChangeFactory.unitsHit(new IntegerMap<>(), seas));
+      bridge
+          .getHistoryWriter()
+          .startEvent(
+              MyFormatter.unitsToText(units)
+                  + switch (role) {
+                    case ESCORT -> " designated as escorts";
+                    case RAIDER -> " designated as raiders";
+                    case NONE -> " taken off escort or raider designation";
+                  },
+              new ArrayList<>(units));
+      bridge.addChange(change);
     }
     return Optional.empty();
   }

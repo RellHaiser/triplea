@@ -358,6 +358,9 @@ public class MovePerformer implements Serializable {
                       ? ChangeFactory.markNoMovementChange(arrived)
                       : markMovementChange(arrived, route, gamePlayer));
             }
+            if (data != null && EscortsAndRaiders.inUse(data)) {
+              change.add(EscortsAndRaiders.moved(arrived));
+            }
             // actually move the units
             final Change remove = ChangeFactory.removeUnits(route.getStart(), units);
             final Change add = ChangeFactory.addUnits(route.getEnd(), arrived);

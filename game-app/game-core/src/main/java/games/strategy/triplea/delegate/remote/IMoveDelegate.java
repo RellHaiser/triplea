@@ -3,10 +3,12 @@ package games.strategy.triplea.delegate.remote;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.MoveDescription;
 import games.strategy.engine.data.Territory;
+import games.strategy.engine.data.Unit;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.engine.message.IRemote;
 import games.strategy.engine.message.RemoteActionCode;
 import games.strategy.engine.posted.game.pbem.PbemMessagePoster;
+import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.UndoableMove;
 import java.io.Serializable;
 import java.util.Collection;
@@ -25,6 +27,14 @@ public interface IMoveDelegate
    */
   @RemoteActionCode(13)
   Optional<String> performMove(MoveDescription move);
+
+  /**
+   * Designates ships at sea as escorts or raiders, or takes them off ({@link EscortsAndRaiders}).
+   *
+   * @return an error message if one cannot be, when none are; empty otherwise
+   */
+  @RemoteActionCode(20)
+  Optional<String> designate(Collection<Unit> units, EscortsAndRaiders.Role role);
 
   /**
    * Get what air units must move before the end of the players turn.

@@ -98,6 +98,11 @@ public class UndoableMove extends AbstractUndoableMove {
     final GameData data = bridge.getData();
     final BattleTracker battleTracker = data.getBattleDelegate().getBattleTracker();
     battleTracker.undoBattle(route, units, bridge.getGamePlayer(), bridge);
+    // ships back in port are no longer the escorts or raiders they became at sea
+    if (isPortMove() && !route.getStart().isWater()) {
+      units.forEach(u -> bridge.addChange(EscortsAndRaiders.clear(u)));
+    }
+    bridge.addChange(EscortsAndRaiders.undone(units));
     // clean up dependencies
     for (final UndoableMove other : dependencies) {
       other.dependents.remove(this);

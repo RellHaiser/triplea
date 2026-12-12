@@ -554,8 +554,9 @@ public final class ProMatches {
 
   public static Predicate<Unit> unitCanBeMovedAndIsOwnedSea(
       final GamePlayer player, final boolean isCombatMove) {
+    // escorts stay where they are in non-combat movement
     return u ->
-        (!isCombatMove || !Matches.unitCanNotMoveDuringCombatMove().test(u))
+        (isCombatMove ? !Matches.unitCanNotMoveDuringCombatMove().test(u) : !u.isEscort())
             && unitCanBeMovedAndIsOwned(player).and(Matches.unitIsSea()).test(u);
   }
 

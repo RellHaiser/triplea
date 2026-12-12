@@ -13,6 +13,7 @@ import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.delegate.AbstractMoveDelegate.MoveType;
 import games.strategy.triplea.delegate.EditDelegate;
+import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
@@ -21,9 +22,11 @@ import games.strategy.triplea.delegate.UnitComparator;
 import games.strategy.triplea.delegate.battle.ScrambleLogic;
 import games.strategy.triplea.delegate.data.MustMoveWithDetails;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
+import games.strategy.triplea.delegate.remote.IMoveDelegate;
 import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.ui.AbstractMovePanel;
 import games.strategy.triplea.ui.DefaultMapSelectionListener;
+import games.strategy.triplea.ui.EscortsAndRaidersDialog;
 import games.strategy.triplea.ui.MouseDetails;
 import games.strategy.triplea.ui.SimpleUnitPanel;
 import games.strategy.triplea.ui.TripleAFrame;
@@ -36,6 +39,7 @@ import games.strategy.triplea.ui.unit.scroller.UnitScroller;
 import games.strategy.triplea.util.TransportUtils;
 import games.strategy.triplea.util.UnitCategory;
 import games.strategy.triplea.util.UnitSeparator;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Image;
 import java.awt.Point;
@@ -50,6 +54,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -57,10 +62,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import javax.swing.BorderFactory;
+import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
@@ -74,6 +81,7 @@ import org.triplea.java.collections.CollectionUtils;
 import org.triplea.java.collections.IntegerMap;
 import org.triplea.swing.CollapsiblePanel;
 import org.triplea.swing.JLabelBuilder;
+import org.triplea.swing.SwingComponents;
 import org.triplea.swing.jpanel.JPanelBuilder;
 import org.triplea.swing.key.binding.KeyCode;
 import org.triplea.swing.key.binding.SwingKeyBinding;
@@ -1603,6 +1611,90 @@ public class MovePanel extends AbstractMovePanel {
   @Override
   protected boolean setCancelButton() {
     return true;
+  }
+
+  @Override
+  protected List<Component> getAdditionalButtons() {
+    try (GameData.Unlocker ignored = getData().acquireReadLock()) {
+      if (nonCombat || !EscortsAndRaiders.inUse(getData())) {
+        return List.of();
+      }
+    }
+    final JButton button = new JButton("Escorts and raiders...");
+    button.setToolTipText("Designate warships as escorts, and Battlecruisers as raiders");
+    button.addActionListener(e -> designateEscortsAndRaiders());
+    return List.of(SwingComponents.leftBox(button));
+  }
+
+  private void designateEscortsAndRaiders() {
+    if (!getListening()) {
+      return;
+    }
+    cancelMove();
+    final List<EscortsAndRaidersDialog.Option> options;
+    try (GameData.Unlocker ignored = getData().acquireReadLock()) {
+      options = escortAndRaiderOptions();
+    }
+    if (options.isEmpty()) {
+      JOptionPane.showMessageDialog(
+          getTopLevelAncestor(), "You have no warships at sea that can be escorts or raiders.");
+      return;
+    }
+    EscortsAndRaidersDialog.choose(getTopLevelAncestor(), options)
+        .ifPresent(
+            changes -> {
+              final IMoveDelegate moveDelegate = (IMoveDelegate) getRemoteDelegate();
+              changes.forEach(
+                  (role, ships) ->
+                      moveDelegate
+                          .designate(ships, role)
+                          .ifPresent(
+                              error ->
+                                  JOptionPane.showMessageDialog(
+                                      getTopLevelAncestor(),
+                                      error,
+                                      "Escorts and raiders",
+                                      JOptionPane.ERROR_MESSAGE)));
+            });
+  }
+
+  /** The player's warships at sea, by sea zone and type, with the designations they can have. */
+  private List<EscortsAndRaidersDialog.Option> escortAndRaiderOptions() {
+    final GameData data = getData();
+    final GamePlayer player = getCurrentPlayer();
+    final boolean anyMoves = !getUndoableMoves().isEmpty();
+    final List<EscortsAndRaidersDialog.Option> options = new ArrayList<>();
+    for (final Territory sea : data.getMap().getTerritories()) {
+      if (!sea.isWater()) {
+        continue;
+      }
+      final Map<UnitType, List<Unit>> ships = new LinkedHashMap<>();
+      sea.getMatches(u -> u.isOwnedBy(player) && u.getUnitAttachment().isSurfaceWarship())
+          .forEach(u -> ships.computeIfAbsent(u.getType(), k -> new ArrayList<>()).add(u));
+      ships.forEach(
+          (type, units) -> {
+            final ToIntFunction<EscortsAndRaiders.Role> able =
+                role ->
+                    CollectionUtils.countMatches(
+                        units,
+                        u ->
+                            EscortsAndRaiders.designateError(data, player, u, sea, role, anyMoves)
+                                == null);
+            final int escorts = able.applyAsInt(EscortsAndRaiders.Role.ESCORT);
+            final int raiders = able.applyAsInt(EscortsAndRaiders.Role.RAIDER);
+            if (escorts > 0 || raiders > 0) {
+              options.add(
+                  new EscortsAndRaidersDialog.Option(
+                      sea,
+                      type.getName(),
+                      units,
+                      escorts,
+                      units.size() - able.applyAsInt(EscortsAndRaiders.Role.NONE),
+                      raiders));
+            }
+          });
+    }
+    return options;
   }
 
   /** Highlights movable units on the map for the current player. */

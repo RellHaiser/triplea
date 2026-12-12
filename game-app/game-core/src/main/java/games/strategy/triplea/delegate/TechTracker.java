@@ -184,6 +184,15 @@ public class TechTracker {
         .sum();
   }
 
+  /** Added to the player's Battlecruiser die rolls (see EscortsAndRaiders). */
+  public int getRaiderRollBonus(GamePlayer player) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(TechAbilityAttachment::getRaiderRollBonus)
+        .sum();
+  }
+
   /** More sea zones the player's Supply Paths cross from each naval facility. */
   public int getSupplyRangeBonus(GamePlayer player) {
     return getCurrentTechAdvances(player).stream()

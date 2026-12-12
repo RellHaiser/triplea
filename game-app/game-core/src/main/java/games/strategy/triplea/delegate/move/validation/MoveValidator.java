@@ -23,6 +23,7 @@ import games.strategy.triplea.attachments.TechAbilityAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.BorderDefenses;
+import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
@@ -279,6 +280,13 @@ public class MoveValidator {
     } else {
       if (validateCombat(units, airTransportDependents, route, player, result).hasError()) {
         return result;
+      }
+      final String raiderAttack =
+          getEditMode(data.getProperties())
+              ? null
+              : EscortsAndRaiders.attackError(data, player, units, route);
+      if (raiderAttack != null) {
+        return result.setErrorReturnResult(raiderAttack);
       }
     }
     if (validateNonEnemyUnitsOnPath(units, route, player, result).hasError()) {
@@ -885,6 +893,10 @@ public class MoveValidator {
     if (onlyIgnoredUnitsOnPath(route, player, true)) {
       return result;
     }
+    // a raider may slip through enemy sea zones
+    if (!isNonCombat && !route.hasLand() && EscortsAndRaiders.maySlipThrough(units)) {
+      return result;
+    }
     // omit paratroops
     if (nonParatroopersPresent(player, units)) {
       return result.setErrorReturnResult("Enemy units on path");
@@ -1183,9 +1195,11 @@ public class MoveValidator {
     boolean validMove = false;
     for (final Territory current : steps) {
       if (current.isWater()) {
+        // enemy escorts and raiders may be ignored too
+        final Predicate<Unit> ignorable = EscortsAndRaiders.ignorable(current, player)::contains;
         if ((getIgnoreTransportInMovement
-                && current.getUnitCollection().allMatch(transportOrSubOnly))
-            || current.getUnitCollection().allMatch(subOnly)) {
+                && current.getUnitCollection().allMatch(transportOrSubOnly.or(ignorable)))
+            || current.getUnitCollection().allMatch(subOnly.or(ignorable))) {
           validMove = true;
           continue;
         }

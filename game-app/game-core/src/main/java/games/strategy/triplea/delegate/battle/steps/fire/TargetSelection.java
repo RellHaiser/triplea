@@ -15,6 +15,7 @@ import games.strategy.triplea.attachments.TerritoryEffectAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.Die;
+import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
@@ -31,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.experimental.UtilityClass;
 import org.triplea.java.collections.IntegerMap;
 
@@ -57,6 +59,15 @@ public class TargetSelection {
     final UnitAttachment ua = unit.getUnitAttachment();
     if (ua.getTargetSelection() > 0) {
       rules.add(new Rule(ua.getTargetSelection(), ua.getTargetSelectionVersus()));
+    }
+    if (side == BattleState.Side.DEFENSE && EscortsAndRaiders.isRaider(unit)) {
+      // every hit of a defending raider, versus naval units (e.g. Global War 1936 rule 10.7)
+      rules.add(
+          new Rule(
+              unit.getData().getDiceSides(),
+              unit.getData().getUnitTypeList().stream()
+                  .filter(t -> t.getUnitAttachment().isSea())
+                  .collect(Collectors.toSet())));
     }
     if (side == BattleState.Side.DEFENSE) {
       for (final TerritoryEffect effect : effects) {

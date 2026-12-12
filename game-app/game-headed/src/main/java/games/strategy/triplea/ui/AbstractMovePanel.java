@@ -3,6 +3,7 @@ package games.strategy.triplea.ui;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.MoveDescription;
 import games.strategy.engine.data.Unit;
+import games.strategy.engine.message.IRemote;
 import games.strategy.engine.player.PlayerBridge;
 import games.strategy.triplea.delegate.UndoableMove;
 import games.strategy.triplea.delegate.remote.IAbstractMoveDelegate;
@@ -107,6 +108,11 @@ public abstract class AbstractMovePanel extends ActionPanel {
 
   private void disableCancelButton() {
     cancelMoveButton.setEnabled(false);
+  }
+
+  /** The delegate of the phase the panel is shown for. */
+  protected final IRemote getRemoteDelegate() {
+    return playerBridge.getRemoteDelegate();
   }
 
   @SuppressWarnings("unchecked")

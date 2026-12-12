@@ -322,7 +322,9 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     final GamePlayer attacker = bridge.getGamePlayer();
     final Player remotePlayer = bridge.getRemotePlayer();
     final Predicate<Unit> ownedAndCanBombard =
-        Matches.unitCanBombard(attacker).and(Matches.unitIsOwnedBy(attacker));
+        Matches.unitCanBombard(attacker)
+            .and(Matches.unitIsOwnedBy(attacker))
+            .and(u -> !u.isEscort());
     final Map<Territory, Collection<IBattle>> adjBombardment = getPossibleBombardingTerritories();
     for (final Territory t : adjBombardment.keySet()) {
       if (!battleTracker.hasPendingNonBombingBattle(t)) {
@@ -482,7 +484,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     final List<Territory> battleTerritories =
         CollectionUtils.getMatches(data.getMap().getTerritories(), enemyUnitsOrEnemyTerritory);
     for (final Territory territory : battleTerritories) {
-      final List<Unit> attackingUnits =
+      List<Unit> attackingUnits =
           territory.getUnitCollection().getMatches(Matches.unitIsOwnedBy(player));
       // now make sure to add any units that must move with these attacking units, so that they get
       // included as
@@ -510,10 +512,19 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       final IBattle bombingBattle = battleTracker.getPendingBombingBattle(territory);
       // we need to remove any units which are participating in bombing raids
       attackingUnits.removeAll(battleTracker.getBombingAttackers(territory));
+      final boolean engagement = Engagement.inUse(data, territory);
+      if (engagement) {
+        attackingUnits = Engagement.attackers(battleTracker, territory, attackingUnits);
+      }
       if (attackingUnits.stream().allMatch(Matches.unitIsInfrastructure())) {
         continue;
       }
       IBattle battle = battleTracker.getPendingBattle(territory, BattleType.NORMAL);
+      if (battle == null
+          && engagement
+          && !Engagement.attacks(bridge, territory, attackingUnits, enemyUnits)) {
+        continue;
+      }
       if (battle == null) {
         // we must land any paratroopers here, but only if there is not going to be a battle (cus
         // battles land them
@@ -552,6 +563,24 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
         if (!attackingUnitsNeedToBeAdded.isEmpty()) {
           battle.addAttackChange(new RouteScripted(territory), attackingUnitsNeedToBeAdded, null);
         }
+      }
+      if (engagement && battle instanceof MustFightBattle mustFight) {
+        if (Engagement.settle(bridge, mustFight)) {
+          battleTracker
+              .getBattleRecords()
+              .addResultToBattle(
+                  player,
+                  battle.getBattleId(),
+                  null,
+                  0,
+                  0,
+                  BattleRecord.BattleResultDescription.NO_BATTLE,
+                  new BattleResults(battle, WhoWon.NOT_FINISHED, data));
+          battle.cancelBattle(bridge);
+          battleTracker.removeBattle(battle, data);
+          continue;
+        }
+        enemyUnits.removeAll(mustFight.getNotEngaged());
       }
       // Reach stalemate if all attacking and defending units are transports
       if ((ignoreTransports

@@ -37,10 +37,12 @@ import org.triplea.java.collections.IntegerMap;
  *
  * <ul>
  *   <li>Interdicting units: in a sea zone the path enters, units with UnitAttachment canInterdict,
- *       not submerged, each rolling once at its attack value (times TechAbilityAttachment
- *       interdictionMultiplier for its type); and coastal artillery at a narrow crossing whose line
- *       the path passes ({@link NarrowCrossings}), at war with the sender, each rolling once at its
- *       coastalDefense strength.
+ *       not submerged, and raiders ({@link EscortsAndRaiders}), each rolling once at its attack
+ *       value (times TechAbilityAttachment interdictionMultiplier for its type); and coastal
+ *       artillery at a narrow crossing whose line the path passes ({@link NarrowCrossings}), at war
+ *       with the sender, each rolling once at its coastalDefense strength.
+ *   <li>Escorts: after a submarine's roll, every escort in its sea zone of the sender's alliance
+ *       rolls once against it at its defense value, even when their owners are at peace.
  *   <li>Who: the owners at war with the sender (whose delivery it is) interdict; owners neither at
  *       war with it nor allied may elect to, when at Full Production (no income shortfall) or at
  *       war with the recipient in a civil war (PlayerAttachment civilWarWith). If an elector's roll
@@ -57,8 +59,7 @@ import org.triplea.java.collections.IntegerMap;
  *       recorded (PlayerAttachment lendLeaseInterdictionAttempts, lendLeaseInterdictions).
  * </ul>
  *
- * <p>APPROX (Global War 1936): raiders and aircraft on Maritime Air Patrol (milestone 5) and
- * escorts' defensive rolls are not yet modelled.
+ * <p>APPROX (Global War 1936): aircraft on Maritime Air Patrol (milestone 5) are not yet modelled.
  */
 @UtilityClass
 public final class Interdiction {
@@ -92,7 +93,7 @@ public final class Interdiction {
     for (final Unit u :
         sea.getMatches(
             u ->
-                u.getUnitAttachment().isCanInterdict()
+                (u.getUnitAttachment().isCanInterdict() || EscortsAndRaiders.isRaider(u))
                     && !u.getSubmerged()
                     && !u.getOwner().isNull()
                     && !u.isOwnedBy(recipient)
@@ -263,11 +264,49 @@ public final class Interdiction {
                   roll + 1,
                   i.hitOn(),
                   isHit ? "hit" : "miss"));
+      if (i.where().isWater() && i.unit().getUnitAttachment().isCanInterdict()) {
+        escortsFire(bridge, sender, i);
+      }
     }
     if (electorHit) {
       incomeIncrease(bridge, sender);
     }
     return new Rolls(hits, rolled, hit);
+  }
+
+  /** Each escort in the sea zone rolls against the submarine that has just rolled. */
+  private static void escortsFire(
+      final IDelegateBridge bridge, final GamePlayer sender, final Interdictor i) {
+    final GameData data = bridge.getData();
+    final GamePlayer enemy = i.unit().getOwner();
+    for (final Unit escort : EscortsAndRaiders.escorts(data, i.where(), sender, enemy)) {
+      final GamePlayer owner = escort.getOwner();
+      final int hitOn = escort.getUnitAttachment().getDefense(owner);
+      final int roll =
+          bridge
+              .getRandom(
+                  data.getDiceSides(),
+                  1,
+                  owner,
+                  DiceType.COMBAT,
+                  "Escort " + escort.getType().getName() + " in " + i.where().getName())[0];
+      bridge
+          .getHistoryWriter()
+          .addChildToEvent(
+              String.format(
+                  "%s escort %s rolls %d (hits on %d): %s",
+                  owner.getName(),
+                  escort.getType().getName(),
+                  roll + 1,
+                  hitOn,
+                  roll < hitOn
+                      ? enemy.getName() + " " + i.unit().getType().getName() + " sunk"
+                      : "miss"));
+      if (roll < hitOn) {
+        bridge.addChange(ChangeFactory.removeUnits(i.where(), List.of(i.unit())));
+        return;
+      }
+    }
   }
 
   /** Whether {@code owner}, at peace with {@code sender}, elects to interdict. */

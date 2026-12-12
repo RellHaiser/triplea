@@ -31,6 +31,7 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.attachments.TerritoryEffectAttachment;
 import games.strategy.triplea.delegate.BorderDefenses;
+import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.ExecutionStack;
 import games.strategy.triplea.delegate.IExecutable;
 import games.strategy.triplea.delegate.Matches;
@@ -162,6 +163,10 @@ public class MustFightBattle extends DependentBattle
   private final List<Unit> defendingUnitsRetreated = new ArrayList<>();
   // -1 would mean forever until one side is eliminated (the default is infinite)
   private final int maxRounds;
+  // enemy escorts and raiders in the battle site that take no part in the battle (Engagement)
+  @Getter private Set<Unit> notEngaged = new HashSet<>();
+  // only raiders defend: the battle lasts one round (e.g. Global War 1936 rule 10.7)
+  private boolean onlyRaidersDefend = false;
   // The round limit comes from the battle site's terrain (maxBattleRounds): at the limit the
   // attacker must retreat, instead of the battle ending in a stalemate.
   private final boolean roundLimitForcesRetreat;
@@ -370,11 +375,25 @@ public class MustFightBattle extends DependentBattle
     if (sameLuckDiePool == null) {
       sameLuckDiePool = new SameLuckDiePool();
     }
+    if (notEngaged == null) {
+      notEngaged = new HashSet<>();
+    }
+  }
+
+  void setNotEngaged(final Collection<Unit> units) {
+    notEngaged = new HashSet<>(units);
+    defendingUnits.removeAll(notEngaged);
+  }
+
+  /** {@code units} that moved in do not attack after all. */
+  void leaveOut(final Collection<Unit> units) {
+    attackingUnits.removeAll(units);
   }
 
   void resetDefendingUnits(final GamePlayer attacker) {
     defendingUnits.clear();
     defendingUnits.addAll(battleSite.getMatches(Matches.enemyUnit(attacker)));
+    defendingUnits.removeAll(notEngaged);
   }
 
   /** Used for head-less battles. */
@@ -486,6 +505,7 @@ public class MustFightBattle extends DependentBattle
                   battleSite.getUnits(),
                   Matches.unitIsOwnedBy(defender).or(Matches.enemyUnit(attacker))));
       unitsLeftInTerritory.removeAll(killed);
+      unitsLeftInTerritory.removeAll(notEngaged);
       remaining.addAll(unitsLeftInTerritory);
     }
     return remaining;
@@ -493,7 +513,8 @@ public class MustFightBattle extends DependentBattle
 
   @Override
   public BattleStatus getStatus() {
-    return BattleStatus.of(round, maxRounds, isOver, isAmphibious, headless);
+    return BattleStatus.of(
+        round, onlyRaidersDefend ? 1 : maxRounds, isOver, isAmphibious, headless);
   }
 
   @Override
@@ -884,6 +905,11 @@ public class MustFightBattle extends DependentBattle
       endBattle(WhoWon.ATTACKER, bridge);
       return;
     }
+    onlyRaidersDefend =
+        battleSite.isWater()
+            && defendingUnits.stream()
+                .filter(Matches.unitIsNotInfrastructure())
+                .allMatch(EscortsAndRaiders::isRaider);
     determineStepStrings();
     final IDisplay display = bridge.getDisplayChannelBroadcaster();
     display.showBattle(

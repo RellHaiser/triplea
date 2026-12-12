@@ -68,6 +68,8 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
     SHORE_BOMBARDED("shoreBombarded"),
     CREW_ASHORE("crewAshore"),
     SKELETON_CREW("skeletonCrew"),
+    ESCORT("escort"),
+    RAIDER("raider"),
     ;
 
     private final String value;
@@ -161,6 +163,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
   // this ship in port has a skeleton crew (ShipCrews): 0 no, 1 yes, 2 since the start of its
   // owner's turn
   @Getter private int skeletonCrew = 0;
+  // this ship is designated as an escort (EscortsAndRaiders)
+  @Getter private boolean escort = false;
+  // this ship is designated as a raider (EscortsAndRaiders): 0 no, 1 and has not moved since, 2 yes
+  @Getter private int raider = 0;
 
   /**
    * Replaces where new units get their ids; null restores random ids. Ids decide the iteration
@@ -391,6 +397,8 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
                             MutableProperty.ofSimple(this::setCrewAshore, this::getCrewAshore);
                         case SKELETON_CREW ->
                             MutableProperty.ofSimple(this::setSkeletonCrew, this::getSkeletonCrew);
+                        case ESCORT -> MutableProperty.ofSimple(this::setEscort, this::isEscort);
+                        case RAIDER -> MutableProperty.ofSimple(this::setRaider, this::getRaider);
                       });
     };
   }
@@ -514,6 +522,14 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
 
   private void setSkeletonCrew(final int value) {
     skeletonCrew = value;
+  }
+
+  private void setEscort(final boolean value) {
+    escort = value;
+  }
+
+  private void setRaider(final int value) {
+    raider = value;
   }
 
   private void setProductionLimit(final int value) {

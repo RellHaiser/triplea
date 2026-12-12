@@ -23,6 +23,7 @@ import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
+import games.strategy.triplea.ai.pro.util.ProEscorts;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
 import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
@@ -45,6 +46,8 @@ import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.ConvoyLines;
 import games.strategy.triplea.delegate.Diplomacy;
 import games.strategy.triplea.delegate.EndTurnDelegate;
+import games.strategy.triplea.delegate.EscortsAndRaiders;
+import games.strategy.triplea.delegate.EscortsAndRaiders.Role;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Interdiction;
 import games.strategy.triplea.delegate.LendLease;
@@ -70,6 +73,7 @@ import games.strategy.triplea.delegate.UndoableMove;
 import games.strategy.triplea.delegate.UndoablePlacement;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.BattleTracker;
+import games.strategy.triplea.delegate.battle.IBattle;
 import games.strategy.triplea.delegate.battle.IBattle.BattleType;
 import games.strategy.triplea.delegate.battle.MustFightBattle;
 import games.strategy.triplea.delegate.battle.ScrambleLogic;
@@ -267,6 +271,13 @@ class Gw1936SmokeTest {
         events(data, " out of the damaged port to "),
         events(data, "Crews of ships in port are ready"),
         events(data, "left with skeleton crews"));
+    log.info(
+        "GW1936 summary: {} times escorts designated, {} raiders, {} taken off, {} meetings with"
+            + " them in combat",
+        events(data, " designated as escorts"),
+        events(data, " designated as raiders"),
+        events(data, " taken off escort or raider designation"),
+        events(data, " meets escorts or raiders in "));
     final List<GamePlayer> players = data.getPlayerList().getPlayers();
     for (int i = 0; i < players.size(); i++) {
       for (int j = i + 1; j < players.size(); j++) {
@@ -2568,6 +2579,23 @@ class Gw1936SmokeTest {
     assertThat(capeTown.getUnits().stream().filter(placed::contains).count())
         .as("one hit, one unit")
         .isEqualTo(1);
+
+    // a raider interdicts too; each escort rolls against the submarine, and not against the raider
+    final Territory a54 = territory(data, "A54");
+    final Unit raider = create(data, a54, germany, "battlecruiser", 1).get(0);
+    data.performChange(ChangeFactory.unitPropertyChange(raider, 2, Unit.PropertyName.RAIDER));
+    for (final Unit escort : create(data, a54, britain, "destroyer", 2)) {
+      data.performChange(ChangeFactory.unitPropertyChange(escort, true, Unit.PropertyName.ESCORT));
+    }
+    assertThat(Interdiction.along(data, britain, capeTown).orElseThrow())
+        .extracting(Interdiction.Interdictor::unit, Interdiction.Interdictor::hitOn)
+        .containsExactlyInAnyOrder(
+            org.assertj.core.groups.Tuple.tuple(submarine, 6),
+            org.assertj.core.groups.Tuple.tuple(raider, 7));
+    Interdiction.interdictPlacements(bridge(data, britain, 11), britain, List.of(placement));
+    assertThat(a54.getUnits()).contains(submarine, raider);
+    Interdiction.interdictPlacements(bridge(data, britain, 0), britain, List.of(placement));
+    assertThat(a54.getUnits()).contains(raider).doesNotContain(submarine);
   }
 
   /**
@@ -3634,6 +3662,7 @@ class Gw1936SmokeTest {
       }
       final IDelegateBridge bridge = bridge(data, britain, 11);
       final Player remote = remote(bridge);
+      when(remote.selectAttackUnits(any())).thenReturn(true);
       when(remote.scrambleUnitsQuery(any(), any()))
           .thenAnswer(
               invocation -> {
@@ -3710,6 +3739,7 @@ class Gw1936SmokeTest {
     final IDelegateBridge bridge = bridge(data, britain, 5);
     final Player remote = remote(bridge);
     when(remote.shouldBomberBomb(western)).thenReturn(true);
+    when(remote.selectAttackUnits(any())).thenReturn(true);
     when(remote.whatShouldBomberBomb(any(), any(), any())).thenReturn(yard);
     when(remote.selectUnitsQuery(any(), any(), anyString()))
         .thenReturn(destroyers, destroyers.subList(0, 3));
@@ -3799,6 +3829,275 @@ class Gw1936SmokeTest {
                 .getPendingBattle(p29, BattleType.PORT_ATTACK)
                 .getAttackingUnits())
         .containsExactlyInAnyOrderElementsOf(strike);
+  }
+
+  /**
+   * Rules 9.4.4 and 9.4.5: surface warships at sea become escorts, and Battlecruisers raiders, in
+   * combat movement. An escort that moves is one no more; a raider has no Naval Supply penalty, and
+   * is taken off only before any move.
+   */
+  @Test
+  void warshipsBecomeEscortsAndRaiders() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(EscortsAndRaiders.inUse(data), "the full map only");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final Territory a19 = territory(data, "A19");
+    final Territory a18 = territory(data, "A18");
+    final List<Unit> destroyers = create(data, a19, japan, "destroyer", 2);
+    final List<Unit> transport = create(data, a19, japan, "naval_transport", 1);
+    final List<Unit> battlecruiser = create(data, a19, japan, "battlecruiser", 1);
+    final Unit raider = battlecruiser.get(0);
+    assertThat(SupplyPaths.of(data, japan).sea()).doesNotContain(a19);
+
+    final IDelegateBridge bridge = bridge(data, japan, 0);
+    remote(bridge);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    data.getSequence().setRoundAndStep(1, "Combat Move", japan);
+    moves.setDelegateBridgeAndPlayer(bridge);
+    moves.start();
+    assertThat(moves.designate(destroyers, Role.RAIDER)).isPresent();
+    assertThat(moves.designate(transport, Role.ESCORT)).isPresent();
+    assertThat(moves.designate(destroyers, Role.ESCORT)).isEmpty();
+    assertThat(destroyers).allMatch(Unit::isEscort);
+    assertThat(raider.getMovementLeft()).isEqualByComparingTo("2");
+    assertThat(moves.designate(battlecruiser, Role.RAIDER)).isEmpty();
+    assertThat(raider.getMovementLeft()).as("no Naval Supply").isEqualByComparingTo("3");
+    assertThat(moves.designate(battlecruiser, Role.NONE)).isEmpty();
+    assertThat(raider.getMovementLeft()).isEqualByComparingTo("2");
+    assertThat(moves.designate(battlecruiser, Role.RAIDER)).isEmpty();
+
+    final List<Unit> escort = List.of(destroyers.get(0));
+    assertThat(moves.performMove(new MoveDescription(escort, new Route(a19, a18)))).isEmpty();
+    assertThat(destroyers).extracting(Unit::isEscort).containsExactly(false, true);
+    assertThat(moves.undoMove(0)).isNull();
+    assertThat(destroyers).allMatch(Unit::isEscort);
+    assertThat(moves.performMove(new MoveDescription(battlecruiser, new Route(a19, a18))))
+        .isEmpty();
+    assertThat(moves.designate(battlecruiser, Role.NONE)).as("it has moved").isPresent();
+    assertThat(moves.designate(List.of(destroyers.get(1)), Role.NONE)).isEmpty();
+    moves.end();
+
+    data.getSequence().setRoundAndStep(2, "Combat Move", japan);
+    moves.start();
+    assertThat(destroyers).extracting(Unit::isEscort).containsExactly(true, false);
+    assertThat(EscortsAndRaiders.isRaider(raider)).isTrue();
+    assertThat(moves.designate(battlecruiser, Role.NONE)).as("a new turn").isEmpty();
+  }
+
+  /**
+   * Rule 9.4.4: a raider slips through a sea zone with enemy warships when it wins the
+   * Battlecruiser die roll; otherwise its move ends there, in combat. Enemy escorts and raiders are
+   * in no one's way.
+   */
+  @Test
+  void raidersSlipThroughEnemySeaZones() {
+    for (final boolean caught : List.of(false, true)) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(EscortsAndRaiders.inUse(data), "the full map only");
+      final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+      final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+      declareWar(data, japan, usa);
+      final Territory p27 = territory(data, "P27");
+      final Territory p28 = territory(data, "P28");
+      final Territory p29 = territory(data, "P29");
+      final List<Unit> raider = create(data, p27, japan, "battlecruiser", 1);
+      final List<Unit> destroyer = create(data, p27, japan, "destroyer", 1);
+      final Unit enemy = create(data, p28, usa, "destroyer", 1).get(0);
+
+      // 1 + 6 against 12 + 1, or 12 + 6 against 1 + 1
+      final IDelegateBridge bridge = bridge(data, japan, 0);
+      diceByPlayer(bridge, japan, caught ? 0 : 11, caught ? 11 : 0);
+      remote(bridge);
+      final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+      final BattleTracker tracker = data.getBattleDelegate().getBattleTracker();
+      data.getSequence().setRoundAndStep(1, "Combat Move", japan);
+      moves.setDelegateBridgeAndPlayer(bridge);
+      moves.start();
+      final MoveDescription slip = new MoveDescription(raider, new Route(p27, p28, p29));
+      assertThat(moves.performMove(slip)).as("not a raider").isPresent();
+      assertThat(moves.designate(raider, Role.RAIDER)).isEmpty();
+      assertThat(moves.performMove(slip)).isEmpty();
+      assertThat((caught ? p28 : p29).getUnits()).contains(raider.get(0));
+      assertThat(tracker.hasPendingNonBombingBattle(p28)).isEqualTo(caught);
+      assertThat(moves.undoMove(0)).as("dice were rolled").isNotNull();
+      if (caught) {
+        assertThat(raider.get(0).getMovementLeft()).isNotPositive();
+        continue;
+      }
+      final MoveDescription pass = new MoveDescription(destroyer, new Route(p27, p28, p29));
+      assertThat(moves.performMove(pass)).as("a destroyer in the way").isPresent();
+      data.performChange(ChangeFactory.unitPropertyChange(enemy, true, Unit.PropertyName.ESCORT));
+      assertThat(moves.performMove(pass)).as("an escort").isEmpty();
+      assertThat(tracker.hasPendingNonBombingBattle(p28)).isFalse();
+    }
+  }
+
+  /**
+   * Rules 9.4.4 and 10.7: the attacker chooses to engage a raider, which slips away when it wins
+   * the die roll; otherwise they fight one round, in which the raider has Target Selection.
+   */
+  @Test
+  void raidersAreEngagedForOneRound() {
+    for (final String outcome : List.of("ignored", "slips away", "fights")) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(EscortsAndRaiders.inUse(data), "the full map only");
+      final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+      final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+      declareWar(data, japan, usa);
+      final Territory p27 = territory(data, "P27");
+      final Territory p28 = territory(data, "P28");
+      final List<Unit> attackers = create(data, p27, japan, "destroyer", 3);
+      attackers.addAll(create(data, p27, japan, "heavy_cruiser", 1));
+      final Unit raider = create(data, p28, usa, "battlecruiser", 1).get(0);
+      data.performChange(ChangeFactory.unitPropertyChange(raider, 2, Unit.PropertyName.RAIDER));
+
+      // 1 + 6 against 12 + 4; in battle the raider hits and the Japanese miss
+      final boolean fights = outcome.equals("fights");
+      final IDelegateBridge bridge = bridge(data, japan, 0);
+      diceByPlayer(bridge, japan, fights ? 11 : 0, 0);
+      final Player remote = remote(bridge);
+      when(remote.acceptAction(any(), anyString(), anyBoolean()))
+          .thenReturn(!outcome.equals("ignored"));
+      final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+      data.getSequence().setRoundAndStep(1, "Combat Move", japan);
+      moves.setDelegateBridgeAndPlayer(bridge);
+      moves.start();
+      assertThat(moves.performMove(new MoveDescription(attackers, new Route(p27, p28)))).isEmpty();
+      moves.end();
+      fightAt(data, bridge, japan, p28);
+      assertThat(p28.getUnits()).as(outcome).contains(raider);
+      assertThat(p28.getMatches(Matches.unitIsOwnedBy(japan)))
+          .as(outcome + ": one round, and the cruiser is the raider's choice")
+          .hasSize(fights ? 3 : 4)
+          .allMatch(u -> !fights || isType(u, "destroyer"));
+    }
+  }
+
+  /** Rule 9.4.4: a raider attacks naval units alone, and cannot go in port. */
+  @Test
+  void raidersAttackAlone() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(EscortsAndRaiders.inUse(data), "the full map only");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+    declareWar(data, japan, usa);
+    final Territory p27 = territory(data, "P27");
+    final Territory p28 = territory(data, "P28");
+    final List<Unit> raider = create(data, p27, japan, "battlecruiser", 1);
+    final List<Unit> destroyer = create(data, p27, japan, "destroyer", 1);
+    final List<Unit> both = new ArrayList<>(raider);
+    both.addAll(destroyer);
+    create(data, p28, usa, "naval_transport", 1);
+
+    final IDelegateBridge bridge = bridge(data, japan, 0);
+    remote(bridge);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    data.getSequence().setRoundAndStep(1, "Combat Move", japan);
+    moves.setDelegateBridgeAndPlayer(bridge);
+    moves.start();
+    final Route route = new Route(p27, p28);
+    assertThat(moves.designate(raider, Role.RAIDER)).isEmpty();
+    assertThat(moves.performMove(new MoveDescription(both, route))).isPresent();
+    assertThat(moves.performMove(new MoveDescription(raider, route))).isEmpty();
+    assertThat(moves.performMove(new MoveDescription(destroyer, route))).isPresent();
+    assertThat(moves.undoMove(0)).isNull();
+    assertThat(moves.performMove(new MoveDescription(destroyer, route))).isEmpty();
+    assertThat(moves.designate(destroyer, Role.ESCORT)).as("it attacks").isPresent();
+    assertThat(moves.performMove(new MoveDescription(raider, route))).isPresent();
+
+    final Territory p29 = territory(data, "P29");
+    final Unit american = create(data, p29, usa, "battlecruiser", 1).get(0);
+    assertThat(InPort.ports(data, usa, american, p29)).isNotEmpty();
+    data.performChange(ChangeFactory.unitPropertyChange(american, 2, Unit.PropertyName.RAIDER));
+    assertThat(InPort.ports(data, usa, american, p29)).as("a raider stays at sea").isEmpty();
+  }
+
+  /** Units sharing a sea zone with enemies fight only when their owner chooses to. */
+  @Test
+  void unitsSharingASeaZoneMayFight() {
+    for (final boolean attack : List.of(false, true)) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(EscortsAndRaiders.inUse(data), "the full map only");
+      final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+      final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+      declareWar(data, japan, usa);
+      final Territory p28 = territory(data, "P28");
+      create(data, p28, japan, "destroyer", 2);
+      final Unit escort = create(data, p28, japan, "destroyer", 1).get(0);
+      data.performChange(ChangeFactory.unitPropertyChange(escort, true, Unit.PropertyName.ESCORT));
+      create(data, p28, usa, "destroyer", 1);
+
+      final IDelegateBridge bridge = bridge(data, japan, 0);
+      final Player remote = remote(bridge);
+      when(remote.selectAttackUnits(p28)).thenReturn(attack);
+      fightAt(data, bridge, japan, p28);
+      assertThat(p28.getMatches(Matches.unitIsOwnedBy(usa))).hasSize(attack ? 0 : 1);
+      assertThat(p28.getUnits()).contains(escort);
+      assertThat(p28.getMatches(Matches.unitIsOwnedBy(japan))).hasSize(attack ? 2 : 3);
+    }
+  }
+
+  /**
+   * The AI makes a lone Battlecruiser far from port a raider, and two warships escorts on its
+   * convoy line with an enemy submarine near; at the start of its turn it takes them off.
+   */
+  @Test
+  void aiDesignatesEscortsAndRaiders() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(EscortsAndRaiders.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    declareWar(data, britain, germany);
+    final Territory a19 = territory(data, "A19");
+    final Territory p28 = territory(data, "P28");
+    assertThat(a19.getUnits()).isEmpty();
+    final List<Unit> destroyers = create(data, a19, britain, "destroyer", 2);
+    final Unit cruiser = create(data, a19, britain, "heavy_cruiser", 1).get(0);
+    final Unit battlecruiser = create(data, p28, britain, "battlecruiser", 1).get(0);
+
+    final IDelegateBridge bridge = bridge(data, britain, 0);
+    remote(bridge);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    data.getSequence().setRoundAndStep(1, "Combat Move", britain);
+    moves.setDelegateBridgeAndPlayer(bridge);
+    moves.start();
+    final IntegerMap<UnitType> values = new TuvCostsCalculator().getCostsForTuv(britain);
+    create(data, territory(data, "A18"), germany, "submarine", 1);
+    ProEscorts.designate(data, britain, values, moves);
+    assertThat(destroyers).allMatch(Unit::isEscort);
+    assertThat(cruiser.isEscort()).isFalse();
+    assertThat(EscortsAndRaiders.isRaider(battlecruiser)).isTrue();
+    ProEscorts.clear(data, britain, moves);
+    assertThat(destroyers).noneMatch(Unit::isEscort);
+    assertThat(EscortsAndRaiders.isRaider(battlecruiser)).isFalse();
+  }
+
+  /** Starts {@code player}'s combat and fights the battle in {@code sea}, if there is one. */
+  private static void fightAt(
+      final GameData data,
+      final IDelegateBridge bridge,
+      final GamePlayer player,
+      final Territory sea) {
+    data.getSequence().setRoundAndStep(1, "Combat", player);
+    data.getBattleDelegate().setDelegateBridgeAndPlayer(bridge);
+    data.getBattleDelegate().start();
+    final IBattle battle =
+        data.getBattleDelegate().getBattleTracker().getPendingBattle(sea, BattleType.NORMAL);
+    if (battle != null) {
+      battle.fight(bridge);
+    }
+  }
+
+  /** {@code player}'s dice all roll {@code die}, and everyone else's {@code others} (0-based). */
+  private static void diceByPlayer(
+      final IDelegateBridge bridge, final GamePlayer player, final int die, final int others) {
+    when(bridge.getRandom(anyInt(), anyInt(), any(), any(), anyString()))
+        .thenAnswer(
+            invocation -> {
+              final int[] dice = new int[invocation.getArgument(1, Integer.class)];
+              java.util.Arrays.fill(dice, player.equals(invocation.getArgument(2)) ? die : others);
+              return dice;
+            });
   }
 
   private static int hitPoints(final List<Unit> units) {

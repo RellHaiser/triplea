@@ -157,6 +157,7 @@
 10,games.strategy.triplea.delegate.remote.IMoveDelegate,getTerritoriesWhereUnitsCantFight
 13,games.strategy.triplea.delegate.remote.IMoveDelegate,performMove,games.strategy.engine.data.MoveDescription
 19,games.strategy.triplea.delegate.remote.IMoveDelegate,undoMove,int
+20,games.strategy.triplea.delegate.remote.IMoveDelegate,designate,java.util.Collection,games.strategy.triplea.delegate.EscortsAndRaiders$Role
 5,games.strategy.triplea.delegate.remote.IMoveDelegate,getMovesMade
 6,games.strategy.triplea.delegate.remote.IMoveDelegate,getName
 1,games.strategy.triplea.delegate.remote.IMoveDelegate,end

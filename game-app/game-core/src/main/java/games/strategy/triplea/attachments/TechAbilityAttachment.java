@@ -96,6 +96,8 @@ public class TechAbilityAttachment extends DefaultAttachment {
   @Getter private int strategicNavalRangeBonus = 0;
   // diplomacy (e.g. Global War 1936's Improved Logistics): anti-diplomacy rolls each turn
   @Getter private int antiDiplomacyRolls = 0;
+  // added to the player's Battlecruiser die rolls (e.g. Radar, see EscortsAndRaiders)
+  @Getter private int raiderRollBonus = 0;
   // when the advance is gained, the player's units of a type become another type ("from:to")
   private @Nullable Map<UnitType, UnitType> unitsBecome = null;
 
@@ -757,6 +759,10 @@ public class TechAbilityAttachment extends DefaultAttachment {
     antiDiplomacyRolls = value;
   }
 
+  private void setRaiderRollBonus(final Integer value) {
+    raiderRollBonus = value;
+  }
+
   @VisibleForTesting
   public void setStrategicNavalRangeBonus(final Integer value) {
     strategicNavalRangeBonus = value;
@@ -1232,6 +1238,13 @@ public class TechAbilityAttachment extends DefaultAttachment {
                   this::setAntiDiplomacyRolls,
                   this::getAntiDiplomacyRolls,
                   () -> antiDiplomacyRolls = 0));
+      case "raiderRollBonus" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setRaiderRollBonus,
+                  this::getRaiderRollBonus,
+                  () -> raiderRollBonus = 0));
       case "strategicNavalRangeBonus" ->
           Optional.of(
               MutableProperty.ofMapper(

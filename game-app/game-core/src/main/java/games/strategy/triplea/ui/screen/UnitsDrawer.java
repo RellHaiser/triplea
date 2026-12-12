@@ -8,6 +8,7 @@ import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.Properties;
+import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.image.MapImage;
 import games.strategy.triplea.image.UnitImageFactory;
@@ -131,6 +132,7 @@ public class UnitsDrawer extends AbstractDrawable {
       drawMultipleUnits(bounds, graphics, mapData, unitsCount, img, factory);
     }
     displayHitDamage(bounds, graphics);
+    displayRole(bounds, graphics);
     // Display Factory Damage
     if (Properties.getDamageFromBombingDoneToUnitsInsteadOfTerritories(data.getProperties())
         && Matches.unitTypeCanBeDamaged().test(unitType)) {
@@ -244,6 +246,19 @@ public class UnitsDrawer extends AbstractDrawable {
     }
   }
 
+  /** An E on escorts and an R on raiders, at the top left. */
+  private void displayRole(final Rectangle bounds, final Graphics2D graphics) {
+    if (unitCategory.getRole() != EscortsAndRaiders.Role.NONE) {
+      drawOutlinedText(
+          graphics,
+          unitCategory.getRole() == EscortsAndRaiders.Role.ESCORT ? "E" : "R",
+          placementPoint.x - bounds.x,
+          placementPoint.y - bounds.y + uiContext.getUnitImageFactory().getUnitImageHeight() / 4,
+          MapImage.getPropertyUnitCountColor(),
+          MapImage.getPropertyUnitCountOutline());
+    }
+  }
+
   private void displayFactoryDamage(final Rectangle bounds, final Graphics2D graphics) {
     int bombingDamage = unitCategory.getBombingDamage();
     if (bombingDamage > 0) {
@@ -299,6 +314,7 @@ public class UnitsDrawer extends AbstractDrawable {
                 unitCategory.getBombingDamage() > 0
                     ? Matches.unitHasTakenSomeBombingUnitDamage()
                     : Matches.unitHasNotTakenAnyBombingUnitDamage())
+            .and(u -> EscortsAndRaiders.role(u) == unitCategory.getRole())
             .and(
                 u ->
                     borders == null

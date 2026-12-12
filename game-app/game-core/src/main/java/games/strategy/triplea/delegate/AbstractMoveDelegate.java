@@ -186,6 +186,12 @@ public abstract class AbstractMoveDelegate extends BaseTripleADelegate implement
   /** Returns the number of PUs that have been lost by bombing, rockets, etc. */
   public abstract int pusAlreadyLost(Territory t);
 
+  @Override
+  public Optional<String> designate(
+      final Collection<Unit> units, final EscortsAndRaiders.Role role) {
+    return Optional.of("Ships cannot be designated in this phase");
+  }
+
   /** Add more PUs lost to a territory due to bombing, rockets, etc. */
   public abstract void pusLost(Territory t, int amt);
 

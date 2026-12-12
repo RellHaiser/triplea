@@ -242,6 +242,15 @@ public class UnitUtils {
               unitGivingAttributes.getSkeletonCrew(),
               Unit.PropertyName.SKELETON_CREW));
     }
+    if (unitGivingAttributes.isEscort()) {
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(receivingUnit, true, Unit.PropertyName.ESCORT));
+    }
+    if (unitGivingAttributes.getRaider() > 0) {
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(
+              receivingUnit, unitGivingAttributes.getRaider(), Unit.PropertyName.RAIDER));
+    }
     if (unitGivingAttributes.getWasScrambled()) {
       unitChange.add(
           ChangeFactory.unitPropertyChange(receivingUnit, true, Unit.PropertyName.WAS_SCRAMBLED));

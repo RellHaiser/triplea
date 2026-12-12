@@ -23,6 +23,7 @@ import games.strategy.triplea.ai.pro.simulate.ProSimulateTurnUtils;
 import games.strategy.triplea.ai.pro.util.ProBattleUtils;
 import games.strategy.triplea.ai.pro.util.ProCasualtyUtils;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
+import games.strategy.triplea.ai.pro.util.ProEscorts;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
@@ -172,6 +173,8 @@ public abstract class AbstractProAi extends AbstractAi {
     final Instant start = Instant.now();
     ProLogUi.notifyStartOfRound(data.getSequence().getRound(), player.getName());
     if (!nonCombat) {
+      // escorts and raiders are ordinary ships in the plans
+      ProEscorts.clear(data, player, moveDel);
       // ships leave port before the moves are planned (or the stored plan is carried out)
       ProPorts.leave(data, player, moveDel);
     }
@@ -215,6 +218,8 @@ public abstract class AbstractProAi extends AbstractAi {
       } finally {
         isAttackingPorts = false;
       }
+      // and ships that stay out of battle become escorts and raiders
+      ProEscorts.designate(data, player, proData.getUnitValueMap(), moveDel);
       didCombatMove = true;
       // Some maps only have a single "combat" move phase. For these, do "non-combat" moves too,
       // after combat moves.
@@ -311,6 +316,7 @@ public abstract class AbstractProAi extends AbstractAi {
           }
         } else if (GameStep.isCombatMoveStepName(stepName)
             && !GameStep.isAirborneCombatMoveStepName(stepName)) {
+          ProEscorts.clear(dataCopy, playerCopy, moveDel);
           ProPorts.leave(dataCopy, playerCopy, moveDel);
           proData.initializeSimulation(this, dataCopy, playerCopy);
           final Map<Territory, ProTerritory> moveMap = combatMoveAi.doCombatMove(moveDel);

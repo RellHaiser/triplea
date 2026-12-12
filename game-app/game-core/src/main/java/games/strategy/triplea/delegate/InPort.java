@@ -319,6 +319,9 @@ public final class InPort {
       final Unit ship,
       final Territory sea,
       final Territory land) {
+    if (EscortsAndRaiders.isRaider(ship)) {
+      return "Raiders may not go in port";
+    }
     final String name = ship.getType().getName();
     final List<Unit> facilities = facing(data, ship.getType(), sea, land);
     if (facilities.isEmpty()) {

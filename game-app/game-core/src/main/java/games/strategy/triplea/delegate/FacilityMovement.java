@@ -26,7 +26,8 @@ import lombok.experimental.UtilityClass;
  *       Paths, it is the player's or an ally's, it is not disabled (damaged), and not every sea
  *       zone it faces is blockaded. Bonuses are not cumulative: the greatest applies.
  *   <li>A surface ship (a naval unit that cannot submerge) of a player with PlayerAttachment
- *       navalSupply, in a sea zone outside its Naval Supply, has 1 movement less.
+ *       navalSupply, in a sea zone outside its Naval Supply, has 1 movement less. Raiders ({@link
+ *       EscortsAndRaiders}) do not.
  * </ul>
  *
  * <p>Without Supply Paths, TripleA's own bonus movement applies (MoveDelegate).
@@ -61,7 +62,7 @@ public final class FacilityMovement {
         if (!movedBy(u, player)) {
           continue;
         }
-        final int bonus = bonus(data, player, u, t, supply, bonuses);
+        final int bonus = bonus(data, player, u, t, supply, bonuses, EscortsAndRaiders.isRaider(u));
         if (bonus != u.getBonusMovement()) {
           change.add(ChangeFactory.unitPropertyChange(u, bonus, Unit.PropertyName.BONUS_MOVEMENT));
         }
@@ -72,7 +73,8 @@ public final class FacilityMovement {
 
   /**
    * The bonus movement of {@code unit} in {@code t} at the start of {@code player}'s movement: the
-   * greatest a facility gives it, less 1 out of Naval Supply; never below minus its movement.
+   * greatest a facility gives it, less 1 out of Naval Supply unless it is a {@code raider}; never
+   * below minus its movement.
    */
   public static int bonus(
       final GameData data,
@@ -80,9 +82,11 @@ public final class FacilityMovement {
       final Unit unit,
       final Territory t,
       final SupplyPaths.Supply supply,
-      final boolean bonuses) {
+      final boolean bonuses,
+      final boolean raider) {
     int bonus = bonuses ? facilityBonus(data, player, unit, t, supply) : 0;
     if (t.isWater()
+        && !raider
         && isSurfaceShip(unit)
         && hasNavalSupplyPenalty(player)
         && !supply.sea().contains(t)) {
@@ -171,6 +175,7 @@ public final class FacilityMovement {
     }
     final boolean bonuses =
         games.strategy.triplea.Properties.getUnitsMayGiveBonusMovement(data.getProperties());
-    return movement + bonus(data, owner, unit, t, supply, bonuses);
+    return movement
+        + bonus(data, owner, unit, t, supply, bonuses, EscortsAndRaiders.isRaider(unit));
   }
 }

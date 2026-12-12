@@ -212,6 +212,9 @@ public class UnitAttachment extends DefaultAttachment {
   // at war with the player, may destroy what that player's Supply Paths carry through its sea zone,
   // rolling at its attack value.
   @Getter private boolean canInterdict = false;
+  // the unit can be designated as a raider (e.g. Battlecruisers, Global War 1936 rule 9.4.4, see
+  // EscortsAndRaiders); surface warships can then be escorts
+  @Getter private boolean canBeRaider = false;
   // Lend-lease (e.g. Global War 1936 rule 8.7, see LendLease): a unit of this type may be sent to
   // another player, as the lendLeasedAs type if set
   @Getter private boolean canBeLendLeased = false;
@@ -1029,6 +1032,12 @@ public class UnitAttachment extends DefaultAttachment {
   @VisibleForTesting
   public UnitAttachment setCanInterdict(final Boolean value) {
     canInterdict = value;
+    return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setCanBeRaider(final Boolean value) {
+    canBeRaider = value;
     return this;
   }
 
@@ -4353,6 +4362,13 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setCanInterdict,
                   this::isCanInterdict,
                   () -> canInterdict = false));
+      case "canBeRaider" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setCanBeRaider,
+                  this::isCanBeRaider,
+                  () -> canBeRaider = false));
       case "canBeLendLeased" ->
           Optional.of(
               MutableProperty.ofMapper(

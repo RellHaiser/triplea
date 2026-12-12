@@ -8,6 +8,7 @@ import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.ConvoyLines;
+import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.odds.calculator.BattleCalculatorDialog;
@@ -147,6 +148,7 @@ public class TerritoryDetailPanel extends JPanel {
     final String additionalText =
         convoyLines(territory)
             + inPort(territory)
+            + escortsAndRaiders(territory)
             + frame.getAdditionalTerritoryDetails().computeAdditionalText(territory);
     final Optional<TerritoryAttachment> optionalTerritoryAttachment =
         TerritoryAttachment.get(territory);
@@ -230,6 +232,37 @@ public class TerritoryDetailPanel extends JPanel {
                 .map(e -> e.getValue() + " " + e.getKey())
                 .collect(Collectors.joining(", "))
             + "<br>";
+  }
+
+  /** The escorts and raiders in a sea zone, e.g. "British escorts: 2 destroyer". */
+  private String escortsAndRaiders(final Territory territory) {
+    if (!territory.isWater()) {
+      return "";
+    }
+    final Map<String, Map<String, Integer>> ships = new TreeMap<>();
+    try (GameData.Unlocker ignored = gameData.acquireReadLock()) {
+      for (final Unit u : territory.getUnits()) {
+        final EscortsAndRaiders.Role role = EscortsAndRaiders.role(u);
+        if (role != EscortsAndRaiders.Role.NONE) {
+          ships
+              .computeIfAbsent(
+                  u.getOwner().getName()
+                      + (role == EscortsAndRaiders.Role.ESCORT ? " escorts" : " raiders"),
+                  k -> new TreeMap<>())
+              .merge(u.getType().getName(), 1, Integer::sum);
+        }
+      }
+    }
+    return ships.entrySet().stream()
+        .map(
+            e ->
+                e.getKey()
+                    + ": "
+                    + e.getValue().entrySet().stream()
+                        .map(s -> s.getValue() + " " + s.getKey())
+                        .collect(Collectors.joining(", "))
+                    + "<br>")
+        .collect(Collectors.joining());
   }
 
   private static JPanel unitsInTerritoryPanel(
