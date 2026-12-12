@@ -218,6 +218,15 @@ public class UnitAttachment extends DefaultAttachment {
   // the unit can raid convoys (e.g. Global War 1936 rule 10.9, see ConvoyRaids), with this modifier
   // to its convoy roll; 0: it cannot
   @Getter private int convoyRaid = 0;
+  // the aircraft can go on Maritime Air Patrol (e.g. Global War 1936 rule 9.3.1, see AirPatrol),
+  // this far from where it lands; 0: it cannot
+  @Getter private int patrolRange = 0;
+  // in battles at sea the unit hits only submarines and naval transports, and the transports only
+  // while a submarine is there or nothing but transports is left (Seaplanes, rule 10.6)
+  @Getter private boolean hitsOnlySubsAndTransports = false;
+  // when defending, the submarine can be hit by aircraft on patrol but not by the destroyers
+  // paired with them (Advanced Submarines, rule 10.7)
+  @Getter private boolean huntedByAircraftOnly = false;
   // Lend-lease (e.g. Global War 1936 rule 8.7, see LendLease): a unit of this type may be sent to
   // another player, as the lendLeasedAs type if set
   @Getter private boolean canBeLendLeased = false;
@@ -1048,6 +1057,20 @@ public class UnitAttachment extends DefaultAttachment {
   public UnitAttachment setConvoyRaid(final Integer value) {
     convoyRaid = value;
     return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setPatrolRange(final Integer value) {
+    patrolRange = value;
+    return this;
+  }
+
+  private void setHitsOnlySubsAndTransports(final Boolean value) {
+    hitsOnlySubsAndTransports = value;
+  }
+
+  private void setHuntedByAircraftOnly(final Boolean value) {
+    huntedByAircraftOnly = value;
   }
 
   @VisibleForTesting
@@ -4385,6 +4408,27 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setConvoyRaid,
                   this::getConvoyRaid,
                   () -> convoyRaid = 0));
+      case "patrolRange" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setPatrolRange,
+                  this::getPatrolRange,
+                  () -> patrolRange = 0));
+      case "hitsOnlySubsAndTransports" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setHitsOnlySubsAndTransports,
+                  this::isHitsOnlySubsAndTransports,
+                  () -> hitsOnlySubsAndTransports = false));
+      case "huntedByAircraftOnly" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setHuntedByAircraftOnly,
+                  this::isHuntedByAircraftOnly,
+                  () -> huntedByAircraftOnly = false));
       case "canBeLendLeased" ->
           Optional.of(
               MutableProperty.ofMapper(

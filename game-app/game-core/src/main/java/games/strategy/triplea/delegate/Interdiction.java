@@ -37,12 +37,14 @@ import org.triplea.java.collections.IntegerMap;
  *
  * <ul>
  *   <li>Interdicting units: in a sea zone the path enters, units with UnitAttachment canInterdict,
- *       not submerged, and raiders ({@link EscortsAndRaiders}), each rolling once at its attack
- *       value (times TechAbilityAttachment interdictionMultiplier for its type); and coastal
- *       artillery at a narrow crossing whose line the path passes ({@link NarrowCrossings}), at war
- *       with the sender, each rolling once at its coastalDefense strength.
- *   <li>Escorts: after a submarine's roll, every escort in its sea zone of the sender's alliance
- *       rolls once against it at its defense value, even when their owners are at peace.
+ *       not submerged, raiders ({@link EscortsAndRaiders}) and aircraft on Maritime Air Patrol
+ *       ({@link AirPatrol}), each rolling once at its attack value (times TechAbilityAttachment
+ *       interdictionMultiplier for its type); and coastal artillery at a narrow crossing whose line
+ *       the path passes ({@link NarrowCrossings}), at war with the sender, each rolling once at its
+ *       coastalDefense strength.
+ *   <li>Escorts: after the roll of a submarine or an aircraft on patrol, every escort in its sea
+ *       zone of the sender's alliance rolls once against it at its defense value, even when their
+ *       owners are at peace.
  *   <li>Who: the owners at war with the sender (whose delivery it is) interdict; owners neither at
  *       war with it nor allied may elect to, when at Full Production (no income shortfall) or at
  *       war with the recipient in a civil war (PlayerAttachment civilWarWith). If an elector's roll
@@ -58,8 +60,6 @@ import org.triplea.java.collections.IntegerMap;
  *   <li>Lend-lease ({@link LendLease}): one hit eliminates the delivery; every owner that rolls is
  *       recorded (PlayerAttachment lendLeaseInterdictionAttempts, lendLeaseInterdictions).
  * </ul>
- *
- * <p>APPROX (Global War 1936): aircraft on Maritime Air Patrol (milestone 5) are not yet modelled.
  */
 @UtilityClass
 public final class Interdiction {
@@ -93,7 +93,9 @@ public final class Interdiction {
     for (final Unit u :
         sea.getMatches(
             u ->
-                (u.getUnitAttachment().isCanInterdict() || EscortsAndRaiders.isRaider(u))
+                (u.getUnitAttachment().isCanInterdict()
+                        || EscortsAndRaiders.isRaider(u)
+                        || AirPatrol.isOnPatrol(u))
                     && !u.getSubmerged()
                     && !u.getOwner().isNull()
                     && !u.isOwnedBy(recipient)
@@ -264,7 +266,8 @@ public final class Interdiction {
                   roll + 1,
                   i.hitOn(),
                   isHit ? "hit" : "miss"));
-      if (i.where().isWater() && i.unit().getUnitAttachment().isCanInterdict()) {
+      if (i.where().isWater()
+          && (i.unit().getUnitAttachment().isCanInterdict() || AirPatrol.isOnPatrol(i.unit()))) {
         escortsFire(bridge, sender, i);
       }
     }
@@ -274,7 +277,7 @@ public final class Interdiction {
     return new Rolls(hits, rolled, hit);
   }
 
-  /** Each escort in the sea zone rolls against the submarine that has just rolled. */
+  /** Each escort in the sea zone rolls against the submarine or aircraft that has just rolled. */
   private static void escortsFire(
       final IDelegateBridge bridge, final GamePlayer sender, final Interdictor i) {
     final GameData data = bridge.getData();
@@ -300,7 +303,10 @@ public final class Interdiction {
                   roll + 1,
                   hitOn,
                   roll < hitOn
-                      ? enemy.getName() + " " + i.unit().getType().getName() + " sunk"
+                      ? enemy.getName()
+                          + " "
+                          + i.unit().getType().getName()
+                          + (AirPatrol.isOnPatrol(i.unit()) ? " shot down" : " sunk")
                       : "miss"));
       if (roll < hitOn) {
         bridge.addChange(ChangeFactory.removeUnits(i.where(), List.of(i.unit())));

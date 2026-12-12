@@ -245,6 +245,13 @@ public class MoveDelegate extends AbstractMoveDelegate {
     if (GameStepPropertiesHelper.isRemoveAirThatCanNotLand(data)) {
       removeAirThatCantLand();
     }
+    if (AirPatrol.inUse(data)) {
+      if (GameStepPropertiesHelper.isCombatMove(data)) {
+        AirPatrol.endCombatMovement(bridge, player);
+      } else {
+        AirPatrol.removeStranded(bridge);
+      }
+    }
 
     // WW2V1, fires at end of non combat move.
     // Other versions fire Rockets in BattleDelegate
@@ -355,6 +362,7 @@ public class MoveDelegate extends AbstractMoveDelegate {
 
   static Change getResetUnitStateChange(final GameState data) {
     final CompositeChange change = new CompositeChange();
+    final boolean airPatrols = AirPatrol.inUse(data);
     for (final Unit unit : data.getUnits()) {
       if (unit.getAlreadyMoved().compareTo(BigDecimal.ZERO) != 0) {
         change.add(
@@ -364,7 +372,8 @@ public class MoveDelegate extends AbstractMoveDelegate {
       if (unit.getWasInCombat()) {
         change.add(ChangeFactory.unitPropertyChange(unit, false, Unit.PropertyName.WAS_IN_COMBAT));
       }
-      if (unit.getSubmerged()) {
+      // with Maritime Air Patrols they surface at the end of the turn
+      if (unit.getSubmerged() && !airPatrols) {
         change.add(ChangeFactory.unitPropertyChange(unit, false, Unit.PropertyName.SUBMERGED));
       }
       if (unit.getAirborne()) {
@@ -871,6 +880,46 @@ public class MoveDelegate extends AbstractMoveDelegate {
                           + ": "
                           + String.join(", ", lines)),
               new ArrayList<>(units));
+      bridge.addChange(change);
+    }
+    return Optional.empty();
+  }
+
+  @Override
+  public Optional<String> patrol(final Collection<Unit> units, final boolean onPatrol) {
+    final GameData data = getData();
+    final CompositeChange change = new CompositeChange();
+    final List<Territory> seas = new ArrayList<>();
+    final List<Unit> changed = new ArrayList<>();
+    for (final Territory sea : data.getMap().getTerritories()) {
+      for (final Unit u : sea.getMatches(units::contains)) {
+        final String error = AirPatrol.patrolError(data, player, u, sea, onPatrol);
+        if (error != null) {
+          return Optional.of(error);
+        }
+        if (AirPatrol.isOnPatrol(u) != onPatrol) {
+          if (!onPatrol) {
+            // aircraft raid convoys only on patrol
+            change.add(ConvoyRaids.moved(List.of(u)));
+          }
+          change.add(AirPatrol.patrol(u, onPatrol));
+          changed.add(u);
+          if (!seas.contains(sea)) {
+            seas.add(sea);
+          }
+        }
+      }
+    }
+    if (!change.isEmpty()) {
+      // the maps draw the sea zones again
+      change.add(ChangeFactory.unitsHit(new IntegerMap<>(), seas));
+      bridge
+          .getHistoryWriter()
+          .startEvent(
+              MyFormatter.unitsToText(changed)
+                  + (onPatrol ? " on Maritime Air Patrol in " : " off Maritime Air Patrol in ")
+                  + MyFormatter.defaultNamedToTextList(seas),
+              changed);
       bridge.addChange(change);
     }
     return Optional.empty();

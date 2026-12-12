@@ -255,6 +255,11 @@ public class UnitUtils {
       unitChange.add(
           ChangeFactory.unitPropertyChange(receivingUnit, true, Unit.PropertyName.RAIDED_CONVOY));
     }
+    if (unitGivingAttributes.getPatrol() != 0) {
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(
+              receivingUnit, unitGivingAttributes.getPatrol(), Unit.PropertyName.PATROL));
+    }
     if (unitGivingAttributes.getRaider() > 0) {
       unitChange.add(
           ChangeFactory.unitPropertyChange(

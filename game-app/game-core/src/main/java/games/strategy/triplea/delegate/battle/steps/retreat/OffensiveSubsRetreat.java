@@ -12,6 +12,7 @@ import static games.strategy.triplea.delegate.battle.steps.BattleStep.Order.SUB_
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.triplea.Properties;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.ExecutionStack;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.battle.BattleActions;
@@ -37,7 +38,10 @@ public class OffensiveSubsRetreat implements BattleStep {
     // even though the #execute method checks for destroyers, we don't do it here
     // because this is called at the beginning of the round and any destroyer that exists
     // might die before the #execute is called
-    if (isEvaderNotPresent() || isRetreatNotPossible()) {
+    // with Maritime Air Patrols, attacking submarines never submerge
+    if (isEvaderNotPresent()
+        || isRetreatNotPossible()
+        || AirPatrol.inUse(battleState.getGameData())) {
       return List.of();
     }
 
@@ -67,7 +71,8 @@ public class OffensiveSubsRetreat implements BattleStep {
         || isDestroyerPresent()
         || isEvaderNotPresent()
         || isRetreatNotPossible()
-        || isAutoWinScenario()) {
+        || isAutoWinScenario()
+        || AirPatrol.inUse(battleState.getGameData())) {
       return;
     }
 

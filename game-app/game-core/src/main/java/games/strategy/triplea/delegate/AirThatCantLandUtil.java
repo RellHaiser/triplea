@@ -28,7 +28,9 @@ public class AirThatCantLandUtil {
     final GameData data = bridge.getData();
     final Collection<Territory> cantLand = new ArrayList<>();
     for (final Territory current : data.getMap().getTerritories()) {
-      final Predicate<Unit> ownedAir = Matches.unitIsAir().and(Matches.unitIsOwnedBy(player));
+      // aircraft on Maritime Air Patrol stay over the sea (AirPatrol)
+      final Predicate<Unit> ownedAir =
+          Matches.unitIsAir().and(Matches.unitIsOwnedBy(player)).and(u -> !AirPatrol.isOnPatrol(u));
       final Collection<Unit> air = current.getMatches(ownedAir);
       if (!air.isEmpty() && !AirMovementValidator.canLand(air, current, player, data)) {
         cantLand.add(current);
@@ -44,7 +46,8 @@ public class AirThatCantLandUtil {
     final Predicate<Territory> hasNeighboringFriendlyFactoryMatch =
         Matches.territoryHasAlliedIsFactoryOrCanProduceUnits(player);
     for (final Territory current : getTerritoriesWhereAirCantLand(player)) {
-      final Predicate<Unit> ownedAir = Matches.unitIsAir().and(Matches.alliedUnit(player));
+      final Predicate<Unit> ownedAir =
+          Matches.unitIsAir().and(Matches.alliedUnit(player)).and(u -> !AirPatrol.isOnPatrol(u));
       final Collection<Unit> air = current.getMatches(ownedAir);
       final boolean hasNeighboringFriendlyFactory =
           !map.getNeighbors(current, hasNeighboringFriendlyFactoryMatch).isEmpty();

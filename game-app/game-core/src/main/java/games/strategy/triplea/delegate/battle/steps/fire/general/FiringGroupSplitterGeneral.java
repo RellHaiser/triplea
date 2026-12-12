@@ -9,6 +9,7 @@ import static games.strategy.triplea.delegate.battle.BattleStepStrings.AIR_FIRE_
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.Properties;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.steps.fire.FiringGroup;
@@ -83,20 +84,105 @@ public class FiringGroupSplitterGeneral
                     Matches.unitIsOwnedBy(battleState.getPlayer(side)))
                 .build());
 
+    if (battleState.getBattleSite().isWater()) {
+      final List<FiringGroup> patrolGroups = groupsWithAirPatrols(canFire, enemyCombatants);
+      if (!patrolGroups.isEmpty()) {
+        return patrolGroups;
+      }
+      canFire.removeIf(u -> u.getUnitAttachment().isHitsOnlySubsAndTransports());
+    }
+    return groups(groupName, canFire, enemyCombatants);
+  }
+
+  /**
+   * The firing groups at sea when some units cannot hit every enemy, else none: with attacking
+   * aircraft on Maritime Air Patrol ({@link AirPatrol}) only they, and as many destroyers paired
+   * with them, hit defending submarines; seaplanes hit only submarines and naval transports. The
+   * units that hit fewest enemies fire first.
+   */
+  private List<FiringGroup> groupsWithAirPatrols(
+      final Collection<Unit> canFire, final Collection<Unit> enemies) {
+    final List<Unit> submarines = CollectionUtils.getMatches(enemies, AirPatrol::isSubmarine);
+    final List<Unit> seaplanes =
+        CollectionUtils.getMatches(
+            canFire, u -> u.getUnitAttachment().isHitsOnlySubsAndTransports());
+    final List<Unit> patrols =
+        side == OFFENSE && !submarines.isEmpty()
+            ? CollectionUtils.getMatches(canFire, AirPatrol::isOnPatrol)
+            : List.of();
+    if (seaplanes.isEmpty() && patrols.isEmpty()) {
+      return List.of();
+    }
+    final List<Unit> transports =
+        CollectionUtils.getMatches(
+            enemies,
+            Matches.unitIsSeaTransport().and(u -> !u.getUnitAttachment().isSurfaceWarship()));
+    final List<Unit> seaplaneTargets = new ArrayList<>(submarines);
+    if (!submarines.isEmpty() || transports.size() == enemies.size()) {
+      seaplaneTargets.addAll(transports);
+    }
+    final List<FiringGroup> out = new ArrayList<>();
+    final List<Unit> others = new ArrayList<>(canFire);
+    others.removeAll(seaplanes);
+    if (patrols.isEmpty()) {
+      out.addAll(groups(groupName + " seaplanes", seaplanes, seaplaneTargets));
+      out.addAll(groups(groupName, others, enemies));
+      return out;
+    }
+    final List<Unit> paired =
+        others.stream()
+            .filter(Matches.unitIsDestroyer())
+            .limit(patrols.size())
+            .collect(Collectors.toList());
+    others.removeAll(patrols);
+    others.removeAll(paired);
+    out.addAll(
+        groups(groupName, others, CollectionUtils.getMatches(enemies, u -> !isSubmarine(u))));
+    out.addAll(
+        groups(
+            groupName + " seaplanes",
+            CollectionUtils.getMatches(seaplanes, u -> !AirPatrol.isOnPatrol(u)),
+            CollectionUtils.getMatches(seaplaneTargets, u -> !isSubmarine(u))));
+    out.addAll(
+        groups(
+            groupName + " destroyers with patrols",
+            paired,
+            CollectionUtils.getMatches(
+                enemies, u -> !u.getUnitAttachment().isHuntedByAircraftOnly())));
+    out.addAll(
+        groups(
+            groupName + " seaplanes on patrol",
+            CollectionUtils.getMatches(seaplanes, AirPatrol::isOnPatrol),
+            seaplaneTargets));
+    out.addAll(
+        groups(
+            groupName + " on patrol",
+            CollectionUtils.getMatches(patrols, u -> !seaplanes.contains(u)),
+            enemies));
+    return out;
+  }
+
+  private static boolean isSubmarine(final Unit unit) {
+    return AirPatrol.isSubmarine(unit);
+  }
+
+  private List<FiringGroup> groups(
+      final String groupName, final Collection<Unit> canFire, final Collection<Unit> enemyUnits) {
     final List<FiringGroup> firingGroups = new ArrayList<>();
-    final List<TargetGroup> targetGroups = TargetGroup.newTargetGroups(canFire, enemyCombatants);
+    if (canFire.isEmpty() || enemyUnits.isEmpty()) {
+      return firingGroups;
+    }
+    final List<TargetGroup> targetGroups = TargetGroup.newTargetGroups(canFire, enemyUnits);
     if (targetGroups.size() == 1) {
-      firingGroups.addAll(
-          buildFiringGroups(groupName, canFire, enemyCombatants, targetGroups.get(0)));
+      firingGroups.addAll(buildFiringGroups(groupName, canFire, enemyUnits, targetGroups.get(0)));
     } else {
       // General firing groups don't have individual names so find commonly used groups and
       // give them unique names
       final List<TargetGroup> airVsSubGroups =
           CollectionUtils.getMatches(targetGroups, filterAirVsSubTargetGroups(enemyUnits));
-      generateNamedGroups(
-          AIR_FIRE_NON_SUBS, firingGroups, airVsSubGroups, canFire, enemyCombatants);
+      generateNamedGroups(AIR_FIRE_NON_SUBS, firingGroups, airVsSubGroups, canFire, enemyUnits);
       targetGroups.removeAll(airVsSubGroups);
-      generateNamedGroups(groupName, firingGroups, targetGroups, canFire, enemyCombatants);
+      generateNamedGroups(groupName, firingGroups, targetGroups, canFire, enemyUnits);
     }
     return firingGroups;
   }

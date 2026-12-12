@@ -4,6 +4,7 @@ import games.strategy.engine.data.GameSequence;
 import games.strategy.engine.data.TerritoryEffect;
 import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
 import java.util.ArrayList;
@@ -72,7 +73,8 @@ class MainOffenseCombatValue implements CombatValue {
         strengthSupportFromFriends.copy(),
         strengthSupportFromEnemies.copy(),
         CombatModifiers.onlyHighest(gameSequence),
-        attackerBorderEffects);
+        attackerBorderEffects,
+        enemyUnits);
   }
 
   @Override
@@ -158,6 +160,8 @@ class MainOffenseCombatValue implements CombatValue {
     AvailableSupports supportFromEnemies;
     boolean onlyHighestModifiers;
     @Nonnull Map<Unit, List<TerritoryEffect>> borderEffects;
+    // for the bonus of aircraft on Maritime Air Patrol against submarines
+    @Nonnull Collection<Unit> enemyUnits;
 
     MainOffenseStrength(
         final int gameDiceSides,
@@ -182,16 +186,37 @@ class MainOffenseCombatValue implements CombatValue {
           Map.of());
     }
 
+    MainOffenseStrength(
+        final int gameDiceSides,
+        final Collection<TerritoryEffect> territoryEffects,
+        final AvailableSupports supportFromFriends,
+        final AvailableSupports supportFromEnemies,
+        final boolean onlyHighestModifiers,
+        final Map<Unit, List<TerritoryEffect>> borderEffects) {
+      this(
+          gameDiceSides,
+          territoryEffects,
+          supportFromFriends,
+          supportFromEnemies,
+          onlyHighestModifiers,
+          borderEffects,
+          List.of());
+    }
+
     @Override
     public StrengthValue getStrength(final Unit unit) {
       final UnitAttachment ua = unit.getUnitAttachment();
       final Collection<TerritoryEffect> territoryEffects =
           TerritoryEffectHelper.withBorderEffects(
               this.territoryEffects, List.of(borderEffects.getOrDefault(unit, List.of())));
+      final int patrolBonus = AirPatrol.attackBonus(unit, enemyUnits);
       if (onlyHighestModifiers) {
         final List<Integer> modifiers = new ArrayList<>();
         if (ua.getIsMarine() != 0 && unit.getWasAmphibious()) {
           modifiers.add(ua.getIsMarine());
+        }
+        if (patrolBonus != 0) {
+          modifiers.add(patrolBonus);
         }
         modifiers.addAll(
             TerritoryEffectHelper.getTerritoryCombatModifiers(
@@ -201,7 +226,7 @@ class MainOffenseCombatValue implements CombatValue {
         return StrengthValue.of(
             gameDiceSides, CombatModifiers.apply(ua.getAttack(unit.getOwner()), modifiers));
       }
-      int strength = ua.getAttack(unit.getOwner());
+      int strength = ua.getAttack(unit.getOwner()) + patrolBonus;
       if (ua.getIsMarine() != 0 && unit.getWasAmphibious()) {
         strength += ua.getIsMarine();
       }

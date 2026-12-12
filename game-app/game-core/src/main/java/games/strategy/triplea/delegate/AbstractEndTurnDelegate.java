@@ -290,6 +290,7 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
     needToInitialize = true;
     getData().getBattleDelegate().getBattleTracker().clear();
     bridge.addChange(ConvoyRaids.endTurn(player));
+    bridge.addChange(AirPatrol.surface(getData()));
   }
 
   @Override

@@ -14,6 +14,7 @@ import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.triplea.Properties;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.ExecutionStack;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.battle.BattleActions;
@@ -56,6 +57,11 @@ public class DefensiveSubsRetreat implements BattleStep {
     }
   }
 
+  /** With Maritime Air Patrols, defending submarines always submerge after the first round. */
+  private boolean mustSubmerge() {
+    return AirPatrol.inUse(battleState.getGameData());
+  }
+
   @Override
   public Order getOrder() {
     if (Properties.getSubRetreatBeforeBattle(battleState.getGameData().getProperties())) {
@@ -68,7 +74,7 @@ public class DefensiveSubsRetreat implements BattleStep {
   @Override
   public void execute(final ExecutionStack stack, final IDelegateBridge bridge) {
     if (battleState.getStatus().isOver()
-        || isDestroyerPresent()
+        || (isDestroyerPresent() && !mustSubmerge())
         || isEvaderNotPresent()
         || isRetreatNotPossible()) {
       return;
@@ -77,6 +83,18 @@ public class DefensiveSubsRetreat implements BattleStep {
     final Collection<Unit> unitsToRetreat =
         CollectionUtils.getMatches(battleState.filterUnits(ALIVE, DEFENSE), Matches.unitCanEvade());
     if (unitsToRetreat.isEmpty()) {
+      return;
+    }
+
+    if (mustSubmerge()) {
+      EvaderRetreat.submergeEvaders(
+          EvaderRetreat.Parameters.builder()
+              .battleState(battleState)
+              .battleActions(battleActions)
+              .side(DEFENSE)
+              .bridge(bridge)
+              .units(unitsToRetreat)
+              .build());
       return;
     }
 

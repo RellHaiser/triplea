@@ -22,6 +22,7 @@ import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
+import games.strategy.triplea.ai.pro.util.ProAirPatrol;
 import games.strategy.triplea.ai.pro.util.ProConvoyRaids;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProEscorts;
@@ -42,6 +43,7 @@ import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractEndTurnDelegate;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.ConvoyLines;
@@ -270,6 +272,8 @@ class Gw1936SmokeTest {
                 losses.merge(m.group(1), Integer.parseInt(m.group(2)), Integer::sum);
               } else if (n.toString().startsWith("Sunk: ")) {
                 losses.merge("submarines sunk (times)", 1, Integer::sum);
+              } else if (n.toString().startsWith("Shot down: ")) {
+                losses.merge("aircraft shot down (times)", 1, Integer::sum);
               }
             });
     return losses;
@@ -303,6 +307,12 @@ class Gw1936SmokeTest {
         events(data, " will raid convoys in "),
         events(data, " raids convoys in "),
         convoyLosses(data));
+    log.info(
+        "GW1936 summary: {} Maritime Air Patrols started, {} lost without a landing spot, {} times"
+            + " combat declined",
+        events(data, " on Maritime Air Patrol in ") - events(data, " had no landing spot "),
+        events(data, " had no landing spot "),
+        events(data, " declines combat") + events(data, " decline combat"));
     final List<GamePlayer> players = data.getPlayerList().getPlayers();
     for (int i = 0; i < players.size(); i++) {
       for (int j = i + 1; j < players.size(); j++) {
@@ -2617,6 +2627,11 @@ class Gw1936SmokeTest {
         .containsExactlyInAnyOrder(
             org.assertj.core.groups.Tuple.tuple(submarine, 6),
             org.assertj.core.groups.Tuple.tuple(raider, 7));
+    final Unit seaplane = onPatrol(data, a54, germany, "seaplane", 1).get(0);
+    assertThat(Interdiction.along(data, britain, capeTown).orElseThrow())
+        .extracting(Interdiction.Interdictor::unit, Interdiction.Interdictor::hitOn)
+        .contains(org.assertj.core.groups.Tuple.tuple(seaplane, 3));
+    data.performChange(ChangeFactory.removeUnits(a54, List.of(seaplane)));
     Interdiction.interdictPlacements(bridge(data, britain, 11), britain, List.of(placement));
     assertThat(a54.getUnits()).contains(submarine, raider);
     Interdiction.interdictPlacements(bridge(data, britain, 0), britain, List.of(placement));
@@ -4339,6 +4354,420 @@ class Gw1936SmokeTest {
         .as("the richest sea zone")
         .contains(submarine, battlecruiser);
     assertThat(EscortsAndRaiders.isRaider(battlecruiser)).isTrue();
+  }
+
+  /**
+   * Rule 9.3.1: ranges (a fighter 1, a seaplane 2, or 3 from a Seaplane Base with Long-range
+   * Aircraft), no strategic bombers, taking a patrol back, undoing the move, and landing with the
+   * range as the movement.
+   */
+  @Test
+  void aircraftGoOnMaritimeAirPatrol() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(AirPatrol.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final Territory england = territory(data, "Southern England");
+    final Territory a21 = emptySea(data, "A21");
+    final Territory a20 = emptySea(data, "A20");
+    final Territory a19 = emptySea(data, "A19");
+    final List<Unit> fighter = create(data, england, britain, "fighter", 1);
+    final List<Unit> farFighter = create(data, england, britain, "fighter", 1);
+    final List<Unit> seaplane = create(data, england, britain, "seaplane", 1);
+    final List<Unit> farSeaplane = create(data, england, britain, "seaplane", 1);
+    final List<Unit> strategic = create(data, england, britain, "strategic_bomber", 1);
+    create(data, england, britain, "seaplane_base", 1);
+
+    final IDelegateBridge bridge = bridge(data, britain, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, britain);
+    final Route one = new Route(england, a21);
+    final Route two = new Route(england, a21, a20);
+    final Route three = new Route(england, a21, a20, a19);
+    assertThat(moves.patrol(fighter, true)).as("over land").isPresent();
+    assertThat(moves.performMove(new MoveDescription(fighter, one))).isEmpty();
+    assertThat(moves.patrol(fighter, true)).isEmpty();
+    assertThat(moves.performMove(new MoveDescription(farFighter, two))).isEmpty();
+    assertThat(moves.patrol(farFighter, true))
+        .hasValueSatisfying(e -> assertThat(e).contains("moved more than"));
+    assertThat(moves.performMove(new MoveDescription(strategic, one))).isEmpty();
+    assertThat(moves.patrol(strategic, true))
+        .hasValueSatisfying(e -> assertThat(e).contains("cannot go on"));
+    assertThat(moves.performMove(new MoveDescription(seaplane, two))).isEmpty();
+    assertThat(moves.patrol(seaplane, true)).isEmpty();
+    assertThat(moves.performMove(new MoveDescription(farSeaplane, three))).isEmpty();
+    assertThat(moves.patrol(farSeaplane, true)).as("3 zones away").isPresent();
+    addTechnology(data, britain, "Long-range Aircraft");
+    assertThat(AirPatrol.range(farSeaplane.get(0))).isEqualTo(3);
+    assertThat(moves.patrol(farSeaplane, true)).isEmpty();
+
+    assertThat(moves.performMove(new MoveDescription(fighter, new Route(a21, a20))))
+        .hasValueSatisfying(e -> assertThat(e).contains("off Maritime Air Patrol"));
+    assertThat(moves.patrol(fighter, false)).isEmpty();
+    assertThat(AirPatrol.isOnPatrol(fighter.get(0))).isFalse();
+    assertThat(moves.patrol(fighter, true)).isEmpty();
+    assertThat(moves.undoMove(0)).isNull();
+    assertThat(AirPatrol.isOnPatrol(fighter.get(0))).as("its move was undone").isFalse();
+    assertThat(england.getUnits()).contains(fighter.get(0));
+    assertThat(moves.performMove(new MoveDescription(fighter, one))).isEmpty();
+    assertThat(moves.patrol(fighter, true)).isEmpty();
+    makeRaids(data, bridge, britain);
+    assertThat(a21.getUnits()).contains(fighter.get(0));
+    assertThat(a19.getUnits()).contains(farSeaplane.get(0));
+
+    // it stays, for turns, and lands in non-combat movement
+    final MoveDelegate next = combatMove(data, bridge, britain);
+    assertThat(next.patrol(fighter, false)).as("no longer new").isPresent();
+    assertThat(next.performMove(new MoveDescription(fighter, new Route(a21, england))))
+        .hasValueSatisfying(e -> assertThat(e).contains("in non-combat movement"));
+    next.end();
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
+    next.setDelegateBridgeAndPlayer(bridge);
+    next.start();
+    assertThat(fighter.get(0).getMovementLeft()).isEqualByComparingTo(BigDecimal.ONE);
+    assertThat(next.performMove(new MoveDescription(fighter, new Route(a21, england)))).isEmpty();
+    assertThat(AirPatrol.isOnPatrol(fighter.get(0))).isFalse();
+    assertThat(AirPatrol.isOnPatrol(seaplane.get(0))).isTrue();
+    next.end();
+    assertThat(a20.getUnits()).contains(seaplane.get(0));
+  }
+
+  /** Aircraft on patrol without a landing spot within range are lost; a carrier is one. */
+  @Test
+  void airPatrolsNeedALandingSpot() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(AirPatrol.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    declareWar(data, germany, britain);
+    final Territory a21 = emptySea(data, "A21");
+    final Territory a20 = emptySea(data, "A20");
+    for (final Territory t : data.getMap().getNeighbors(a21)) {
+      if (t.isWater()) {
+        emptySea(data, t.getName());
+      }
+    }
+    final List<Unit> fighters = onPatrol(data, a21, britain, "fighter", 2);
+    final Unit carrier = create(data, a20, britain, "light_carrier", 1).get(0);
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    AirPatrol.removeStranded(bridge);
+    assertThat(a21.getUnits()).containsAll(fighters);
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Southern England"), germany));
+    AirPatrol.removeStranded(bridge);
+    assertThat(a21.getUnits()).as("room for one on the carrier").hasSize(1);
+    data.performChange(ChangeFactory.removeUnits(a20, List.of(carrier)));
+    AirPatrol.removeStranded(bridge);
+    assertThat(a21.getUnits()).isEmpty();
+  }
+
+  /**
+   * Rule 10.7: aircraft on patrol hit submarines, and each lets one Destroyer do so, but not an
+   * Advanced Submarine. Submarines never hit aircraft, and submerge after the first round until the
+   * end of the turn.
+   */
+  @Test
+  void airPatrolsHuntSubmarines() {
+    record Case(int fighters, int destroyers, String submarine, int left) {}
+
+    for (final Case c :
+        List.of(
+            new Case(1, 0, "submarine", 2),
+            new Case(1, 2, "submarine", 1),
+            new Case(1, 2, "advanced_submarine", 2))) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(AirPatrol.inUse(data), "the full map only");
+      final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      declareWar(data, germany, britain);
+      final Territory a21 = emptySea(data, "A21");
+      onPatrol(data, a21, britain, "fighter", c.fighters());
+      create(data, a21, britain, "destroyer", c.destroyers());
+      create(data, a21, germany, c.submarine(), 3);
+
+      final IDelegateBridge bridge = bridge(data, britain, 0);
+      final Player remote = remote(bridge);
+      when(remote.selectAttackUnits(a21)).thenReturn(true);
+      when(remote.acceptAction(any(), anyString(), anyBoolean())).thenReturn(true);
+      // without Destroyers the submarines roll hits too, with nothing they can hit
+      diceByPlayer(bridge, britain, 0, c.destroyers() == 0 ? 0 : 11);
+      fightAt(data, bridge, britain, a21);
+      final List<Unit> submarines = a21.getMatches(Matches.unitIsOwnedBy(germany));
+      assertThat(submarines).as(c.toString()).hasSize(c.left()).allMatch(Unit::getSubmerged);
+      assertThat(a21.getMatches(Matches.unitIsOwnedBy(britain)))
+          .hasSize(c.fighters() + c.destroyers());
+      data.getBattleDelegate().end();
+
+      final EndTurnDelegate endTurn = new EndTurnDelegate();
+      endTurn.initialize("endTurn", "endTurn");
+      data.getSequence().setRoundAndStep(1, "Collect Income", britain);
+      endTurn.setDelegateBridgeAndPlayer(bridge);
+      endTurn.start();
+      endTurn.end();
+      assertThat(submarines).noneMatch(Unit::getSubmerged);
+    }
+  }
+
+  /**
+   * Without aircraft on patrol among the attackers, submarines may decline combat and are safe; if
+   * they join, every attacker can hit them (the user's reading).
+   */
+  @Test
+  void submarinesMayDeclineCombat() {
+    for (final boolean join : List.of(false, true)) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(AirPatrol.inUse(data), "the full map only");
+      final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      declareWar(data, germany, britain);
+      final Territory a21 = emptySea(data, "A21");
+      create(data, a21, britain, "destroyer", 2);
+      create(data, a21, germany, "submarine", 1);
+      final IDelegateBridge bridge = bridge(data, britain, 0);
+      final Player remote = remote(bridge);
+      when(remote.selectAttackUnits(a21)).thenReturn(true);
+      when(remote.acceptAction(any(), anyString(), anyBoolean())).thenReturn(join);
+      diceByPlayer(bridge, britain, 0, 11);
+      fightAt(data, bridge, britain, a21);
+      assertThat(a21.getMatches(Matches.unitIsOwnedBy(germany))).hasSize(join ? 0 : 1);
+      assertThat(a21.getMatches(Matches.unitIsOwnedBy(britain))).hasSize(2);
+    }
+  }
+
+  /**
+   * Seaplanes hit only submarines, and transports with them or alone; with Anti-submarine Warfare
+   * one on patrol attacks at 5 when a submarine is there.
+   */
+  @Test
+  void seaplanesHitSubmarinesAndTransports() {
+    record Case(List<String> enemies, boolean technology, int die, int left, boolean lost) {}
+
+    for (final Case c :
+        List.of(
+            new Case(List.of("destroyer"), false, 0, 1, true),
+            new Case(List.of("naval_transport"), false, 0, 0, false),
+            new Case(List.of("submarine"), false, 3, 1, false),
+            new Case(List.of("submarine"), true, 4, 0, false),
+            new Case(List.of("submarine"), true, 5, 1, false))) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(AirPatrol.inUse(data), "the full map only");
+      final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      declareWar(data, germany, britain);
+      if (c.technology()) {
+        addTechnology(data, britain, "Anti-Submarine Warfare");
+      }
+      final Territory a21 = emptySea(data, "A21");
+      onPatrol(data, a21, britain, "seaplane", 1);
+      c.enemies().forEach(type -> create(data, a21, germany, type, 1));
+      final IDelegateBridge bridge = bridge(data, britain, 0);
+      final Player remote = remote(bridge);
+      when(remote.acceptAction(any(), anyString(), anyBoolean())).thenReturn(true);
+      diceByPlayer(bridge, britain, c.die(), 0);
+      fightAt(data, bridge, britain, a21);
+      assertThat(a21.getMatches(Matches.unitIsOwnedBy(germany))).as(c.toString()).hasSize(c.left());
+      assertThat(a21.getMatches(Matches.unitIsOwnedBy(britain)))
+          .as(c.toString())
+          .hasSize(c.lost() ? 0 : 1);
+    }
+  }
+
+  /** Aircraft on patrol are drawn into combat by attacking aircraft, and not by ships alone. */
+  @Test
+  void airPatrolsDeclineCombatWithShips() {
+    for (final boolean aircraft : List.of(false, true)) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(AirPatrol.inUse(data), "the full map only");
+      final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      declareWar(data, germany, britain);
+      final Territory a20 = emptySea(data, "A20");
+      final Territory a21 = emptySea(data, "A21");
+      onPatrol(data, a21, britain, "fighter", 1);
+      final List<Unit> attackers = create(data, a20, germany, "destroyer", 1);
+      if (aircraft) {
+        attackers.addAll(create(data, a20, germany, "light_carrier", 1));
+        attackers.addAll(create(data, a20, germany, "fighter", 1));
+      }
+      final IDelegateBridge bridge = bridge(data, germany, 0);
+      remote(bridge);
+      diceByPlayer(bridge, germany, 0, 11);
+      final MoveDelegate moves = combatMove(data, bridge, germany);
+      assertThat(moves.performMove(new MoveDescription(attackers, new Route(a20, a21)))).isEmpty();
+      moves.end();
+      fightAt(data, bridge, germany, a21);
+      assertThat(a21.getMatches(Matches.unitIsOwnedBy(britain))).hasSize(aircraft ? 0 : 1);
+      assertThat(a21.getUnits()).containsAll(attackers);
+    }
+  }
+
+  /**
+   * Rule 10.9 with aircraft: a medium bomber on patrol raids at +1. Enemy aircraft on patrol, and a
+   * carrier's (the user's reading), stop it and add 2 each against a submarine; an escort fires at
+   * it.
+   */
+  @Test
+  void aircraftRaidAndProtectConvoys() {
+    record Case(String raider, String protector, boolean patrol, int loss, boolean lost) {}
+
+    for (final Case c :
+        List.of(
+            new Case("medium_bomber", "", false, 3, false),
+            new Case("medium_bomber", "seaplane", true, 0, false),
+            new Case("medium_bomber", "fighter", false, 0, false),
+            new Case("medium_bomber", "destroyer", false, 2, true),
+            new Case("submarine", "seaplane", true, 2, false),
+            new Case("submarine", "", false, 4, false))) {
+      final GameData data = GameParser.parse(xml, false).orElseThrow();
+      Assumptions.assumeTrue(AirPatrol.inUse(data), "the full map only");
+      final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      declareWar(data, germany, britain);
+      data.performChange(ChangeFactory.changeOwner(territory(data, "Newfoundland"), germany));
+      data.performChange(
+          ChangeFactory.changeResourcesChange(
+              britain, data.getResourceList().getResourceOrThrow(Constants.PUS), 40));
+      final Territory a18 = emptySea(data, "A18");
+      final List<Unit> raider = create(data, a18, germany, c.raider(), 1);
+      final Unit protector =
+          c.protector().isEmpty() ? null : create(data, a18, britain, c.protector(), 1).get(0);
+      if (c.patrol()) {
+        data.performChange(
+            ChangeFactory.unitPropertyChange(protector, 1, Unit.PropertyName.PATROL));
+      } else if (c.protector().equals("fighter")) {
+        create(data, a18, britain, "light_carrier", 1);
+      } else if (c.protector().equals("destroyer")) {
+        data.performChange(
+            ChangeFactory.unitPropertyChange(protector, true, Unit.PropertyName.ESCORT));
+      }
+      final IDelegateBridge bridge = bridge(data, germany, 0);
+      remote(bridge);
+      diceByPlayer(bridge, germany, 2, 0);
+      final MoveDelegate moves = combatMove(data, bridge, germany);
+      final List<String> line = List.of("Europe-America Line");
+      if (!c.raider().equals("submarine")) {
+        assertThat(moves.raidConvoys(raider, line))
+            .hasValueSatisfying(e -> assertThat(e).contains("only on Maritime Air Patrol"));
+        assertThat(moves.patrol(raider, true)).isEmpty();
+      }
+      assertThat(moves.raidConvoys(raider, line)).isEmpty();
+      final int pus = britain.getResources().getQuantity(Constants.PUS);
+      makeRaids(data, bridge, germany);
+      assertThat(pus - britain.getResources().getQuantity(Constants.PUS))
+          .as(c.toString())
+          .isEqualTo(c.loss());
+      assertThat(a18.getUnits().contains(raider.get(0))).as(c.toString()).isEqualTo(!c.lost());
+    }
+  }
+
+  /**
+   * Aircraft on patrol close narrow crossings, and enemy surface ships cannot enter their sea zone
+   * in non-combat movement; submarines can.
+   */
+  @Test
+  void airPatrolsCloseSeaZones() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(AirPatrol.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    declareWar(data, germany, britain);
+    final Territory ireland = territory(data, "Northern Ireland");
+    final Territory a17 = emptySea(data, "A17");
+    final Territory a20 = emptySea(data, "A20");
+    final List<Unit> infantry = create(data, ireland, britain, "infantry", 1);
+    final List<Unit> destroyer = create(data, a20, britain, "destroyer", 1);
+    final List<Unit> submarine = create(data, a20, britain, "submarine", 1);
+    final List<Unit> patrol = onPatrol(data, a17, germany, "seaplane", 1);
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge(data, britain, 0));
+    final MoveDescription across =
+        new MoveDescription(infantry, new Route(ireland, a17, territory(data, "Scotland")));
+    final Route in = new Route(a20, a17);
+    assertThat(moves.performMove(across)).hasValueSatisfying(e -> assertThat(e).contains("close"));
+    assertThat(moves.performMove(new MoveDescription(destroyer, in))).isPresent();
+    assertThat(moves.performMove(new MoveDescription(submarine, in))).isEmpty();
+    data.performChange(ChangeFactory.removeUnits(a17, patrol));
+    assertThat(moves.performMove(across)).isEmpty();
+    assertThat(moves.performMove(new MoveDescription(destroyer, in))).isEmpty();
+  }
+
+  /** The AI hunts a lone submarine, raids a convoy line, protects its own, and lands. */
+  @Test
+  void aiFliesAirPatrols() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(AirPatrol.inUse(data), "the full map only");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    for (final Territory t : data.getMap().getTerritories()) {
+      data.performChange(
+          ChangeFactory.removeUnits(t, t.getMatches(Matches.unitIsSea().or(Matches.unitIsAir()))));
+    }
+    declareWar(data, germany, britain);
+    data.performChange(
+        ChangeFactory.changeResourcesChange(
+            britain, data.getResourceList().getResourceOrThrow(Constants.PUS), 40));
+    final ProData proData = new ProData();
+    proData.initializeSimulation(null, data, germany);
+
+    // two fighters against the submarine; the third stays home
+    final Territory england = territory(data, "Southern England");
+    final Territory a21 = territory(data, "A21");
+    final List<Unit> fighters = create(data, england, britain, "fighter", 3);
+    final List<Unit> submarine = create(data, a21, germany, "submarine", 1);
+    IDelegateBridge bridge = bridge(data, britain, 0);
+    remote(bridge);
+    MoveDelegate moves = combatMove(data, bridge, britain);
+    ProAirPatrol.patrol(data, britain, proData.getUnitValueMap(), moves);
+    assertThat(fighters.stream().filter(AirPatrol::isOnPatrol).count()).isEqualTo(2);
+    moves.end();
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
+    moves.setDelegateBridgeAndPlayer(bridge);
+    moves.start();
+    ProAirPatrol.land(data, britain, moves);
+    assertThat(england.getUnits()).containsAll(fighters);
+    assertThat(fighters).noneMatch(AirPatrol::isOnPatrol);
+    moves.end();
+
+    // a seaplane stays over the lines the submarine threatens
+    data.performChange(ChangeFactory.removeUnits(england, fighters));
+    data.performChange(ChangeFactory.removeUnits(a21, submarine));
+    final Territory a27 = territory(data, "A27");
+    create(data, a27, germany, "submarine", 1);
+    final Unit seaplane = create(data, territory(data, "Gibraltar"), britain, "seaplane", 1).get(0);
+    moves = combatMove(data, bridge, britain);
+    ProAirPatrol.patrol(data, britain, proData.getUnitValueMap(), moves);
+    assertThat(AirPatrol.isOnPatrol(seaplane)).isTrue();
+    moves.end();
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
+    moves.setDelegateBridgeAndPlayer(bridge);
+    moves.start();
+    ProAirPatrol.land(data, britain, moves);
+    assertThat(territory(data, "A44").getUnits()).contains(seaplane);
+    assertThat(AirPatrol.isOnPatrol(seaplane)).isTrue();
+    moves.end();
+
+    // a German medium bomber raids the line it can reach, where no aircraft protects it
+    final Territory newfoundland = territory(data, "Newfoundland");
+    data.performChange(ChangeFactory.changeOwner(newfoundland, germany));
+    final Unit bomber = create(data, newfoundland, germany, "medium_bomber", 1).get(0);
+    bridge = bridge(data, germany, 0);
+    remote(bridge);
+    moves = combatMove(data, bridge, germany);
+    ProAirPatrol.patrol(data, germany, proData.getUnitValueMap(), moves);
+    assertThat(territory(data, "A18").getUnits()).contains(bomber);
+    assertThat(ConvoyRaids.isRaiding(bomber)).isTrue();
+  }
+
+  /** New aircraft on Maritime Air Patrol in {@code sea}, since an earlier turn. */
+  private static List<Unit> onPatrol(
+      final GameData data,
+      final Territory sea,
+      final GamePlayer owner,
+      final String type,
+      final int count) {
+    final List<Unit> aircraft = create(data, sea, owner, type, count);
+    aircraft.forEach(
+        u -> data.performChange(ChangeFactory.unitPropertyChange(u, 1, Unit.PropertyName.PATROL)));
+    return aircraft;
   }
 
   /** {@code name} without the units that start there. */

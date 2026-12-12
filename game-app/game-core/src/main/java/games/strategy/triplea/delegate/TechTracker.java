@@ -127,6 +127,33 @@ public class TechTracker {
         .findFirst();
   }
 
+  /** More Maritime Air Patrol range for the player's aircraft of a type (see AirPatrol). */
+  public int getPatrolRangeBonus(final GamePlayer player, final UnitType type) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(taa -> taa.getPatrolRangeBonus().getInt(type))
+        .sum();
+  }
+
+  /** The same for those that start from a base (see AirPatrol). */
+  public int getPatrolRangeBonusFromBase(final GamePlayer player, final UnitType type) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(taa -> taa.getPatrolRangeBonusFromBase().getInt(type))
+        .sum();
+  }
+
+  /** More attack for those on patrol against submarines (see AirPatrol). */
+  public int getPatrolAttackBonus(final GamePlayer player, final UnitType type) {
+    return getCurrentTechAdvances(player).stream()
+        .map(TechAbilityAttachment::get)
+        .filter(Objects::nonNull)
+        .mapToInt(taa -> taa.getPatrolAttackBonus().getInt(type))
+        .sum();
+  }
+
   /** More units the player may move by rail in each region (TechAbilityAttachment). */
   public int getRailCapacityBonus(GamePlayer player) {
     return getCurrentTechAdvances(player).stream()

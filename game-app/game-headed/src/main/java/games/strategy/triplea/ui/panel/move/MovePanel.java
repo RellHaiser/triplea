@@ -12,6 +12,7 @@ import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.delegate.AbstractMoveDelegate.MoveType;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.EditDelegate;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
@@ -26,6 +27,7 @@ import games.strategy.triplea.delegate.move.validation.MoveValidator;
 import games.strategy.triplea.delegate.remote.IMoveDelegate;
 import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.ui.AbstractMovePanel;
+import games.strategy.triplea.ui.AirPatrolDialog;
 import games.strategy.triplea.ui.ConvoyRaidsDialog;
 import games.strategy.triplea.ui.DefaultMapSelectionListener;
 import games.strategy.triplea.ui.EscortsAndRaidersDialog;
@@ -1625,14 +1627,96 @@ public class MovePanel extends AbstractMovePanel {
         button.addActionListener(e -> designateEscortsAndRaiders());
         buttons.add(SwingComponents.leftBox(button));
       }
+      if (AirPatrol.inUse(getData())) {
+        final JButton button = new JButton("Air patrol...");
+        button.setToolTipText(
+            nonCombat
+                ? "Land aircraft on Maritime Air Patrol on a carrier in their sea zone"
+                : "Put aircraft over sea zones on Maritime Air Patrol, after moving them there");
+        button.addActionListener(e -> setAirPatrols());
+        buttons.add(SwingComponents.leftBox(button));
+      }
       if (!nonCombat && ConvoyRaids.inUse(getData())) {
         final JButton button = new JButton("Convoy raids...");
-        button.setToolTipText("Raid enemy convoy lines with submarines and Battlecruisers");
+        button.setToolTipText(
+            "Raid enemy convoy lines with submarines, Battlecruisers and aircraft on patrol");
         button.addActionListener(e -> declareConvoyRaids());
         buttons.add(SwingComponents.leftBox(button));
       }
     }
     return buttons;
+  }
+
+  private void setAirPatrols() {
+    if (!getListening()) {
+      return;
+    }
+    cancelMove();
+    final List<AirPatrolDialog.Option> options;
+    try (GameData.Unlocker ignored = getData().acquireReadLock()) {
+      options = airPatrolOptions();
+    }
+    if (options.isEmpty()) {
+      JOptionPane.showMessageDialog(
+          getTopLevelAncestor(),
+          nonCombat
+              ? "You have no aircraft on Maritime Air Patrol over a carrier. To land others, move"
+                  + " them."
+              : "You have no aircraft that can go on Maritime Air Patrol. Move them over a sea zone"
+                  + " within their patrol range first.");
+      return;
+    }
+    AirPatrolDialog.choose(getTopLevelAncestor(), options, nonCombat)
+        .ifPresent(
+            changes -> {
+              patrol(changes.off(), false);
+              patrol(changes.on(), true);
+            });
+  }
+
+  private void patrol(final List<Unit> aircraft, final boolean onPatrol) {
+    if (!aircraft.isEmpty()) {
+      ((IMoveDelegate) getRemoteDelegate())
+          .patrol(aircraft, onPatrol)
+          .ifPresent(
+              error ->
+                  JOptionPane.showMessageDialog(
+                      getTopLevelAncestor(),
+                      error,
+                      "Maritime Air Patrol",
+                      JOptionPane.ERROR_MESSAGE));
+    }
+  }
+
+  /** The player's aircraft over sea zones that can be put on patrol or off, by zone and type. */
+  private List<AirPatrolDialog.Option> airPatrolOptions() {
+    final GameData data = getData();
+    final GamePlayer player = getCurrentPlayer();
+    final List<AirPatrolDialog.Option> options = new ArrayList<>();
+    for (final Territory sea : data.getMap().getTerritories()) {
+      if (!sea.isWater()
+          || (nonCombat
+              && !sea.anyUnitsMatch(Matches.unitIsCarrier().and(Matches.alliedUnit(player))))) {
+        continue;
+      }
+      final Map<UnitType, List<Unit>> aircraft = new LinkedHashMap<>();
+      sea.getMatches(
+              u ->
+                  Matches.unitIsAir().test(u)
+                      && AirPatrol.patrolError(data, player, u, sea, true) == null)
+          .forEach(u -> aircraft.computeIfAbsent(u.getType(), k -> new ArrayList<>()).add(u));
+      aircraft.forEach(
+          (type, units) -> {
+            final int min =
+                CollectionUtils.countMatches(
+                    units, u -> AirPatrol.patrolError(data, player, u, sea, false) != null);
+            if (min < units.size()) {
+              options.add(
+                  new AirPatrolDialog.Option(sea, type.getName(), units, min, units.size()));
+            }
+          });
+    }
+    return options;
   }
 
   private void declareConvoyRaids() {
@@ -1647,7 +1731,8 @@ public class MovePanel extends AbstractMovePanel {
     if (options.isEmpty()) {
       JOptionPane.showMessageDialog(
           getTopLevelAncestor(),
-          "You have no submarines or Battlecruisers on an open enemy convoy line.");
+          "You have no submarines, Battlecruisers or aircraft on Maritime Air Patrol that can raid on"
+              + " an open enemy convoy line.");
       return;
     }
     final List<ConvoyRaidsDialog.Raid> raids =
@@ -1682,12 +1767,15 @@ public class MovePanel extends AbstractMovePanel {
                       new ConvoyRaidsDialog.Line(
                           line.name(),
                           String.format(
-                              "%s (%s): %d of %d PUs left to take, defender +%d",
+                              "%s (%s): %d of %d PUs left to take, defender +%d%s",
                               line.name(),
                               line.owner().getName(),
                               ConvoyRaids.left(line),
                               line.value(),
-                              ConvoyRaids.defenseBonus(data, player, sea, List.of(line)))))
+                              ConvoyRaids.defenseBonus(data, player, sea, List.of(line)),
+                              ConvoyRaids.aircraft(data, player, sea, List.of(line)).isEmpty()
+                                  ? ""
+                                  : ", its aircraft stop raids by aircraft")))
               .toList();
       if (!lines.isEmpty()) {
         options.add(new ConvoyRaidsDialog.Option(sea, ships, lines));

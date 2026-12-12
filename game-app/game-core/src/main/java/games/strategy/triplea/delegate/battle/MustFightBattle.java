@@ -30,6 +30,7 @@ import games.strategy.engine.player.Player;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.attachments.TerritoryEffectAttachment;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.ExecutionStack;
@@ -1724,7 +1725,9 @@ Round 10,000 reached in a battle. Something must be wrong. Please report this to
       return;
     }
     final Predicate<Unit> unscrambledAir =
-        Matches.unitIsAir().and(Matches.unitWasScrambled().negate());
+        Matches.unitIsAir()
+            .and(Matches.unitWasScrambled().negate())
+            .and(u -> !AirPatrol.isOnPatrol(u));
     final Collection<Unit> defendingAir =
         CollectionUtils.getMatches(defendingUnits, unscrambledAir);
     if (defendingAir.isEmpty()) {

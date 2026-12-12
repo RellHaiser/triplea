@@ -2196,7 +2196,8 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
   private static Optional<@Nls String> validateNewAirCanLandOnCarriers(
       final Territory to, final Collection<Unit> units, final GamePlayer player) {
     int cost = AirMovementValidator.carrierCost(units);
-    List<Unit> unitsOwnedByPlayer = to.getMatches(Matches.unitIsOwnedBy(player));
+    List<Unit> unitsOwnedByPlayer =
+        to.getMatches(Matches.unitIsOwnedBy(player).and(u -> !AirPatrol.isOnPatrol(u)));
     cost += AirMovementValidator.carrierCost(unitsOwnedByPlayer);
     int capacity = AirMovementValidator.carrierCapacity(units, to);
     capacity += AirMovementValidator.carrierCapacity(unitsOwnedByPlayer, to);

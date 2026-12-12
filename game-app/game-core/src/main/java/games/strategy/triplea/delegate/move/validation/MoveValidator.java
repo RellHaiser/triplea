@@ -22,6 +22,7 @@ import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.attachments.TechAbilityAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
@@ -408,7 +409,7 @@ public class MoveValidator {
     return result;
   }
 
-  private static MoveValidationResult validateFirstUnits(
+  private MoveValidationResult validateFirstUnits(
       Collection<Unit> units, Route route, MoveValidationResult result) {
     if (units.isEmpty()) {
       result.setErrorReturnResult("No units");
@@ -427,6 +428,9 @@ public class MoveValidator {
               result.addDisallowedUnit("Cannot move submerged units", unit);
             } else if (Matches.unitIsDisabled().test(unit)) {
               result.addDisallowedUnit("Cannot move disabled units", unit);
+            } else if (AirPatrol.moveError(unit, isNonCombat) != null
+                && !getEditMode(data.getProperties())) {
+              result.addDisallowedUnit(AirPatrol.moveError(unit, isNonCombat), unit);
             }
           });
     }
@@ -793,7 +797,8 @@ public class MoveValidator {
     // Can't advance to battle unless only ignored units on route, only air units to sea, or only
     // units that can enter  territories with enemy units during NCM
     if (end.anyUnitsMatch(Matches.enemyUnit(player).and(Matches.unitIsSubmerged().negate()))
-        && !onlyIgnoredUnitsOnPath(route, player, false)
+        && !onlyIgnoredUnitsOnPath(
+            route, player, false, units.stream().allMatch(AirPatrol::isSubmarine))
         && !(end.isWater() && units.stream().allMatch(Matches.unitIsAir()))
         && !(Properties.getSubsCanEndNonCombatMoveWithEnemies(data.getProperties())
             && units.stream().allMatch(Matches.unitCanMoveThroughEnemies()))) {
@@ -890,7 +895,8 @@ public class MoveValidator {
           ? result.setErrorReturnResult("Cannot move submarines under destroyers")
           : result;
     }
-    if (onlyIgnoredUnitsOnPath(route, player, true)) {
+    if (onlyIgnoredUnitsOnPath(
+        route, player, true, !isNonCombat || matches.stream().allMatch(AirPatrol::isSubmarine))) {
       return result;
     }
     // a raider may slip through enemy sea zones
@@ -1169,6 +1175,20 @@ public class MoveValidator {
    */
   public boolean onlyIgnoredUnitsOnPath(
       final Route route, final GamePlayer player, final boolean ignoreRouteEnd) {
+    return onlyIgnoredUnitsOnPath(route, player, ignoreRouteEnd, !isNonCombat);
+  }
+
+  /**
+   * See above.
+   *
+   * @param passPatrols whether the moving units may ignore enemy aircraft on Maritime Air Patrol
+   *     ({@link AirPatrol}): surface ships may not in non-combat movement
+   */
+  private boolean onlyIgnoredUnitsOnPath(
+      final Route route,
+      final GamePlayer player,
+      final boolean ignoreRouteEnd,
+      final boolean passPatrols) {
     final Predicate<Unit> transportOnly =
         Matches.unitIsInfrastructure()
             .or(Matches.unitIsSeaTransportButNotCombatSeaTransport())
@@ -1196,7 +1216,8 @@ public class MoveValidator {
     for (final Territory current : steps) {
       if (current.isWater()) {
         // enemy escorts and raiders may be ignored too
-        final Predicate<Unit> ignorable = EscortsAndRaiders.ignorable(current, player)::contains;
+        final Predicate<Unit> ignorable =
+            EscortsAndRaiders.ignorable(current, player, passPatrols)::contains;
         if ((getIgnoreTransportInMovement
                 && current.getUnitCollection().allMatch(transportOrSubOnly.or(ignorable)))
             || current.getUnitCollection().allMatch(subOnly.or(ignorable))) {
@@ -1819,7 +1840,8 @@ public class MoveValidator {
     final Predicate<Unit> friendlyNotOwnedAir =
         Matches.alliedUnit(player)
             .and(Matches.unitIsOwnedBy(player).negate())
-            .and(Matches.unitCanLandOnCarrier());
+            .and(Matches.unitCanLandOnCarrier())
+            .and(u -> !AirPatrol.isOnPatrol(u));
     final Collection<Unit> alliedAir = CollectionUtils.getMatches(startUnits, friendlyNotOwnedAir);
     if (alliedAir.isEmpty()) {
       return Map.of();

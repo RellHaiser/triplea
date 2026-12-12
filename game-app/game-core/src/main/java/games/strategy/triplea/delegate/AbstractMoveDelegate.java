@@ -118,12 +118,19 @@ public abstract class AbstractMoveDelegate extends BaseTripleADelegate implement
 
   @Override
   public Collection<Territory> getTerritoriesWhereAirCantLand(final GamePlayer player) {
-    return new AirThatCantLandUtil(bridge).getTerritoriesWhereAirCantLand(player);
+    final Collection<Territory> out =
+        new AirThatCantLandUtil(bridge).getTerritoriesWhereAirCantLand(player);
+    if (AirPatrol.inUse(getData())) {
+      AirPatrol.stranded(getData(), player::equals).keySet().stream()
+          .filter(t -> !out.contains(t))
+          .forEach(out::add);
+    }
+    return out;
   }
 
   @Override
   public Collection<Territory> getTerritoriesWhereAirCantLand() {
-    return new AirThatCantLandUtil(bridge).getTerritoriesWhereAirCantLand(player);
+    return getTerritoriesWhereAirCantLand(player);
   }
 
   @Override
@@ -195,6 +202,11 @@ public abstract class AbstractMoveDelegate extends BaseTripleADelegate implement
   @Override
   public Optional<String> raidConvoys(final Collection<Unit> units, final List<String> lines) {
     return Optional.of("Convoy raids cannot be declared in this phase");
+  }
+
+  @Override
+  public Optional<String> patrol(final Collection<Unit> units, final boolean onPatrol) {
+    return Optional.of("Maritime Air Patrols cannot be changed in this phase");
   }
 
   /** Add more PUs lost to a territory due to bombing, rockets, etc. */

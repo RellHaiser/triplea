@@ -10,6 +10,7 @@ import games.strategy.triplea.ai.AiRandom;
 import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.data.ProBattleResult;
 import games.strategy.triplea.ai.pro.data.ProTerritory;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.ShipCrews;
@@ -217,11 +218,21 @@ public class ProOddsCalculator {
         .toList();
   }
 
+  /** Whether {@code unit} may decline to defend ({@link AirPatrol}): a submarine not hunted. */
+  private static boolean mayDecline(final Unit unit, final Collection<Unit> attackingUnits) {
+    return AirPatrol.isSubmarine(unit)
+        && AirPatrol.inUse(unit.getData())
+        && attackingUnits.stream().noneMatch(AirPatrol::isOnPatrol);
+  }
+
   /** Whether all {@code defendingUnits} can evade {@code attackingUnits} before any shots. */
   public static boolean canSubmergeBeforeBattle(
       final GameState data,
       final Collection<Unit> attackingUnits,
       final Collection<Unit> defendingUnits) {
+    if (defendingUnits.stream().allMatch(u -> mayDecline(u, attackingUnits))) {
+      return true;
+    }
     return Properties.getSubRetreatBeforeBattle(data.getProperties())
         && defendingUnits.stream().allMatch(Matches.unitCanEvade())
         && attackingUnits.stream().noneMatch(Matches.unitIsDestroyer());
@@ -295,10 +306,15 @@ public class ProOddsCalculator {
       final boolean retreatWhenOnlyAirLeft) {
     final GameData data = t.getData();
     // land combat passes ships in port by, except for their crews
+    // and submarines stay out of battles at sea where no aircraft on patrol hunts them
     final Collection<Unit> defendingUnits =
-        !t.isWater() && allDefendingUnits.stream().anyMatch(InPort::isInPort)
-            ? withCrews(allDefendingUnits)
-            : allDefendingUnits;
+        t.isWater()
+            ? allDefendingUnits.stream().anyMatch(u -> mayDecline(u, attackingUnits))
+                ? CollectionUtils.getMatches(allDefendingUnits, u -> !mayDecline(u, attackingUnits))
+                : allDefendingUnits
+            : allDefendingUnits.stream().anyMatch(InPort::isInPort)
+                ? withCrews(allDefendingUnits)
+                : allDefendingUnits;
 
     if (stopped || attackingUnits.isEmpty() || defendingUnits.isEmpty()) {
       return new ProBattleResult();

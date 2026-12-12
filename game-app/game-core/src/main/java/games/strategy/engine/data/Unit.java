@@ -72,6 +72,7 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
     RAIDER("raider"),
     CONVOY_RAID("convoyRaid"),
     RAIDED_CONVOY("raidedConvoy"),
+    PATROL("patrol"),
     ;
 
     private final String value;
@@ -173,6 +174,8 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
   private @Nullable List<String> convoyRaid = null;
   // this ship raided convoys on its owner's last turn (ConvoyRaids)
   @Getter private boolean raidedConvoy = false;
+  // this aircraft is on Maritime Air Patrol (AirPatrol), 0 if not
+  @Getter private int patrol = 0;
 
   /**
    * Replaces where new units get their ids; null restores random ids. Ids decide the iteration
@@ -409,6 +412,7 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
                             MutableProperty.ofSimple(this::setConvoyRaid, this::getConvoyRaid);
                         case RAIDED_CONVOY ->
                             MutableProperty.ofSimple(this::setRaidedConvoy, this::isRaidedConvoy);
+                        case PATROL -> MutableProperty.ofSimple(this::setPatrol, this::getPatrol);
                       });
     };
   }
@@ -552,6 +556,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
 
   private void setRaidedConvoy(final boolean value) {
     raidedConvoy = value;
+  }
+
+  private void setPatrol(final int value) {
+    patrol = value;
   }
 
   private void setProductionLimit(final int value) {

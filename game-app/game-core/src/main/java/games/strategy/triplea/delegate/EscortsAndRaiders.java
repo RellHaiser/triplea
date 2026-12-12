@@ -20,6 +20,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import javax.annotation.Nullable;
 import lombok.experimental.UtilityClass;
 import org.triplea.java.collections.CollectionUtils;
@@ -224,8 +225,18 @@ public final class EscortsAndRaiders {
     return change;
   }
 
-  /** The enemy units in {@code sea} that {@code player}'s units may ignore. */
+  /** The enemy units in {@code sea} that {@code player}'s units may ignore in combat movement. */
   public static Set<Unit> ignorable(final Territory sea, final GamePlayer player) {
+    return ignorable(sea, player, true);
+  }
+
+  /**
+   * The enemy units in {@code sea} that {@code player}'s units may ignore.
+   *
+   * @param patrols whether these include aircraft on patrol ({@link AirPatrol})
+   */
+  public static Set<Unit> ignorable(
+      final Territory sea, final GamePlayer player, final boolean patrols) {
     final Set<Unit> out = new HashSet<>();
     if (sea.isWater()) {
       out.addAll(sea.getMatches(u -> role(u) != Role.NONE && Matches.enemyUnit(player).test(u)));
@@ -233,14 +244,18 @@ public final class EscortsAndRaiders {
     if (!out.isEmpty()) {
       out.addAll(aircraftOf(sea.getMatches(Matches.enemyUnit(player)), out));
     }
+    if (patrols && sea.isWater()) {
+      out.addAll(sea.getMatches(u -> AirPatrol.isOnPatrol(u) && Matches.enemyUnit(player).test(u)));
+    }
     return out;
   }
 
-  /** The aircraft among {@code enemies}, when {@code ships} has all their carriers. */
+  /** The carriers' aircraft among {@code enemies}, when {@code ships} has all their carriers. */
   public static List<Unit> aircraftOf(final Collection<Unit> enemies, final Set<Unit> ships) {
     final List<Unit> carriers = CollectionUtils.getMatches(enemies, Matches.unitIsCarrier());
     return !carriers.isEmpty() && ships.containsAll(carriers)
-        ? CollectionUtils.getMatches(enemies, Matches.unitIsAir())
+        ? CollectionUtils.getMatches(
+            enemies, Matches.unitIsAir().and(u -> !AirPatrol.isOnPatrol(u)))
         : List.of();
   }
 
@@ -441,9 +456,19 @@ public final class EscortsAndRaiders {
   /** The escorts in {@code sea} that protect what {@code sender} sends against {@code enemy}. */
   static List<Unit> escorts(
       final GameState data, final Territory sea, final GamePlayer sender, final GamePlayer enemy) {
+    return protecting(data, sea, sender, enemy, Unit::isEscort);
+  }
+
+  /** The {@code units} in {@code sea} on {@code sender}'s side against {@code enemy}. */
+  static List<Unit> protecting(
+      final GameState data,
+      final Territory sea,
+      final GamePlayer sender,
+      final GamePlayer enemy,
+      final Predicate<Unit> units) {
     return sea.getMatches(
         u ->
-            u.isEscort()
+            units.test(u)
                 && !u.isOwnedBy(enemy)
                 && sameAlliance(data, u.getOwner(), sender)
                 && !sameAlliance(data, u.getOwner(), enemy));

@@ -95,7 +95,8 @@ public final class ConvoyRaidsDialog {
         JOptionPane.showConfirmDialog(
             parent,
             new Object[] {
-              "Ships that raid convoys take no part in battles. The raids are made after them.",
+              "Ships and aircraft that raid convoys take no part in battles. The raids are made after"
+                  + " them.",
               "Number the convoy lines in the order to take losses from (0: not raided).",
               scroll
             },

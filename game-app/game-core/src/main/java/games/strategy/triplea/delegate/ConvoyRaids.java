@@ -36,23 +36,26 @@ import org.triplea.java.collections.CollectionUtils;
  *       raids in its sea zone, in the order the losses are taken from them (Unit property
  *       convoyRaid; {@link games.strategy.triplea.delegate.remote.IMoveDelegate#raidConvoys}): open
  *       lines of players at war with it. A raiding ship takes no part in battles; escorts cannot
- *       raid.
+ *       raid. Aircraft raid only on Maritime Air Patrol ({@link AirPatrol}), and not when an enemy
+ *       aircraft protects the lines: one on patrol, or a carrier's.
  *   <li>The raids are made at the end of combat. For each raiding ship both sides roll a die of
  *       six; when the attacker's total is higher, the lines' owners lose the difference in PUs.
  *   <li>The attacker adds convoyRaid, its technologies' convoyRaidBonus, and for submarines their
  *       convoyWolfpackBonus when more than one raids there. The defender adds 1 for each escort
- *       ({@link EscortsAndRaiders}) and the convoyDefenseBonus of its technologies, those of all
- *       owners of the lines raided together.
+ *       ({@link EscortsAndRaiders}), 2 for each aircraft protecting the lines, and the
+ *       convoyDefenseBonus of its technologies, those of all owners of the lines raided together.
  *   <li>A line loses at most its value until the end of its owner's turn (PlayerAttachment
  *       convoyLosses), and its owner no more than the PUs it has.
  *   <li>After the raids in a sea zone, the defender rolls once at convoyDefenseRoll against each
- *       submarine, and once for each escort at its defense value against the submarines left.
+ *       submarine, and once for each escort at its defense value against the submarines left, and
+ *       once for each escort against the aircraft.
  * </ul>
  */
 @UtilityClass
 public final class ConvoyRaids {
 
   private static final int DIE = 6;
+  private static final int AIRCRAFT_BONUS = 2;
 
   public static boolean inUse(final GameState data) {
     return data.getUnitTypeList().stream().anyMatch(t -> t.getUnitAttachment().getConvoyRaid() > 0);
@@ -66,6 +69,10 @@ public final class ConvoyRaids {
   public static boolean isSubmarine(final Unit unit) {
     final UnitAttachment ua = unit.getUnitAttachment();
     return ua.isSea() && ua.isCanInterdict();
+  }
+
+  public static boolean isAircraft(final Unit unit) {
+    return unit.getUnitAttachment().isAir();
   }
 
   /** The PUs {@code line} has lost since the end of its owner's last turn. */
@@ -143,12 +150,15 @@ public final class ConvoyRaids {
       return unit.getType().getName() + " cannot raid convoys";
     }
     if (!sea.isWater() || InPort.isInPort(unit)) {
-      return "Only ships at sea can raid convoys";
+      return "Only units at sea can raid convoys";
+    }
+    if (isAircraft(unit) && !AirPatrol.isOnPatrol(unit)) {
+      return "Aircraft raid convoys only on Maritime Air Patrol";
     }
     if (unit.isEscort()) {
       return "Escorts cannot raid convoys";
     }
-    return !isSubmarine(unit) && attacks(data, player, unit, sea)
+    return !isSubmarine(unit) && !isAircraft(unit) && attacks(data, player, unit, sea)
         ? "A ship that attacks cannot raid convoys"
         : null;
   }
@@ -244,6 +254,7 @@ public final class ConvoyRaids {
       final Territory sea,
       final List<ConvoyLines.Line> lines) {
     return escorts(data, attacker, sea, lines).size()
+        + AIRCRAFT_BONUS * aircraft(data, attacker, sea, lines).size()
         + data.getTechTracker().getConvoyDefenseBonus(owners(lines));
   }
 
@@ -263,6 +274,29 @@ public final class ConvoyRaids {
     owners(lines)
         .forEach(owner -> escorts.addAll(EscortsAndRaiders.escorts(data, sea, owner, attacker)));
     return escorts;
+  }
+
+  /**
+   * The aircraft on patrol, or on carriers, that protect {@code lines} against {@code attacker}.
+   * Its own aircraft cannot raid where there are any.
+   */
+  public static Set<Unit> aircraft(
+      final GameData data,
+      final GamePlayer attacker,
+      final Territory sea,
+      final List<ConvoyLines.Line> lines) {
+    final Set<Unit> aircraft = new LinkedHashSet<>();
+    owners(lines)
+        .forEach(
+            owner ->
+                aircraft.addAll(
+                    EscortsAndRaiders.protecting(
+                        data,
+                        sea,
+                        owner,
+                        attacker,
+                        u -> AirPatrol.actsOnDefense(u) && !u.getWasScrambled())));
+    return aircraft;
   }
 
   /** The roll at or under which the owners of {@code lines} sink a raiding submarine, or 0. */
@@ -325,17 +359,39 @@ public final class ConvoyRaids {
                 + MyFormatter.unitsToText(raiders),
             new ArrayList<>(raiders));
     final Set<GamePlayer> defenders = new LinkedHashSet<>();
+    // the escorts that roll against the submarines, and against the aircraft
     final Set<Unit> escorts = new LinkedHashSet<>();
-    for (final Unit raider : raiders) {
+    final Set<Unit> escortsAgainstAircraft = new LinkedHashSet<>();
+    for (final Unit raider : List.copyOf(raiders)) {
       final List<ConvoyLines.Line> lines = raided(data, raider, sea);
       defenders.addAll(owners(lines));
       if (isSubmarine(raider)) {
         escorts.addAll(escorts(data, player, sea, lines));
+      } else if (isAircraft(raider)) {
+        final Set<Unit> aircraft = aircraft(data, player, sea, lines);
+        if (!aircraft.isEmpty()) {
+          report.add(
+              MyFormatter.unitsToText(aircraft)
+                  + " keeps the "
+                  + raider.getType().getName()
+                  + " from raiding");
+          raiders.remove(raider);
+          bridge.addChange(raid(raider, List.of()));
+          continue;
+        }
+        escortsAgainstAircraft.addAll(escorts(data, player, sea, lines));
       }
       convoyRoll(bridge, report, player, sea, raider, lines, submarines);
     }
     escorts.forEach(u -> defenders.add(u.getOwner()));
+    escortsAgainstAircraft.forEach(u -> defenders.add(u.getOwner()));
     final List<Unit> sunk = defend(bridge, report, sea, raiders, escorts);
+    final List<Unit> shotDown =
+        escortsFire(
+            bridge,
+            report,
+            escortsAgainstAircraft,
+            CollectionUtils.getMatches(raiders, ConvoyRaids::isAircraft));
     final CompositeChange change = new CompositeChange();
     for (final Unit raider : raiders) {
       change.add(raid(raider, List.of()));
@@ -344,6 +400,10 @@ public final class ConvoyRaids {
     if (!sunk.isEmpty()) {
       report.add("Sunk: " + MyFormatter.unitsToText(sunk));
       change.add(ChangeFactory.removeUnits(sea, sunk));
+    }
+    if (!shotDown.isEmpty()) {
+      report.add("Shot down: " + MyFormatter.unitsToText(shotDown));
+      change.add(ChangeFactory.removeUnits(sea, shotDown));
     }
     bridge.addChange(change);
     final List<GamePlayer> players = new ArrayList<>(defenders);
@@ -385,19 +445,30 @@ public final class ConvoyRaids {
         sunk.add(submarine);
       }
     }
+    sunk.addAll(escortsFire(bridge, report, escorts, left));
+    return sunk;
+  }
+
+  /** Each escort rolls once against {@code raiders}; returns those hit, removed from the list. */
+  private static List<Unit> escortsFire(
+      final IDelegateBridge bridge,
+      final Report report,
+      final Set<Unit> escorts,
+      final List<Unit> raiders) {
+    final List<Unit> hit = new ArrayList<>();
     for (final Unit escort : escorts) {
-      if (left.isEmpty()) {
+      if (raiders.isEmpty()) {
         break;
       }
       final GamePlayer owner = escort.getOwner();
       final int hitOn = escort.getUnitAttachment().getDefense(owner);
       final String what = owner.getName() + " escort " + escort.getType().getName();
       if (hits(bridge, report, owner, hitOn, what)) {
-        // the raider loses its least useful submarine
-        sunk.add(left.remove(left.size() - 1));
+        // the raiding player loses its least useful unit
+        hit.add(raiders.remove(raiders.size() - 1));
       }
     }
-    return sunk;
+    return hit;
   }
 
   /** What happened, for the history and the players. */

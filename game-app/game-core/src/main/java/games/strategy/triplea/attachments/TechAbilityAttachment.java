@@ -84,6 +84,11 @@ public class TechAbilityAttachment extends DefaultAttachment {
   // how many units the player's bases of a type scramble each turn (e.g. Global War 1936's Radar;
   // UnitAttachment scrambles), -1 without limit
   private @Nullable IntegerMap<UnitType> scrambleCount = null;
+  // Maritime Air Patrol (e.g. Global War 1936 rule 9.3.1, see AirPatrol), by unit type: more range,
+  // more range when started from a base, and more attack on patrol against submarines
+  private @Nullable IntegerMap<UnitType> patrolRangeBonus = null;
+  private @Nullable IntegerMap<UnitType> patrolRangeBonusFromBase = null;
+  private @Nullable IntegerMap<UnitType> patrolAttackBonus = null;
   // Strategic Rail Movement and Supply Paths (e.g. Global War 1936's Improved Logistics): more
   // units moved by rail in every region, rail moves across a change of gauge, and more sea zones
   // a Supply Path crosses from each naval facility
@@ -823,6 +828,51 @@ public class TechAbilityAttachment extends DefaultAttachment {
     return getIntegerMapProperty(scrambleCount);
   }
 
+  private void setPatrolRangeBonus(final String value) throws GameParseException {
+    if (patrolRangeBonus == null) {
+      patrolRangeBonus = new IntegerMap<>();
+    }
+    applyCheckedValue("patrolRangeBonus", value, patrolRangeBonus::put);
+  }
+
+  private void setPatrolRangeBonus(final IntegerMap<UnitType> value) {
+    patrolRangeBonus = value;
+  }
+
+  public IntegerMap<UnitType> getPatrolRangeBonus() {
+    return getIntegerMapProperty(patrolRangeBonus);
+  }
+
+  private void setPatrolRangeBonusFromBase(final String value) throws GameParseException {
+    if (patrolRangeBonusFromBase == null) {
+      patrolRangeBonusFromBase = new IntegerMap<>();
+    }
+    applyCheckedValue("patrolRangeBonusFromBase", value, patrolRangeBonusFromBase::put);
+  }
+
+  private void setPatrolRangeBonusFromBase(final IntegerMap<UnitType> value) {
+    patrolRangeBonusFromBase = value;
+  }
+
+  public IntegerMap<UnitType> getPatrolRangeBonusFromBase() {
+    return getIntegerMapProperty(patrolRangeBonusFromBase);
+  }
+
+  private void setPatrolAttackBonus(final String value) throws GameParseException {
+    if (patrolAttackBonus == null) {
+      patrolAttackBonus = new IntegerMap<>();
+    }
+    applyCheckedValue("patrolAttackBonus", value, patrolAttackBonus::put);
+  }
+
+  private void setPatrolAttackBonus(final IntegerMap<UnitType> value) {
+    patrolAttackBonus = value;
+  }
+
+  public IntegerMap<UnitType> getPatrolAttackBonus() {
+    return getIntegerMapProperty(patrolAttackBonus);
+  }
+
   private void setUnitsBecome(final String value) throws GameParseException {
     final String[] s = splitOnColon(value);
     if (s.length != 2) {
@@ -1319,6 +1369,27 @@ public class TechAbilityAttachment extends DefaultAttachment {
                   this::setScrambleCount,
                   this::getScrambleCount,
                   () -> scrambleCount = null));
+      case "patrolRangeBonus" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setPatrolRangeBonus,
+                  this::setPatrolRangeBonus,
+                  this::getPatrolRangeBonus,
+                  () -> patrolRangeBonus = null));
+      case "patrolRangeBonusFromBase" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setPatrolRangeBonusFromBase,
+                  this::setPatrolRangeBonusFromBase,
+                  this::getPatrolRangeBonusFromBase,
+                  () -> patrolRangeBonusFromBase = null));
+      case "patrolAttackBonus" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setPatrolAttackBonus,
+                  this::setPatrolAttackBonus,
+                  this::getPatrolAttackBonus,
+                  () -> patrolAttackBonus = null));
       case "unitsBecome" ->
           Optional.of(
               MutableProperty.of(

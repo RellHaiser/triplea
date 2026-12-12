@@ -203,6 +203,13 @@ public final class ProPortAttacks {
     final Set<Unit> fighters =
         new HashSet<>(
             land.getMatches(Matches.unitCanIntercept().and(u -> u.getOwner().isAtWar(player))));
+    fighters.addAll(scramblers(data, player, sea));
+    return fighters;
+  }
+
+  /** The fighters the defender could scramble into {@code sea} against {@code player}. */
+  static Set<Unit> scramblers(final GameData data, final GamePlayer player, final Territory sea) {
+    final Set<Unit> fighters = new HashSet<>();
     if (ScrambleLogic.isByBase(data)) {
       final ScrambleLogic logic = new ScrambleLogic(data, player, sea);
       for (final ScrambleLogic.BaseKind kind : logic.baseKinds(sea)) {

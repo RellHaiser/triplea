@@ -11,6 +11,7 @@ import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.EditDelegate;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
@@ -76,7 +77,8 @@ public final class AirMovementValidator {
             .negate()
             .and(Matches.isUnitAllied(player))
             .and(Matches.unitIsAir())
-            .and(Matches.unitCanLandOnCarrier());
+            .and(Matches.unitCanLandOnCarrier())
+            .and(u -> !AirPatrol.isOnPatrol(u));
     final Set<Unit> airThatMustLandOnCarriersHash = new HashSet<>();
     airThatMustLandOnCarriersHash.addAll(
         CollectionUtils.getMatches(routeEnd.getUnits(), airAlliedNotOwned));
@@ -255,13 +257,17 @@ public final class AirMovementValidator {
     final Predicate<Unit> ownedCarrierMatch =
         Matches.unitIsOwnedBy(player).and(Matches.unitIsCarrier());
     final Predicate<Unit> ownedAirMatch =
-        Matches.unitIsOwnedBy(player).and(Matches.unitIsAir()).and(Matches.unitCanLandOnCarrier());
+        Matches.unitIsOwnedBy(player)
+            .and(Matches.unitIsAir())
+            .and(Matches.unitCanLandOnCarrier())
+            .and(u -> !AirPatrol.isOnPatrol(u));
     final Predicate<Unit> alliedNotOwnedAirMatch =
         Matches.unitIsOwnedBy(player)
             .negate()
             .and(Matches.isUnitAllied(player))
             .and(Matches.unitIsAir())
-            .and(Matches.unitCanLandOnCarrier());
+            .and(Matches.unitCanLandOnCarrier())
+            .and(u -> !AirPatrol.isOnPatrol(u));
     final Predicate<Unit> alliedNotOwnedCarrierMatch =
         Matches.unitIsOwnedBy(player)
             .negate()
@@ -614,7 +620,10 @@ public final class AirMovementValidator {
             .and(Matches.unitIsOwnedBy(player))
             .and(Matches.unitIsKamikaze().negate());
     final List<Unit> ownedAir = new ArrayList<>();
-    ownedAir.addAll(CollectionUtils.getMatches(route.getEnd().getUnits(), ownedAirMatch));
+    // aircraft on Maritime Air Patrol there stay over the sea
+    ownedAir.addAll(
+        CollectionUtils.getMatches(
+            route.getEnd().getUnits(), ownedAirMatch.and(u -> !AirPatrol.isOnPatrol(u))));
     ownedAir.addAll(CollectionUtils.getMatches(units, ownedAirMatch));
 
     // Remove suicide units if combat move and any enemy units at destination
@@ -826,9 +835,10 @@ public final class AirMovementValidator {
     return EditDelegate.getEditMode(data.getProperties());
   }
 
+  /** The friendly units in {@code territory}, without aircraft on Maritime Air Patrol. */
   public static Collection<Unit> getFriendly(
       final Territory territory, final GamePlayer player, final GameState data) {
-    return territory.getMatches(Matches.alliedUnit(player));
+    return territory.getMatches(Matches.alliedUnit(player).and(u -> !AirPatrol.isOnPatrol(u)));
   }
 
   private static boolean areNeutralsPassableByAir(final GameState data) {

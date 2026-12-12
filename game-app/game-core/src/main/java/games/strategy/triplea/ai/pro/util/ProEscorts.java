@@ -99,7 +99,7 @@ public final class ProEscorts {
     }
   }
 
-  private static boolean hasFriendlyLine(
+  static boolean hasFriendlyLine(
       final GameData data, final GamePlayer player, final Territory sea) {
     return ConvoyLines.in(data, sea).stream()
         .anyMatch(
@@ -109,7 +109,7 @@ public final class ProEscorts {
                     && (line.owner().equals(player) || line.owner().isAllied(player)));
   }
 
-  private static boolean hasSubmarinesNear(
+  static boolean hasSubmarinesNear(
       final GameData data, final GamePlayer player, final Territory sea) {
     final Predicate<Unit> submarine =
         Matches.enemyUnit(player).and(u -> u.getUnitAttachment().isCanInterdict());

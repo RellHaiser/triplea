@@ -11,6 +11,7 @@ import games.strategy.triplea.ai.pro.data.ProTerritory;
 import games.strategy.triplea.ai.pro.data.ProTerritoryManager;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.ConvoyLines;
 import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
@@ -33,9 +34,10 @@ import lombok.experimental.UtilityClass;
 import org.triplea.java.collections.CollectionUtils;
 
 /**
- * Convoy raiding ({@link ConvoyRaids}) for the AI: after its other combat moves, submarines and
- * Battlecruisers that attack nothing raid the enemy convoy lines in reach, where the PUs they
- * should take are worth the danger. A Battlecruiser goes as a raider.
+ * Convoy raiding ({@link ConvoyRaids}) for the AI: after its other combat moves, submarines,
+ * Battlecruisers and aircraft on patrol ({@link ProAirPatrol}) that attack nothing raid the enemy
+ * convoy lines in reach, where the PUs they should take are worth the danger. A Battlecruiser goes
+ * as a raider.
  */
 @UtilityClass
 public final class ProConvoyRaids {
@@ -177,6 +179,16 @@ public final class ProConvoyRaids {
       final ProTerritoryManager territoryManager,
       final Territory sea,
       final Unit ship) {
+    if (ConvoyRaids.isAircraft(ship)) {
+      return 0; // it can return before the enemies' turns
+    }
+    if (ConvoyRaids.isSubmarine(ship) && AirPatrol.inUse(data)) {
+      // only aircraft on patrol make it fight
+      final int submarines =
+          sea.getMatches(Matches.isUnitAllied(player).and(AirPatrol::isSubmarine)).size();
+      return ProAirPatrol.danger(
+          data, player, sea, submarines + (sea.getUnitCollection().contains(ship) ? 0 : 1));
+    }
     double best = 0;
     for (final ProTerritory enemy : territoryManager.getEnemyAttackOptions().getAll(sea)) {
       final Set<Unit> attackers = new HashSet<>(enemy.getMaxUnits());
@@ -229,7 +241,9 @@ public final class ProConvoyRaids {
                       .filter(l -> ConvoyRaids.left(l) > 0)
                       .sorted(Comparator.comparingInt((ConvoyLines.Line l) -> -ConvoyRaids.left(l)))
                       .toList();
-              if (lines.isEmpty()) {
+              if (lines.isEmpty()
+                  || (ConvoyRaids.isAircraft(ship)
+                      && !ConvoyRaids.aircraft(data, player, sea, lines).isEmpty())) {
                 return new Raid(sea, List.of(), 0, 0);
               }
               final double left =
@@ -247,7 +261,9 @@ public final class ProConvoyRaids {
               final double sunk =
                   ConvoyRaids.isSubmarine(ship)
                       ? chanceSunk(data, player, sea, lines, raiding + 1)
-                      : 0;
+                      : ConvoyRaids.isAircraft(ship)
+                          ? byEscorts(data, player, sea, lines, aircraft(player, sea))
+                          : 0;
               return new Raid(
                   sea,
                   lines.stream().map(ConvoyLines.Line::name).toList(),
@@ -266,13 +282,31 @@ public final class ProConvoyRaids {
       final Territory sea,
       final List<ConvoyLines.Line> lines,
       final int submarines) {
-    final double sides = data.getDiceSides();
-    final double byEscorts =
+    return Math.min(
+        1,
+        byEscorts(data, player, sea, lines, submarines)
+            + ConvoyRaids.defenseRoll(data, lines) / (double) data.getDiceSides());
+  }
+
+  /** The chance that the escorts hit one of {@code raiders}. */
+  private static double byEscorts(
+      final GameData data,
+      final GamePlayer player,
+      final Territory sea,
+      final List<ConvoyLines.Line> lines,
+      final int raiders) {
+    return Math.min(
+        1,
         ConvoyRaids.escorts(data, player, sea, lines).stream()
-                .mapToDouble(u -> u.getUnitAttachment().getDefense(u.getOwner()) / sides)
+                .mapToDouble(u -> u.getUnitAttachment().getDefense(u.getOwner()))
                 .sum()
-            / submarines;
-    return Math.min(1, byEscorts + ConvoyRaids.defenseRoll(data, lines) / sides);
+            / data.getDiceSides()
+            / raiders);
+  }
+
+  /** How many aircraft {@code player} has on patrol in {@code sea}. */
+  private static int aircraft(final GamePlayer player, final Territory sea) {
+    return Math.max(1, sea.getMatches(u -> u.isOwnedBy(player) && AirPatrol.isOnPatrol(u)).size());
   }
 
   private static boolean perform(

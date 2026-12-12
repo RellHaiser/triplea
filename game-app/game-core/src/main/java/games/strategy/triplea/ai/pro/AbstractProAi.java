@@ -20,6 +20,7 @@ import games.strategy.triplea.ai.pro.logging.ProLogUi;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.ai.pro.simulate.ProDummyDelegateBridge;
 import games.strategy.triplea.ai.pro.simulate.ProSimulateTurnUtils;
+import games.strategy.triplea.ai.pro.util.ProAirPatrol;
 import games.strategy.triplea.ai.pro.util.ProBattleUtils;
 import games.strategy.triplea.ai.pro.util.ProCasualtyUtils;
 import games.strategy.triplea.ai.pro.util.ProConvoyRaids;
@@ -178,6 +179,9 @@ public abstract class AbstractProAi extends AbstractAi {
       ProEscorts.clear(data, player, moveDel);
       // ships leave port before the moves are planned (or the stored plan is carried out)
       ProPorts.leave(data, player, moveDel);
+    } else {
+      // aircraft return from Maritime Air Patrol
+      ProAirPatrol.land(data, player, moveDel);
     }
     initializeData();
     prepareData(data);
@@ -219,7 +223,9 @@ public abstract class AbstractProAi extends AbstractAi {
       } finally {
         isAttackingPorts = false;
       }
-      // and submarines and Battlecruisers left over raid convoys
+      // and aircraft left over go on Maritime Air Patrol
+      ProAirPatrol.patrol(data, player, proData.getUnitValueMap(), moveDel);
+      // and submarines, Battlecruisers and aircraft on patrol raid convoys
       ProConvoyRaids.raid(proData, calc, data, player, moveDel);
       // and ships that stay out of battle become escorts and raiders
       ProEscorts.designate(data, player, proData.getUnitValueMap(), moveDel);

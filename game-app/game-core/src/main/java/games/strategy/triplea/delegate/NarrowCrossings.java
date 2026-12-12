@@ -43,8 +43,8 @@ import org.triplea.java.collections.IntegerMap;
  *   <li>A crossing takes at most its capacity of the player's units each Player Turn, both ways and
  *       in both movement phases together.
  *   <li>It is closed to a player while a sea zone its line touches holds units at war with the
- *       player: surface warships (UnitAttachment isSurfaceWarship), or submarines (canEvade) not
- *       submerged.
+ *       player: surface warships (UnitAttachment isSurfaceWarship), submarines (canEvade) not
+ *       submerged, or aircraft on Maritime Air Patrol ({@link AirPatrol}).
  *   <li>Coastal artillery at a crossing (in one of its territories, guarding a sea zone the line
  *       touches; {@link BorderDefenses#guards}) fires at each surface ship of a player at war with
  *       its owner that passes the line (TerritoryAttachment narrowCrossingPassage: a move between
@@ -53,8 +53,7 @@ import org.triplea.java.collections.IntegerMap;
  *       ({@link Interdiction}).
  * </ul>
  *
- * <p>APPROX (Global War 1936 until milestone 5): aircraft on Maritime Air Patrol do not yet close a
- * crossing; ships scrambling out of or going into port do not yet pass a line.
+ * <p>APPROX (Global War 1936): ships scrambling out of or going into port do not yet pass a line.
  */
 @UtilityClass
 public final class NarrowCrossings {
@@ -169,6 +168,7 @@ public final class NarrowCrossings {
               u ->
                   data.getRelationshipTracker().isAtWar(u.getOwner(), player)
                       && (u.getUnitAttachment().isSurfaceWarship()
+                          || AirPatrol.isOnPatrol(u)
                           || (u.getUnitAttachment().getCanEvade() && !u.getSubmerged()))));
     }
     return out;
@@ -235,7 +235,7 @@ public final class NarrowCrossings {
     }
     final List<Unit> blockers = blockers(data, crossing, player);
     if (!blockers.isEmpty()) {
-      return "Enemy ships close this narrow crossing: " + MyFormatter.unitsToTextNoOwner(blockers);
+      return "Enemy units close this narrow crossing: " + MyFormatter.unitsToTextNoOwner(blockers);
     }
     final BattleTracker tracker = data.getBattleDelegate().getBattleTracker();
     if (tracker.hasPendingNonBombingBattle(crossing.from())) {

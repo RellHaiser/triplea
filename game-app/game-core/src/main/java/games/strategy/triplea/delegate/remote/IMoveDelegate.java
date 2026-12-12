@@ -47,6 +47,15 @@ public interface IMoveDelegate
   Optional<String> raidConvoys(Collection<Unit> units, List<String> lines);
 
   /**
+   * Puts aircraft on Maritime Air Patrol in their sea zones, or takes them off ({@link
+   * games.strategy.triplea.delegate.AirPatrol}).
+   *
+   * @return an error message if one cannot, when none do; empty otherwise
+   */
+  @RemoteActionCode(22)
+  Optional<String> patrol(Collection<Unit> units, boolean onPatrol);
+
+  /**
    * Get what air units must move before the end of the players turn.
    *
    * @param player referring player ID

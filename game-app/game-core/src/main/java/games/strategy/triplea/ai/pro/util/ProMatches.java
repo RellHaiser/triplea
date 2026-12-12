@@ -13,6 +13,7 @@ import games.strategy.engine.data.properties.GameProperties;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.ShipRepairs;
@@ -521,7 +522,8 @@ public final class ProMatches {
         .and(Matches.unitHasMovementLeft())
         .and(Matches.unitIsNotDisabled())
         .and(u -> !heldForRepair.contains(u))
-        .and(u -> !InPort.isInPort(u));
+        .and(u -> !InPort.isInPort(u))
+        .and(u -> !AirPatrol.isOnPatrol(u));
   }
 
   /**

@@ -28,6 +28,7 @@ import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.BaseTripleADelegate;
 import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.InPort;
@@ -146,6 +147,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
           sea.getMatches(
               Matches.unitIsOwnedBy(player)
                   .and(PortAttacks::canAttack)
+                  .and(u -> !AirPatrol.isOnPatrol(u))
                   .and(Matches.unitHasNotMoved()));
       if (aircraft.isEmpty()) {
         continue;
@@ -186,6 +188,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       checkDefendingPlanesCanLand();
       needToCheckDefendingPlanesCanLand = false;
     }
+    AirPatrol.removeStranded(bridge);
     super.end();
     needToInitialize = true;
     needToScramble = true;
@@ -533,7 +536,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       attackingUnits.removeAll(battleTracker.getBombingAttackers(territory));
       final boolean engagement = Engagement.inUse(data, territory);
       if (engagement) {
-        attackingUnits = Engagement.attackers(battleTracker, territory, attackingUnits);
+        attackingUnits = Engagement.attackers(bridge, battleTracker, territory, attackingUnits);
         final IBattle pending = battleTracker.getPendingBattle(territory, BattleType.NORMAL);
         if (pending instanceof MustFightBattle && pending.getAttackingUnits().isEmpty()) {
           // all that moved in raid convoys instead
@@ -666,7 +669,9 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
           continue;
         }
         // if only enemy subs... attack them?
+        // (with Maritime Air Patrols that is settled already)
         if (!enemyUnits.isEmpty()
+            && !AirPatrol.inUse(data)
             && enemyUnits.stream().allMatch(Matches.unitCanBeMovedThroughByEnemies())) {
           if (!remotePlayer.selectAttackSubs(territory)) {
             final BattleResults results = new BattleResults(battle, WhoWon.NOT_FINISHED, data);
