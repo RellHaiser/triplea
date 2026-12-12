@@ -64,6 +64,10 @@ import lombok.experimental.UtilityClass;
  *       that type (TechAbilityAttachment unitsBecome); a base or an upgrade goes to the recipient's
  *       units to place (Unit lendLeased: placed without a factory, only in its Home Country); a
  *       repair is made at the start of the recipient's next purchase step.
+ *   <li>To players in PlayerAttachment lendLeaseAdvances also IPP for the next stage of a ship on
+ *       their build queue (e.g. Global War 1936 rule 4.11.2, Vichy's). It is delivered like a
+ *       repair, and the ship advances at the start of the recipient's next purchase step: its
+ *       payment for that turn.
  * </ul>
  */
 @UtilityClass
@@ -76,10 +80,15 @@ public final class LendLease {
     /** A unit waiting in the sender's units to place. */
     HELD,
     /** The full repair of one of the recipient's facilities. */
-    REPAIR
+    REPAIR,
+    /** The payment of one stage of one of the recipient's ships on its build queue. */
+    ADVANCE
   }
 
-  /** One Lend-lease: to whom, and the unit type (BUY), unit (HELD) or facility (REPAIR). */
+  /**
+   * One Lend-lease: to whom, and the unit type (BUY), unit (HELD), facility (REPAIR) or ship on the
+   * recipient's build queue (ADVANCE).
+   */
   public record Order(GamePlayer recipient, Kind kind, @Nullable UnitType type, @Nullable Unit unit)
       implements Serializable {
     @Serial private static final long serialVersionUID = 1L;
@@ -94,6 +103,15 @@ public final class LendLease {
 
     public static Order repair(final GamePlayer recipient, final Unit facility) {
       return new Order(recipient, Kind.REPAIR, null, facility);
+    }
+
+    public static Order advance(final GamePlayer recipient, final Unit ship) {
+      return new Order(recipient, Kind.ADVANCE, null, ship);
+    }
+
+    /** Whether it pays for something of the recipient's rather than sending it a unit. */
+    boolean isPayment() {
+      return kind == Kind.REPAIR || kind == Kind.ADVANCE;
     }
   }
 
@@ -161,6 +179,21 @@ public final class LendLease {
                     Order.repair(recipient, u),
                     repairCost(data, u),
                     "Repair " + u.getType().getName() + " in " + t.getName()));
+          }
+        }
+      }
+      final PlayerAttachment pa = PlayerAttachment.get(sender);
+      if (pa != null && pa.getLendLeaseAdvances().contains(recipient.getName())) {
+        final Set<UnitType> ships = new LinkedHashSet<>();
+        for (final Unit u : recipient.getUnitCollection()) {
+          final int cost = stageCost(data, u.getType());
+          if (cost > 0
+              && BuildStages.unitIsUnderConstruction().test(u)
+              && u.getLendLeaseRepair() == null
+              && ships.add(u.getType())) {
+            out.add(
+                new Choice(
+                    Order.advance(recipient, u), cost, "Advance its " + u.getType().getName()));
           }
         }
       }
@@ -336,6 +369,12 @@ public final class LendLease {
                   + " to "
                   + r.getName());
         }
+        case ADVANCE -> {
+          change.add(
+              ChangeFactory.unitPropertyChange(
+                  o.unit(), sender, Unit.PropertyName.LEND_LEASE_REPAIR));
+          declared.add("IPP to advance " + r.getName() + "'s " + o.unit().getType().getName());
+        }
       }
       record.add(round + ":" + r.getName());
     }
@@ -373,6 +412,13 @@ public final class LendLease {
         }
       }
     }
+    for (final GamePlayer p : data.getPlayerList().getPlayers()) {
+      for (final Unit u : p.getUnitCollection()) {
+        if (sender.equals(u.getLendLeaseRepair()) && !u.isLendLeaseRepairDelivered()) {
+          out.add(Order.advance(p, u));
+        }
+      }
+    }
     return out;
   }
 
@@ -395,7 +441,9 @@ public final class LendLease {
     final String what =
         o.kind() == Kind.REPAIR
             ? "Lend-lease repair of " + u.getType().getName() + " for " + r.getName()
-            : "Lend-lease " + u.getType().getName() + " for " + r.getName();
+            : o.kind() == Kind.ADVANCE
+                ? "Lend-lease of IPP for " + r.getName() + "'s " + u.getType().getName()
+                : "Lend-lease " + u.getType().getName() + " for " + r.getName();
     if (o.kind() == Kind.REPAIR
         && (!u.isOwnedBy(r) || u.getUnitDamage() == 0 || territoryOf(data, u).isEmpty())) {
       bridge.getHistoryWriter().startEvent(sender.getName() + "'s " + what + " is not needed");
@@ -411,14 +459,14 @@ public final class LendLease {
       return;
     }
     // rule 15.6 International Red Aid: by air transport, whenever one may fly it
-    if (o.kind() != Kind.REPAIR) {
+    if (!o.isPayment()) {
       final Optional<AirDelivery> air = airDelivery(data, sender, r, u.getType());
       if (air.isPresent()) {
         deliverByAir(bridge, sender, o, what, air.get());
         return;
       }
     }
-    final boolean naval = o.kind() != Kind.REPAIR && Matches.unitIsSea().test(u);
+    final boolean naval = !o.isPayment() && Matches.unitIsSea().test(u);
     final PlayerAttachment pa = PlayerAttachment.get(sender);
     final Optional<SupplyPaths.Delivery> route =
         SupplyPaths.lendLeaseRoute(
@@ -463,7 +511,7 @@ public final class LendLease {
                     : " by "
                         + String.join(
                             ", ", delivery.seas().stream().map(Territory::getName).toList())),
-            o.kind() == Kind.REPAIR ? null : Set.of(u));
+            o.isPayment() ? null : Set.of(u));
     final Interdiction.Rolls rolls =
         Interdiction.inUse(data)
             ? Interdiction.roll(
@@ -478,7 +526,7 @@ public final class LendLease {
     final CompositeChange change = new CompositeChange();
     if (rolls.hits() > 0) {
       bridge.getHistoryWriter().addChildToEvent(what + " eliminated by interdiction");
-      if (o.kind() == Kind.REPAIR) {
+      if (o.isPayment()) {
         change.add(ChangeFactory.unitPropertyChange(u, null, Unit.PropertyName.LEND_LEASE_REPAIR));
       } else {
         change.add(ChangeFactory.removeUnits(sender, List.of(u)));
@@ -486,7 +534,7 @@ public final class LendLease {
       bridge.addChange(change);
       return;
     }
-    if (o.kind() == Kind.REPAIR) {
+    if (o.isPayment()) {
       change.add(
           ChangeFactory.unitPropertyChange(u, true, Unit.PropertyName.LEND_LEASE_REPAIR_DELIVERED));
       bridge.addChange(change);
@@ -829,7 +877,7 @@ public final class LendLease {
         && a.recipient().equals(b.recipient())
         && (a.kind() == Kind.BUY
             ? a.type().equals(b.type())
-            : a.kind() == Kind.REPAIR
+            : a.isPayment()
                 ? a.unit().equals(b.unit())
                 : b.unit() != null
                     && b.unit().getType().equals(a.unit().getType())
@@ -846,6 +894,28 @@ public final class LendLease {
     return entry.getKey() instanceof UnitType type && entry.getValue() == 1
         ? Optional.of(type)
         : Optional.empty();
+  }
+
+  /** The ships of {@code player} whose advance on its build queue was paid by Lend-lease. */
+  public static Collection<Unit> advancesDelivered(final GamePlayer player) {
+    return player.getUnitCollection().getMatches(Unit::isLendLeaseRepairDelivered);
+  }
+
+  /** What the next stage of {@code stage}, a ship on the build queue, costs; 0 if it has none. */
+  public static int stageCost(final GameState data, final UnitType stage) {
+    if (stage.getUnitAttachment().isInfrastructure()) {
+      return 0;
+    }
+    final Resource pus = data.getResourceList().getResourceOrThrow(Constants.PUS);
+    return data.getProductionRuleList().getProductionRules().stream()
+        .filter(
+            r ->
+                singleUnit(r)
+                    .filter(t -> stage.equals(t.getUnitAttachment().getBuildStageAdvance()))
+                    .isPresent())
+        .mapToInt(r -> r.getCosts().getInt(pus))
+        .max()
+        .orElse(0);
   }
 
   /**

@@ -163,6 +163,10 @@ public final class Evolution {
       }
     }
     change.add(ChangeFactory.attachmentPropertyChange(pa, true, "majorPower"));
+    if (pa.getRetainCapitalProduceNumber() < 1) {
+      // "May collect income without a Capital while a Minor Power."
+      change.add(ChangeFactory.attachmentPropertyChange(pa, 1, "retainCapitalProduceNumber"));
+    }
     change.add(ChangeFactory.attachmentPropertyChange(pa, true, "alignsInAlliance"));
     if (SupplyPaths.inUse(data)) {
       change.add(ChangeFactory.attachmentPropertyChange(pa, true, "navalSupply"));

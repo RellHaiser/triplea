@@ -41,6 +41,8 @@ public class ScrambleLogic {
   private final GamePlayer player;
   private final Set<Territory> territoriesWithBattles;
   private final BattleTracker battleTracker;
+  // whose bases and units may scramble
+  private Predicate<GamePlayer> opponents;
   @Getter private final Predicate<Unit> airbaseThatCanScramblePredicate;
   private final Predicate<Territory> canScrambleFromPredicate;
   private final int maxScrambleDistance;
@@ -66,6 +68,7 @@ public class ScrambleLogic {
     this.player = player;
     this.territoriesWithBattles = territoriesWithBattles;
     this.battleTracker = battleTracker;
+    this.opponents = owner -> owner.isAtWar(player);
     this.airbaseThatCanScramblePredicate =
         Matches.unitIsEnemyOf(player)
             .and(Matches.unitIsAirBase())
@@ -84,6 +87,12 @@ public class ScrambleLogic {
                 Matches.territoryIsIsland())
             .build();
     this.maxScrambleDistance = computeMaxScrambleDistance(data);
+  }
+
+  /** The same for bases that list what they scramble ({@link #isByBase}) of these players. */
+  public ScrambleLogic against(final Predicate<GamePlayer> opponents) {
+    this.opponents = opponents;
+    return this;
   }
 
   /** Whether anything scrambles: the property, or bases that list what they scramble. */
@@ -139,11 +148,11 @@ public class ScrambleLogic {
   }
 
   private boolean canSend(final Unit base, final Territory from) {
-    return base.getOwner().isAtWar(player)
+    return opponents.test(base.getOwner())
         && base.getMaxScrambleCount() != 0
         && Matches.unitIsNotDisabled().test(base)
         && !InPort.isInPort(base)
-        && (from.isWater() || from.getOwner().isAtWar(player));
+        && (from.isWater() || opponents.test(from.getOwner()));
   }
 
   /** What the bases of {@code kind} could scramble to {@code to} now, by where they are. */
@@ -186,7 +195,7 @@ public class ScrambleLogic {
     return from.getMatches(
         u ->
             ua.getScrambles().contains(u.getType())
-                && u.getOwner().isAtWar(player)
+                && opponents.test(u.getOwner())
                 && (Matches.unitIsCarrier().test(base)
                     ? Matches.sharesCarriersWith(base.getOwner()).test(u)
                     : u.getOwner().isAllied(base.getOwner()))

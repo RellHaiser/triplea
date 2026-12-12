@@ -107,12 +107,34 @@ public class PurchaseDelegate extends BaseTripleADelegate
       clearProductionLimits();
       if (LendLease.inUse(data)) {
         repairLendLeased();
+        advanceLendLeased();
       }
       // e.g. Global War 1936 rule 15.1: the Condor Legion is created in the Production Phase
       if (CivilWar.inUse(data)) {
         CivilWar.offerCondorLegion(bridge, player);
       }
       needToInitialize = false;
+    }
+  }
+
+  /** Ships on the player's build queue whose stage for this turn was paid for by Lend-lease. */
+  private void advanceLendLeased() {
+    for (final Unit ship : LendLease.advancesDelivered(player)) {
+      final CompositeChange change = new CompositeChange();
+      final UnitType next = ship.getUnitAttachment().getNextBuildStage();
+      final Unit advanced =
+          BuildStages.replace(change, new BuildStages.Queued(ship, null), next, 0);
+      bridge
+          .getHistoryWriter()
+          .startEvent(
+              player.getName()
+                  + " advances "
+                  + MyFormatter.unitsToTextNoOwner(List.of(ship))
+                  + " by Lend-lease to "
+                  + MyFormatter.unitsToTextNoOwner(List.of(advanced)),
+              advanced);
+      bridge.addChange(change);
+      stagePaidThisTurn.add(advanced);
     }
   }
 

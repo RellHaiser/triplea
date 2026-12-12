@@ -8938,6 +8938,7 @@ class Gw1936SmokeTest {
     final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
     final Territory burma = territory(data, "Burma");
     assertThat(pa.isMajorPower()).isFalse();
+    assertThat(pa.getRetainCapitalProduceNumber()).as("income without a Capital").isZero();
     assertThat(Evolution.ipp(data, kmt)).isLessThan(13);
     assertThat(Evolution.ipp(data, ccp)).isLessThan(13);
     assertThat(Matches.territoryIsPassableAndNotRestricted(kmt).test(burma)).isFalse();
@@ -8986,6 +8987,7 @@ class Gw1936SmokeTest {
     Evolution.update(bridge);
     verify(remote).chooseCivilWarZone(eq(kmt), eq(CivilWarChoice.CAPITAL), anyString(), any());
     assertThat(pa.isMajorPower()).isTrue();
+    assertThat(pa.getRetainCapitalProduceNumber()).isOne();
     assertThat(Evolution.hasEvolved(kmt)).isTrue();
     assertThat(Evolution.hasEvolved(ccp)).isFalse();
     assertThat(TerritoryAttachment.get(capital).orElseThrow().getCapital()).contains("KMT");
@@ -10140,6 +10142,315 @@ class Gw1936SmokeTest {
                 CivilWarChoice.EVACUATION,
                 List.of(territory(data, "London"), m1)))
         .isEqualTo(territory(data, "London"));
+  }
+
+  /**
+   * France has surrendered in Germany's Player Turn, with every die showing 8: its ships and
+   * offshore land zones are Vichy's (Japan's in the Pacific).
+   */
+  private static GameData vichyData() {
+    final GameData data = fallData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    relate(data, germany, player(germany, "France"), "War");
+    seize(data, germany, "Paris");
+    data.getSequence().setRoundAndStep(4, "Combat", germany);
+    final IDelegateBridge bridge = bridge(data, germany, 7);
+    when(bridge.getRemotePlayer(any())).thenReturn(mock(Player.class));
+    NationFall.afterCombat(bridge);
+    assertThat(territory(data, "Southern France").getOwner()).isEqualTo(player(germany, "Vichy"));
+    return data;
+  }
+
+  /** Rule 4.11.3: Germany decides each turn whether it or Vichy gets Vichy's income. */
+  @Test
+  void germanyDecidesWhereVichysIncomeGoes() {
+    for (final boolean takes : List.of(true, false)) {
+      final GameData data = vichyData();
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      final GamePlayer vichy = player(germany, "Vichy");
+      setPus(data, germany, 10);
+      setPus(data, vichy, 3);
+      final int production =
+          AbstractEndTurnDelegate.getProduction(data.getMap().getTerritoriesOwnedBy(vichy), data);
+      assertThat(production).isPositive();
+      assertThat(step(data, "vichyEndTurn").getDelegateName()).isEqualTo("endTurn");
+      data.getSequence().setRoundAndStep(4, "Collect Income", vichy);
+      final IDelegateBridge bridge = bridge(data, vichy, 0);
+      final Player remote = remote(bridge);
+      when(remote.takeControlledIncome(eq(vichy), eq(production), anyString())).thenReturn(takes);
+      final EndTurnDelegate endTurn = new EndTurnDelegate();
+      endTurn.initialize("endTurn", "endTurn");
+      endTurn.setDelegateBridgeAndPlayer(bridge);
+      endTurn.start();
+      verify(bridge, Mockito.atLeastOnce()).getRemotePlayer(germany);
+      assertThat(vichy.getResources().getQuantity("PUs")).isEqualTo(takes ? 3 : 3 + production);
+      assertThat(germany.getResources().getQuantity("PUs")).isEqualTo(takes ? 10 + production : 10);
+    }
+  }
+
+  /**
+   * The nation sheets: Vichy, and CCP and KMT as Minor Powers, "may collect income without a
+   * Capital"; FEC and ANZAC "may continue to collect income" when theirs is captured.
+   */
+  @Test
+  void someNationsCollectIncomeWithoutCapital() {
+    final GameData data = fallData();
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    seize(data, japan, "Calcutta", "Sydney", "London");
+    for (final String name : List.of("KMT", "CCP", "FEC", "ANZAC", "Great_Britain")) {
+      final GamePlayer nation = player(japan, name);
+      setPus(data, nation, 0);
+      data.getSequence().setRoundAndStep(1, "Collect Income", nation);
+      final IDelegateBridge bridge = bridge(data, nation, 0);
+      remote(bridge);
+      final EndTurnDelegate endTurn = new EndTurnDelegate();
+      endTurn.initialize("endTurn", "endTurn");
+      endTurn.setDelegateBridgeAndPlayer(bridge);
+      endTurn.start();
+      if (name.equals("Great_Britain")) {
+        assertThat(nation.getResources().getQuantity("PUs")).as(name).isZero();
+      } else {
+        assertThat(nation.getResources().getQuantity("PUs")).as(name).isPositive();
+      }
+    }
+  }
+
+  /** The AI leaves Vichy its income when that pays for a ship on its build queue. */
+  @Test
+  void theAiLeavesVichyIncomeForItsShips() {
+    final GameData data = vichyData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer vichy = player(germany, "Vichy");
+    data.performChange(ChangeFactory.removeUnits(vichy, List.copyOf(vichy.getUnits())));
+    setPus(data, vichy, 20);
+    assertThat(ProFall.takesIncome(data, vichy)).isTrue();
+    final UnitType queued = data.getUnitTypeList().getUnitTypeOrThrow("battleship_queue2");
+    data.performChange(ChangeFactory.addUnits(vichy, queued.create(1, vichy)));
+    final int cost = LendLease.stageCost(data, queued);
+    assertThat(cost).isPositive();
+    assertThat(ProFall.takesIncome(data, vichy)).isFalse();
+    setPus(data, vichy, cost - 1);
+    assertThat(ProFall.takesIncome(data, vichy)).isTrue();
+  }
+
+  /**
+   * Rule 4.11.3: attacked by anyone besides Free France, Vichy Aligns with Germany after the
+   * Attacker's Combat Phase, with its IPP and its build queue.
+   */
+  @Test
+  void vichyAlignsWithGermanyWhenAttacked() {
+    final GameData data = vichyData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer freeFrance = player(germany, "Free_France");
+    final GamePlayer vichy = player(germany, "Vichy");
+    final Territory syria = territory(data, "Syria");
+    final Territory south = territory(data, "Southern France");
+    declareWar(data, germany, britain);
+    setPus(data, germany, 10);
+    setPus(data, vichy, 4);
+    final int queued = vichy.getUnits().size();
+    final int inHand = germany.getUnits().size();
+    assertThat(queued).isPositive();
+
+    assertThat(freeFrance.isAtWar(vichy)).isTrue();
+    data.getSequence().setRoundAndStep(4, "Combat", freeFrance);
+    MinorAlignments.afterCombat(bridge(data, freeFrance, 0));
+    assertThat(south.getOwner()).as("Free France's attack").isEqualTo(vichy);
+
+    // a British land unit's combat move into Vichy's Syria declares war
+    setShortfall(data, "Great_Britain", 0);
+    final Territory from =
+        data.getMap().getNeighbors(syria, Matches.isTerritoryOwnedBy(britain)).stream()
+            .filter(t -> !t.isWater())
+            .findFirst()
+            .orElseThrow();
+    final List<Unit> attackers = create(data, from, britain, "infantry", 3);
+    final IDelegateBridge bridge = bridge(data, britain, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, britain);
+    assertThat(moves.performMove(new MoveDescription(attackers, new Route(from, syria)))).isEmpty();
+    assertThat(britain.isAtWar(vichy)).isTrue();
+    assertThat(south.getOwner()).as("not before the Combat Phase is over").isEqualTo(vichy);
+    MinorAlignments.afterCombat(bridge);
+    assertThat(south.getOwner()).isEqualTo(germany);
+    assertThat(unitsOf(data, vichy)).isZero();
+    assertThat(vichy.getUnits()).isEmpty();
+    assertThat(germany.getUnits()).hasSize(inHand + queued);
+    assertThat(germany.getUnits()).allMatch(u -> u.isOwnedBy(germany));
+    assertThat(vichy.getResources().getQuantity("PUs")).isZero();
+    assertThat(germany.getResources().getQuantity("PUs")).isEqualTo(14);
+    assertThat(MinorAlignments.incorporated(data, vichy)).isTrue();
+  }
+
+  /**
+   * Rule 4.11.2: "Germany can Lend-lease IPPs to advance Vichy ships on the build queue." That is
+   * the ship's payment for the turn; Vichy may pay for others itself.
+   */
+  @Test
+  void germanyAdvancesVichysShipsByLendLease() {
+    final GameData data = vichyData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer vichy = player(germany, "Vichy");
+    data.performChange(ChangeFactory.removeUnits(vichy, List.copyOf(vichy.getUnits())));
+    final UnitType queue3 = data.getUnitTypeList().getUnitTypeOrThrow("battleship_queue3");
+    final UnitType queue2 = data.getUnitTypeList().getUnitTypeOrThrow("battleship_queue2");
+    data.performChange(ChangeFactory.addUnits(vichy, queue3.create(1, vichy)));
+    seize(data, germany, "Paris", "Alsace-Lorraine");
+    setPus(data, germany, 40);
+    data.getSequence().setRoundAndStep(5, "Purchase Units", germany);
+    final LendLease.Choice advance =
+        LendLease.choices(data, germany, vichy).stream()
+            .filter(c -> c.order().kind() == LendLease.Kind.ADVANCE)
+            .findFirst()
+            .orElseThrow();
+    assertThat(advance.cost()).isEqualTo(LendLease.stageCost(data, queue3));
+    assertThat(LendLease.declare(bridge(data, germany, 0), germany, List.of(advance.order())))
+        .isEmpty();
+    assertThat(germany.getResources().getQuantity("PUs")).isEqualTo(40 - advance.cost());
+    assertThat(LendLease.pending(data, germany)).hasSize(1);
+    LendLease.deliver(bridge(data, germany, 11), germany);
+    assertThat(LendLease.pending(data, germany)).isEmpty();
+    assertThat(vichy.getUnitCollection().getUnitCount(queue3)).as("not before its turn").isOne();
+
+    data.getSequence().setRoundAndStep(5, "Purchase Units", vichy);
+    setPus(data, vichy, 40);
+    final PurchaseDelegate purchase = new PurchaseDelegate();
+    purchase.initialize("purchase", "purchase");
+    purchase.setDelegateBridgeAndPlayer(bridge(data, vichy, 0));
+    purchase.start();
+    assertThat(vichy.getUnitCollection().getUnitCount(queue3)).isZero();
+    assertThat(vichy.getUnitCollection().getUnitCount(queue2)).isOne();
+    final ProductionRule next =
+        vichy.getProductionFrontier().getRules().stream()
+            .filter(r -> r.getName().equals("buy_advance_battleship_queue2"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(purchase.purchase(IntegerMap.of(Map.of(next, 1)))).as("paid this turn").isNotNull();
+    data.performChange(ChangeFactory.addUnits(vichy, queue2.create(1, vichy)));
+    assertThat(purchase.purchase(IntegerMap.of(Map.of(next, 1)))).as("another").isNull();
+    assertThat(vichy.getUnitCollection().getMatches(u -> isType(u, "battleship"))).hasSize(1);
+  }
+
+  /**
+   * Rule 15.5 Operation Catapult: Great Britain attacks Vichy's ships in port without a declaration
+   * of war, and Vichy does not Align with Germany.
+   */
+  @Test
+  void operationCatapult() {
+    final GameData data = vichyData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer vichy = player(germany, "Vichy");
+    final Territory south = territory(data, "Southern France");
+    final Territory m1 = territory(data, "M1");
+    final Territory m2 = territory(data, "M2");
+    for (final Unit u : south.getMatches(InPort::isInPort)) {
+      data.performChange(ChangeFactory.removeUnits(south, List.of(u)));
+    }
+    final List<Unit> ships = inPort(data, south, m1, vichy, "battleship", 2);
+    final int hitPoints = hitPoints(ships);
+    create(data, m2, britain, "fleet_carrier", 3);
+    final List<Unit> bombers = create(data, m2, britain, "tactical_bomber", 6);
+    for (final String other : List.of("FEC", "ANZAC", "USA", "USSR")) {
+      assertThat(PortAttacks.facilities(data, player(germany, other), m1, bombers))
+          .as(other)
+          .isEmpty();
+    }
+    assertThat(PortAttacks.facilities(data, britain, m1, bombers)).hasSize(1);
+    final IntegerMap<UnitType> values = new TuvCostsCalculator().getCostsForTuv(britain);
+
+    final IDelegateBridge bridge = bridge(data, britain, 2);
+    final Player remote = remote(bridge);
+    when(remote.shouldBomberBomb(m1)).thenReturn(true);
+    final MoveDelegate moves = combatMove(data, bridge, britain);
+    final List<Unit> fighter = south.getMatches(u -> isType(u, "fighter") && u.isOwnedBy(vichy));
+    assertThat(fighter).isNotEmpty();
+    ProPortAttacks.attack(data, britain, values, moves);
+    assertThat(m2.getUnits()).as("with a fighter there it should lose more").containsAll(bombers);
+    data.performChange(ChangeFactory.removeUnits(south, fighter));
+    ProPortAttacks.attack(data, britain, values, moves);
+    data.performChange(ChangeFactory.addUnits(south, fighter));
+    final BattleTracker tracker = data.getBattleDelegate().getBattleTracker();
+    assertThat(tracker.getPendingBattle(m1, BattleType.PORT_ATTACK).getAttackingUnits())
+        .as("the AI attacks")
+        .isNotEmpty();
+    assertThat(tracker.hasPendingNonBombingBattle(m1)).isFalse();
+    moves.end();
+    when(remote.selectUnitsQuery(any(), any(), anyString())).thenReturn(List.of());
+    data.getSequence().setRoundAndStep(1, "Combat", britain);
+    data.getBattleDelegate().setDelegateBridgeAndPlayer(bridge);
+    data.getBattleDelegate().start();
+    verify(remote).selectUnitsQuery(eq(south), eq(fighter), anyString());
+    data.getBattleDelegate().end();
+    assertThat(hitPoints(south.getMatches(InPort::isInPort))).isLessThan(hitPoints);
+    assertThat(britain.isAtWar(vichy)).isFalse();
+    assertThat(south.getOwner()).isEqualTo(vichy);
+    assertThat(MinorAlignments.incorporated(data, vichy)).isFalse();
+  }
+
+  /**
+   * Rule 4.11.4: when Vichy attacks Free France, other nations' units there take no part, on land
+   * and at sea; they leave a land zone Vichy conquers, and stay in the sea zone.
+   */
+  @Test
+  void othersTakeNoPartInTheInternalFrenchConflict() {
+    final GameData data = vichyData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer freeFrance = player(germany, "Free_France");
+    final GamePlayer vichy = player(germany, "Vichy");
+    final Territory morocco = territory(data, "French Morocco");
+    final Territory algeria = territory(data, "Western Algeria");
+    declareWar(data, germany, britain);
+    Alignment.update(bridge(data, germany, 0));
+    assertThat(britain.isAllied(freeFrance)).isTrue();
+    for (final boolean defended : List.of(true, false)) {
+      seize(data, freeFrance, "French Morocco");
+      data.performChange(ChangeFactory.removeUnits(morocco, List.copyOf(morocco.getUnits())));
+      final List<Unit> french =
+          defended ? create(data, morocco, freeFrance, "infantry", 1) : List.<Unit>of();
+      final List<Unit> guests = create(data, morocco, britain, "infantry", 2);
+      final List<Unit> attackers = create(data, algeria, vichy, "infantry", 4);
+      final IDelegateBridge bridge = bridge(data, vichy, 0);
+      final Player remote = remote(bridge);
+      final MoveDelegate moves = combatMove(data, bridge, vichy);
+      assertThat(moves.performMove(new MoveDescription(attackers, new Route(algeria, morocco))))
+          .isEmpty();
+      verify(remote, Mockito.never()).chooseDeclarationOfWar(any(), any(), any(), any());
+      moves.end();
+      fightAt(data, bridge, vichy, morocco);
+      data.getBattleDelegate().end();
+      assertThat(morocco.getOwner()).as("defended " + defended).isEqualTo(vichy);
+      assertThat(french).noneMatch(u -> morocco.getUnits().contains(u));
+      assertThat(morocco.getUnits()).doesNotContainAnyElementsOf(guests);
+      assertThat(
+              data.getMap().getTerritories().stream()
+                  .filter(t -> t.getUnits().containsAll(guests))
+                  .findFirst())
+          .as("moved to the nearest Friendly land zone, unhurt")
+          .hasValueSatisfying(
+              t -> assertThat(t.isOwnedBy(britain) || t.getOwner().isAllied(britain)).isTrue());
+      assertThat(britain.isAtWar(vichy)).isFalse();
+    }
+
+    final Territory sea = emptySea(data, "A50");
+    final Unit prey = create(data, sea, freeFrance, "destroyer", 1).get(0);
+    final List<Unit> british = create(data, sea, britain, "battleship", 2);
+    final Territory beside =
+        data.getMap().getNeighbors(sea, Matches.territoryIsWater()).iterator().next();
+    emptySea(data, beside.getName());
+    final List<Unit> raiders = create(data, beside, vichy, "destroyer", 4);
+    final IDelegateBridge bridge = bridge(data, vichy, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, vichy);
+    assertThat(moves.performMove(new MoveDescription(raiders, new Route(beside, sea)))).isEmpty();
+    moves.end();
+    fightAt(data, bridge, vichy, sea);
+    data.getBattleDelegate().end();
+    assertThat(sea.getUnits()).doesNotContain(prey);
+    assertThat(sea.getUnits()).containsAll(british);
+    assertThat(hitPoints(british)).isEqualTo(4);
   }
 
   private static CombatValue combatValue(

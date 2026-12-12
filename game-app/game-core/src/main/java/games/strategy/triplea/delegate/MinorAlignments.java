@@ -5,11 +5,14 @@ import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.GameStep;
+import games.strategy.engine.data.Resource;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.delegate.IDelegateBridge;
+import games.strategy.triplea.Constants;
 import games.strategy.triplea.attachments.PlayerAttachment;
+import games.strategy.triplea.formatter.MyFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -17,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import javax.annotation.Nullable;
 
 /**
@@ -86,7 +90,7 @@ public final class MinorAlignments {
    * (KMT and CCP for the Chinese warlords, {@link ChineseWarlords}), and so ceased to exist.
    */
   public static boolean incorporated(final GameState data, final GamePlayer nation) {
-    final java.util.Set<String> with = new java.util.HashSet<>();
+    final Set<String> with = new java.util.HashSet<>();
     rules(nation).forEach(r -> with.add(r.with()));
     final PlayerAttachment pa = PlayerAttachment.get(nation);
     if (pa != null) {
@@ -445,6 +449,52 @@ public final class MinorAlignments {
                 + "'s",
             all);
     bridge.addChange(change);
+    absorb(bridge, nation, major);
+  }
+
+  /**
+   * The rest of "fully incorporated": the nation's units in hand (its build queue) and its PUs
+   * become {@code major}'s (rule 4.11.3: "IPP collected by Vichy is added to the German income").
+   * Units the major was sending it by Lend-lease stay its own; other Lend-lease is cancelled.
+   */
+  private static void absorb(
+      final IDelegateBridge bridge, final GamePlayer nation, final GamePlayer major) {
+    final GameData data = bridge.getData();
+    final CompositeChange change = new CompositeChange();
+    final List<Unit> inHand = new ArrayList<>(nation.getUnits());
+    if (!inHand.isEmpty()) {
+      final List<Unit> theirs = new ArrayList<>();
+      inHand.forEach(u -> theirs.addAll(u.getType().create(1, major)));
+      change.add(ChangeFactory.removeUnits(nation, inHand));
+      change.add(ChangeFactory.addUnits(major, theirs));
+      bridge
+          .getHistoryWriter()
+          .addChildToEvent(
+              "In hand, now " + major.getName() + "'s: " + MyFormatter.unitsToTextNoOwner(theirs),
+              theirs);
+    }
+    final Resource pus = data.getResourceList().getResourceOrThrow(Constants.PUS);
+    final int amount = nation.getResources().getQuantity(pus);
+    if (amount > 0) {
+      change.add(ChangeFactory.changeResourcesChange(nation, pus, -amount));
+      change.add(ChangeFactory.changeResourcesChange(major, pus, amount));
+      bridge
+          .getHistoryWriter()
+          .addChildToEvent(
+              major.getName() + " gets its " + amount + MyFormatter.pluralize(" PU", amount));
+    }
+    for (final Unit u : major.getUnitCollection()) {
+      if (nation.equals(u.getLendLeaseTo()) && !CivilWar.isWaitingCondorLegion(major, u)) {
+        change.add(ChangeFactory.unitPropertyChange(u, null, Unit.PropertyName.LEND_LEASE_TO));
+      }
+    }
+    if (!change.isEmpty()) {
+      bridge.addChange(change);
+    }
+    final CompositeChange cancelled = CivilWar.cancelLendLease(bridge, Set.of(nation));
+    if (!cancelled.isEmpty()) {
+      bridge.addChange(cancelled);
+    }
   }
 
   /** Of the nations named, the one whose land zones produce the most (the AI's choice). */

@@ -94,7 +94,7 @@ public class PortAttackBattle extends AbstractBattle {
 
   private void updateShips() {
     defendingUnits = new ArrayList<>(PortAttacks.ships(attacker, facility, land));
-    if (facility.getOwner().isAtWar(attacker) || defendingUnits.isEmpty()) {
+    if (PortAttacks.mayAttack(attacker, facility.getOwner()) || defendingUnits.isEmpty()) {
       defender = facility.getOwner();
     } else {
       defender = defendingUnits.get(0).getOwner();
@@ -321,7 +321,7 @@ public class PortAttackBattle extends AbstractBattle {
           land.getMatches(
               u ->
                   isFighter(u)
-                      && u.getOwner().isAtWar(attacker)
+                      && PortAttacks.mayAttack(attacker, u.getOwner())
                       && !u.getWasScrambled()
                       && !u.getWasInAirBattle());
       if (!possible.isEmpty() && !defender.isNull()) {
@@ -351,7 +351,8 @@ public class PortAttackBattle extends AbstractBattle {
     /** Fighters from bases beside the sea zone, except those in the facility's land zone. */
     private void scramble(final IDelegateBridge bridge) {
       final ScrambleLogic logic =
-          new ScrambleLogic(gameData, attacker, Set.of(battleSite), battleTracker);
+          new ScrambleLogic(gameData, attacker, Set.of(battleSite), battleTracker)
+              .against(owner -> PortAttacks.mayAttack(attacker, owner));
       for (final ScrambleLogic.BaseKind kind : logic.baseKinds(battleSite)) {
         final GamePlayer owner = kind.owner();
         if (owner.isNull() || !(owner.equals(defender) || owner.isAllied(defender))) {

@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import lombok.experimental.UtilityClass;
 import org.triplea.java.collections.IntegerMap;
 
@@ -64,7 +65,19 @@ public final class ProPortAttacks {
     if (available.isEmpty()) {
       return;
     }
-    for (final Territory sea : data.getMap().getTerritories()) {
+    // enemies first, then those it may attack at peace (rule 15.5, Operation Catapult)
+    final List<Territory> seas =
+        data.getMap().getTerritories().stream()
+            .filter(s -> !PortAttacks.facilities(data, player, s, available.keySet()).isEmpty())
+            .sorted(
+                Comparator.comparing(
+                    s ->
+                        PortAttacks.facilities(data, player, s, available.keySet())
+                            .values()
+                            .stream()
+                            .noneMatch(land -> land.getOwner().isAtWar(player))))
+            .toList();
+    for (final Territory sea : seas) {
       if (PortAttacks.facilities(data, player, sea, available.keySet()).isEmpty()) {
         continue;
       }
@@ -198,16 +211,32 @@ public final class ProPortAttacks {
       final GameData data, final GamePlayer player, final Territory sea, final Territory land) {
     final Set<Unit> fighters =
         new HashSet<>(
-            land.getMatches(Matches.unitCanIntercept().and(u -> u.getOwner().isAtWar(player))));
-    fighters.addAll(scramblers(data, player, sea));
+            land.getMatches(
+                Matches.unitCanIntercept().and(u -> PortAttacks.mayAttack(player, u.getOwner()))));
+    fighters.addAll(
+        scramblers(data, player, sea, owner -> defends(player, land.getOwner(), owner)));
     return fighters;
+  }
+
+  private static boolean defends(
+      final GamePlayer player, final GamePlayer defender, final GamePlayer owner) {
+    return PortAttacks.mayAttack(player, owner)
+        && (owner.equals(defender) || owner.isAllied(defender));
   }
 
   /** The fighters the defender could scramble into {@code sea} against {@code player}. */
   static Set<Unit> scramblers(final GameData data, final GamePlayer player, final Territory sea) {
+    return scramblers(data, player, sea, owner -> owner.isAtWar(player));
+  }
+
+  private static Set<Unit> scramblers(
+      final GameData data,
+      final GamePlayer player,
+      final Territory sea,
+      final Predicate<GamePlayer> opponents) {
     final Set<Unit> fighters = new HashSet<>();
     if (ScrambleLogic.isByBase(data)) {
-      final ScrambleLogic logic = new ScrambleLogic(data, player, sea);
+      final ScrambleLogic logic = new ScrambleLogic(data, player, sea).against(opponents);
       for (final ScrambleLogic.BaseKind kind : logic.baseKinds(sea)) {
         logic
             .scramblers(sea, kind)

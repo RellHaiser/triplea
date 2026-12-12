@@ -2,11 +2,15 @@ package games.strategy.triplea.ai.pro.util;
 
 import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GamePlayer;
+import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.MoveDescription;
 import games.strategy.engine.data.Route;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
+import games.strategy.triplea.Constants;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
+import games.strategy.triplea.delegate.BuildStages;
+import games.strategy.triplea.delegate.LendLease;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.NationFall;
 import games.strategy.triplea.delegate.remote.IMoveDelegate;
@@ -60,5 +64,17 @@ public final class ProFall {
               () -> ProLogger.info("Moved " + go + " into " + to + ", which surrendered"));
         });
     return out;
+  }
+
+  /**
+   * Whether the controller of {@code nation} takes its income: unless the nation can pay for the
+   * next stage of a ship on its build queue with what it has now.
+   */
+  public static boolean takesIncome(final GameState data, final GamePlayer nation) {
+    final int pus = nation.getResources().getQuantity(Constants.PUS);
+    return nation.getUnitCollection().stream()
+        .filter(BuildStages.unitIsUnderConstruction())
+        .mapToInt(u -> LendLease.stageCost(data, u.getType()))
+        .noneMatch(cost -> cost > 0 && cost <= pus);
   }
 }

@@ -11,6 +11,7 @@ import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.Interdiction;
 import games.strategy.triplea.delegate.LendLease;
 import games.strategy.triplea.delegate.SupplyPaths;
@@ -33,7 +34,9 @@ import lombok.experimental.UtilityClass;
  *       while the Lend-lease costs no more than a quarter of its IPP and the delivery's Supply Path
  *       meets less than half an expected interdiction hit. Where an air transport could fly one
  *       (e.g. Global War 1936 rule 15.6, International Red Aid: a Militia upgrade to CCP), it sends
- *       the cheapest such instead, for up to half of its IPP, if the recipient can use it.
+ *       the cheapest such instead, for up to half of its IPP, if the recipient can use it. Where it
+ *       may pay for a ship on the recipient's build queue (rule 4.11.2, Vichy's), it does that
+ *       first.
  *   <li>Receiving: it places the bases and upgrades it received where the place step allows, in the
  *       zones of its Home Country that produce most first.
  * </ul>
@@ -68,6 +71,21 @@ public final class ProLendLease {
         budget -= byAir.get().cost();
         spent += byAir.get().cost();
         orders.add(byAir.get().order());
+        continue;
+      }
+      // the next stage of a ship on its build queue, one nearest completion first
+      final Optional<LendLease.Choice> stage =
+          LendLease.choices(data, player, recipient).stream()
+              .filter(c -> c.order().kind() == LendLease.Kind.ADVANCE)
+              .min(
+                  Comparator.comparingInt(
+                          (LendLease.Choice c) ->
+                              BuildStages.paymentsLeft(c.order().unit().getType()))
+                      .thenComparingInt(LendLease.Choice::cost));
+      if (stage.isPresent() && stage.get().cost() <= budget && !exposed(data, player, recipient)) {
+        budget -= stage.get().cost();
+        spent += stage.get().cost();
+        orders.add(stage.get().order());
         continue;
       }
       final Optional<LendLease.Choice> choice =

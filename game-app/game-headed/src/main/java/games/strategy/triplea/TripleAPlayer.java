@@ -909,6 +909,34 @@ public class TripleAPlayer extends AbstractBasePlayer {
   }
 
   @Override
+  public boolean takeControlledIncome(
+      final GamePlayer nation, final int income, final String question) {
+    if (getPlayerBridge().isGameOver()) {
+      return false;
+    }
+    final String[] options = {
+      "To " + getGamePlayer().getName().replace('_', ' '),
+      nation.getName().replace('_', ' ') + " keeps it"
+    };
+    return Interruptibles.awaitResult(
+            () ->
+                SwingAction.invokeAndWaitResult(
+                    () ->
+                        JOptionPane.showOptionDialog(
+                                ui,
+                                question,
+                                "Income",
+                                JOptionPane.DEFAULT_OPTION,
+                                JOptionPane.QUESTION_MESSAGE,
+                                null,
+                                options,
+                                options[0])
+                            != 1))
+        .result
+        .orElse(true);
+  }
+
+  @Override
   public @Nullable InfluenceOption chooseInfluence(
       final GamePlayer player, final String question, final List<InfluenceOption> options) {
     if (options.isEmpty() || getPlayerBridge().isGameOver()) {

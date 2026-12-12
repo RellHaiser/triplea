@@ -5,6 +5,7 @@ import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.engine.player.Player;
+import games.strategy.triplea.attachments.PlayerAttachment;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -20,6 +21,11 @@ import lombok.experimental.UtilityClass;
  * faces. Their owner is asked when their combat move ends in such a sea zone or, if they did not
  * move, at the start of combat. The battle is {@link
  * games.strategy.triplea.delegate.battle.PortAttackBattle}.
+ *
+ * <p>The ships of players in PlayerAttachment portAttacksWithoutWar may be attacked so at peace too
+ * (e.g. Global War 1936 rule 15.5, Operation Catapult: "Great Britain may carry out port attacks on
+ * Vichy ships in port without a declaration of war"): relationships do not change, so nobody
+ * Aligns.
  */
 @UtilityClass
 public final class PortAttacks {
@@ -33,12 +39,24 @@ public final class PortAttacks {
     return !unit.getUnitAttachment().getAttacksPorts().isEmpty();
   }
 
+  /** Whether {@code player} may attack {@code owner}'s ships in port. */
+  public static boolean mayAttack(final GamePlayer player, final GamePlayer owner) {
+    if (owner.isNull()) {
+      return false;
+    }
+    final PlayerAttachment pa = PlayerAttachment.get(player);
+    return owner.isAtWar(player)
+        || (pa != null
+            && pa.getPortAttacksWithoutWar().contains(owner.getName())
+            && !owner.isAllied(player));
+  }
+
   /** Whether {@code aircraft} can hit {@code ship}. */
   public static boolean canHit(final Unit aircraft, final Unit ship) {
     return aircraft.getUnitAttachment().getAttacksPorts().contains(ship.getType());
   }
 
-  /** The ships of {@code player}'s enemies in port at {@code facility} in {@code land}. */
+  /** The ships in port at {@code facility} in {@code land} that {@code player} may attack. */
   public static List<Unit> ships(
       final GamePlayer player, final Unit facility, final Territory land) {
     return land.getMatches(
@@ -46,7 +64,7 @@ public final class PortAttacks {
             Matches.unitIsSea().test(u)
                 && InPort.isInPort(u)
                 && facility.equals(u.getInPort())
-                && u.getOwner().isAtWar(player));
+                && mayAttack(player, u.getOwner()));
   }
 
   /** The facilities {@code aircraft} could attack from {@code sea}, with their land zones. */
@@ -60,7 +78,7 @@ public final class PortAttacks {
       return out;
     }
     data.getMap().getNeighbors(sea, Matches.territoryIsLand()).stream()
-        .filter(land -> land.getOwner().isAtWar(player))
+        .filter(land -> mayAttack(player, land.getOwner()))
         .sorted(Comparator.comparing(Territory::getName))
         .forEach(
             land ->

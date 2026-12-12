@@ -214,6 +214,14 @@ public class PlayerAttachment extends DefaultAttachment {
   // rule 4.11.1, recorded: the conqueror's units without movement left that may still move into
   // the surrounded capital, by id
   private @Nullable List<String> fallEntrants = null;
+  // rule 4.11.3: when the player collects income, the one that Controls it may take it instead
+  @Getter private boolean incomeToController = false;
+  // rule 15.5 Operation Catapult: the player may attack these players' ships in port without
+  // being at war with them
+  private @Nullable List<String> portAttacksWithoutWar = null;
+  // rule 4.11.2: the player may send these players Lend-lease that advances one of their ships
+  // on the build queue
+  private @Nullable List<String> lendLeaseAdvances = null;
   // rule 15.7 Low Morale: the unit types that, attacking, go back to the land zone they
   // attacked from on a die of lowMoraleRoll or more, until the player is a Major Power
   private @Nullable List<String> lowMorale = null;
@@ -1533,6 +1541,52 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetFallEntrants() {
     fallEntrants = null;
+  }
+
+  private void setIncomeToController(final Boolean value) {
+    incomeToController = value;
+  }
+
+  private void setPortAttacksWithoutWar(final String value) {
+    if (portAttacksWithoutWar == null) {
+      portAttacksWithoutWar = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      portAttacksWithoutWar.add(s.intern());
+    }
+  }
+
+  private void setPortAttacksWithoutWar(final List<String> value) {
+    portAttacksWithoutWar = value;
+  }
+
+  public List<String> getPortAttacksWithoutWar() {
+    return getListProperty(portAttacksWithoutWar);
+  }
+
+  private void resetPortAttacksWithoutWar() {
+    portAttacksWithoutWar = null;
+  }
+
+  private void setLendLeaseAdvances(final String value) {
+    if (lendLeaseAdvances == null) {
+      lendLeaseAdvances = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      lendLeaseAdvances.add(s.intern());
+    }
+  }
+
+  private void setLendLeaseAdvances(final List<String> value) {
+    lendLeaseAdvances = value;
+  }
+
+  public List<String> getLendLeaseAdvances() {
+    return getListProperty(lendLeaseAdvances);
+  }
+
+  private void resetLendLeaseAdvances() {
+    lendLeaseAdvances = null;
   }
 
   private void setRecruitmentInHomeCountry(final Boolean value) {
@@ -2913,6 +2967,27 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setFallEntrants,
                   this::getFallEntrants,
                   this::resetFallEntrants));
+      case "incomeToController" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setIncomeToController,
+                  this::isIncomeToController,
+                  () -> false));
+      case "portAttacksWithoutWar" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setPortAttacksWithoutWar,
+                  this::setPortAttacksWithoutWar,
+                  this::getPortAttacksWithoutWar,
+                  this::resetPortAttacksWithoutWar));
+      case "lendLeaseAdvances" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setLendLeaseAdvances,
+                  this::setLendLeaseAdvances,
+                  this::getLendLeaseAdvances,
+                  this::resetLendLeaseAdvances));
       case "recruitmentInHomeCountry" ->
           Optional.of(
               MutableProperty.ofMapper(

@@ -6,12 +6,15 @@ import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.GameStep;
 import games.strategy.engine.data.RelationshipType;
+import games.strategy.engine.data.Resource;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.delegate.IDelegateBridge;
+import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.formatter.MyFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -220,6 +223,55 @@ public final class Control {
 
   private static boolean impassable(final Territory t) {
     return TerritoryAttachment.get(t).map(TerritoryAttachment::getIsImpassable).orElse(false);
+  }
+
+  /**
+   * Rule 4.11.3: {@code nation}, with PlayerAttachment incomeToController, has collected income and
+   * had {@code before} PUs: its controller "decides how income ... should be allocated", added to
+   * its own or kept by the nation. Returns what happened, for the end of turn report.
+   */
+  public static String shareIncome(
+      final IDelegateBridge bridge, final GamePlayer nation, final int before) {
+    final GameState data = bridge.getData();
+    final PlayerAttachment pa = PlayerAttachment.get(nation);
+    final GamePlayer controller = controller(data, nation).orElse(null);
+    final Resource pus = data.getResourceList().getResourceOrThrow(Constants.PUS);
+    final int income = nation.getResources().getQuantity(pus) - before;
+    if (pa == null || !pa.isIncomeToController() || controller == null || income <= 0) {
+      return "";
+    }
+    final String name = nation.getName().replace('_', ' ');
+    final boolean takes =
+        bridge
+            .getRemotePlayer(controller)
+            .takeControlledIncome(
+                nation,
+                income,
+                name
+                    + " collects "
+                    + income
+                    + MyFormatter.pluralize(" PU", income)
+                    + ". Does it go to "
+                    + controller.getName().replace('_', ' ')
+                    + ", or does "
+                    + name
+                    + " keep it to spend itself?");
+    if (!takes) {
+      return "";
+    }
+    final CompositeChange change = new CompositeChange();
+    change.add(ChangeFactory.changeResourcesChange(nation, pus, -income));
+    change.add(ChangeFactory.changeResourcesChange(controller, pus, income));
+    final String text =
+        controller.getName()
+            + " takes "
+            + nation.getName()
+            + "'s income of "
+            + income
+            + MyFormatter.pluralize(" PU", income);
+    bridge.getHistoryWriter().startEvent(text);
+    bridge.addChange(change);
+    return text + "<br />";
   }
 
   /**

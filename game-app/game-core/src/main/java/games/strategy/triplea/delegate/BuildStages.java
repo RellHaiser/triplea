@@ -103,6 +103,14 @@ public final class BuildStages {
     if (queued.where() == null) {
       change.add(ChangeFactory.removeUnits(owner, List.of(old)));
       change.add(ChangeFactory.addUnits(owner, List.of(unit)));
+      // Lend-lease for a stage, not yet delivered, pays for a later one
+      if (old.getLendLeaseRepair() != null
+          && !old.isLendLeaseRepairDelivered()
+          && type.getUnitAttachment().getNextBuildStage() != null) {
+        change.add(
+            ChangeFactory.unitPropertyChange(
+                unit, old.getLendLeaseRepair(), Unit.PropertyName.LEND_LEASE_REPAIR));
+      }
       return unit;
     }
     final Territory where = queued.where();

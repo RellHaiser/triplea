@@ -11,6 +11,7 @@ import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.pro.util.ProCivilWar;
+import games.strategy.triplea.ai.pro.util.ProFall;
 import games.strategy.triplea.ai.pro.util.ProInfluence;
 import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.ai.pro.util.ProRecruitment;
@@ -403,6 +404,13 @@ public abstract class AbstractAi extends AbstractBasePlayer {
       final String question,
       final List<Territory> options) {
     return ProCivilWar.choose(player.getData(), player, choice, options);
+  }
+
+  /** Rule 4.11.3: see {@link ProFall#takesIncome}. */
+  @Override
+  public boolean takeControlledIncome(
+      final GamePlayer nation, final int income, final String question) {
+    return ProFall.takesIncome(nation.getData(), nation);
   }
 
   /** Aligns no nation of its choice. */

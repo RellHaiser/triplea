@@ -281,6 +281,15 @@ public interface Player extends IRemote {
   InfluenceOption chooseInfluence(
       GamePlayer player, String question, List<InfluenceOption> options);
 
+  /**
+   * Global War 1936 rule 4.11.3: whether this player takes the {@code income} that {@code nation},
+   * which it Controls, has just collected.
+   *
+   * @return false for the nation to keep it.
+   */
+  @RemoteActionCode(37)
+  boolean takeControlledIncome(GamePlayer nation, int income, String question);
+
   @RemoteActionCode(7)
   Collection<Unit> getNumberOfFightersToMoveToNewCarrier(
       Collection<Unit> fightersThatCanBeMoved, Territory from);

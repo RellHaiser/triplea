@@ -107,8 +107,11 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
     final StringBuilder endTurnReport = new StringBuilder();
     hasPostedTurnSummary = false;
     final PlayerAttachment pa = PlayerAttachment.get(player);
+    // not yet created, or incorporated (e.g. Vichy, Global War 1936 rule 4.11)
+    final boolean notInPlay =
+        pa != null && pa.isIncomeToController() && Eliminations.isEliminated(data, player);
     // can't collect unless you own your own capital
-    if (!canPlayerCollectIncome(player, data.getMap())) {
+    if (notInPlay || !canPlayerCollectIncome(player, data.getMap())) {
       endTurnReport.append(
           rollWarBondsForFriends(
               bridge, player, data.getTechnologyFrontier(), data.getMap(), data.getResourceList()));
@@ -258,6 +261,8 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
             ChangeFactory.changeResourcesChange(player, pus, relationshipUpkeepTotalCost);
         bridge.addChange(upkeep);
       }
+      // rule 4.11.3: the controller of a nation may take its income
+      endTurnReport.append(Control.shareIncome(bridge, player, leftOverPUs));
     }
     if (GameStepPropertiesHelper.isRepairUnits(data)) {
       MoveDelegate.repairMultipleHitPointUnits(bridge, bridge.getGamePlayer());
@@ -270,7 +275,9 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
     // rule 3.4.1: in Sudden Death, a leading Alliance's game end die roll
     VictoryPoints.endOfPlayerTurn(bridge, bridge.getGamePlayer());
     needToInitialize = false;
-    showEndTurnReport(endTurnReport.toString());
+    if (!notInPlay) {
+      showEndTurnReport(endTurnReport.toString());
+    }
   }
 
   protected void showEndTurnReport(final String endTurnReport) {
