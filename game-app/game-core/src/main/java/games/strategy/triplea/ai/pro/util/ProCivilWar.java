@@ -16,7 +16,8 @@ import lombok.experimental.UtilityClass;
  * The AI's land zone choices in civil wars (e.g. Global War 1936 rules 4.10, 15.1): volunteers go
  * to its capital; it creates the Condor Legion from the land zone with the most of its units of
  * that kind, sends it where the side it joins is most threatened (the most enemy land units beside
- * it), and recalls it to its capital as soon as it may.
+ * it), and recalls it to its capital as soon as it may. When a nation surrenders, ships go in port
+ * or where no enemy is beside them, and units leave for where they are the most use.
  */
 @UtilityClass
 public final class ProCivilWar {
@@ -62,7 +63,41 @@ public final class ProCivilWar {
                       .thenComparingInt(t -> -TerritoryAttachment.getProduction(t))
                       .thenComparing(Territory::getName))
               .orElseThrow();
+      // rule 4.11.2: in port, safe from an attack by anyone but the successor
+      case PUPPET_FLEET ->
+          options.stream().filter(t -> !t.isWater()).findFirst().orElse(options.get(0));
+      // in port at home, or else away from enemy ships, rather at home than far away
+      case ACQUIRED_SHIP ->
+          options.stream()
+              .min(
+                  Comparator.comparing(Territory::isWater)
+                      .thenComparingInt(t -> enemyShipsNear(data, player, t))
+                      .thenComparing(t -> t.equals(options.get(0)))
+                      .thenComparing(Territory::getName))
+              .orElseThrow();
+      // its own land zones, then its friends', then transports; the most threatened first
+      case EVACUATION ->
+          options.stream()
+              .min(
+                  Comparator.comparing(Territory::isWater)
+                      .thenComparing(t -> !t.isOwnedBy(player))
+                      .thenComparingInt(t -> -ProRecruitment.threat(data, player, t))
+                      .thenComparing(Territory::getName))
+              .orElseThrow();
     };
+  }
+
+  private static int enemyShipsNear(
+      final GameState data, final GamePlayer player, final Territory sea) {
+    return data.getMap().getNeighbors(sea, 2).stream()
+            .filter(Territory::isWater)
+            .mapToInt(t -> enemyShips(player, t))
+            .sum()
+        + enemyShips(player, sea);
+  }
+
+  private static int enemyShips(final GamePlayer player, final Territory t) {
+    return t.getUnitCollection().countMatches(Matches.enemyUnit(player).and(Matches.unitIsSea()));
   }
 
   private static Territory capitalOrFirst(

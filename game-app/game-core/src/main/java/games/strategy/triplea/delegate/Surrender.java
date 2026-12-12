@@ -16,6 +16,7 @@ import games.strategy.triplea.formatter.MyFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Defeating a nation (Global War 1936 rule 5.7), for players with PlayerAttachment surrenders:
@@ -128,14 +129,47 @@ public final class Surrender {
     if (!change.isEmpty()) {
       bridge.addChange(change);
     }
-    // its build queue: ships captured or scuttled, the rest removed
+    takeBuildQueue(bridge, nation, attacker);
+    final int pus = nation.getResources().getQuantity(Constants.PUS);
+    if (pus > 0) {
+      bridge.addChange(
+          ChangeFactory.changeResourcesChange(
+              nation, data.getResourceList().getResourceOrThrow(Constants.PUS), -pus));
+    }
+    // its controlled Minor Powers
+    for (final GamePlayer minor : data.getPlayerList().getPlayers()) {
+      if (Control.controls(data, nation, minor)) {
+        Control.handOver(bridge, minor, nation);
+      }
+    }
+    // those that surrender with it
+    for (final GamePlayer p : data.getPlayerList().getPlayers()) {
+      final PlayerAttachment other = PlayerAttachment.get(p);
+      if (other != null
+          && other.isSurrenders()
+          && nation.getName().equals(other.getSurrendersWith())) {
+        surrender(bridge, p, attacker, nation.getName() + " surrenders");
+      }
+    }
+  }
+
+  /** Ships in hand that are the player's own, to be built or not yet placed. */
+  static Predicate<Unit> unitIsShipBeingBuilt() {
+    return u ->
+        (u.getUnitAttachment().isSea() || BuildStages.unitIsUnderConstruction().test(u))
+            && !u.getUnitAttachment().isInfrastructure()
+            && u.getLendLeaseTo() == null;
+  }
+
+  /**
+   * {@code nation} has surrendered: {@code attacker} captures the ships on its build queue or they
+   * are scuttled, and the rest of what it has in hand is removed.
+   */
+  static void takeBuildQueue(
+      final IDelegateBridge bridge, final GamePlayer nation, final GamePlayer attacker) {
+    final GameData data = bridge.getData();
     final List<Unit> inHand = new ArrayList<>(nation.getUnits());
-    final List<Unit> ships =
-        inHand.stream()
-            .filter(
-                u -> u.getUnitAttachment().isSea() || BuildStages.unitIsUnderConstruction().test(u))
-            .filter(u -> !u.getUnitAttachment().isInfrastructure() && u.getLendLeaseTo() == null)
-            .toList();
+    final List<Unit> ships = inHand.stream().filter(unitIsShipBeingBuilt()).toList();
     final List<Unit> captured = new ArrayList<>();
     final int capturedFrom = Properties.getSurrenderedShipsCapturedFrom(data.getProperties());
     if (!ships.isEmpty() && attacker != null && !attacker.isNull() && capturedFrom > 0) {
@@ -164,27 +198,6 @@ public final class Surrender {
       final List<Unit> theirs = new ArrayList<>();
       captured.forEach(u -> theirs.addAll(u.getType().create(1, attacker)));
       bridge.addChange(ChangeFactory.addUnits(attacker, theirs));
-    }
-    final int pus = nation.getResources().getQuantity(Constants.PUS);
-    if (pus > 0) {
-      bridge.addChange(
-          ChangeFactory.changeResourcesChange(
-              nation, data.getResourceList().getResourceOrThrow(Constants.PUS), -pus));
-    }
-    // its controlled Minor Powers
-    for (final GamePlayer minor : data.getPlayerList().getPlayers()) {
-      if (Control.controls(data, nation, minor)) {
-        Control.handOver(bridge, minor, nation);
-      }
-    }
-    // those that surrender with it
-    for (final GamePlayer p : data.getPlayerList().getPlayers()) {
-      final PlayerAttachment other = PlayerAttachment.get(p);
-      if (other != null
-          && other.isSurrenders()
-          && nation.getName().equals(other.getSurrendersWith())) {
-        surrender(bridge, p, attacker, nation.getName() + " surrenders");
-      }
     }
   }
 }

@@ -221,7 +221,9 @@ public final class NarrowCrossings {
             ? u.getType().getName() + " may not attack across a narrow crossing"
             : u.getType().getName() + " may not cross a narrow crossing";
       }
-      if (u.getAlreadyMoved().signum() != 0 || !u.hasMovementLeft()) {
+      if (u.getAlreadyMoved().signum() != 0
+          || !u.hasMovementLeft()
+          || NationFall.onlyInto(player.getData(), u).isPresent()) {
         return "Units crossing a narrow crossing must not have moved this turn";
       }
       if (u.getTransportedBy() != null) {

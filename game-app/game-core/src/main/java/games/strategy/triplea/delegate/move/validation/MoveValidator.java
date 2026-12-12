@@ -32,6 +32,7 @@ import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MonroeDoctrine;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.NarrowCrossings;
+import games.strategy.triplea.delegate.NationFall;
 import games.strategy.triplea.delegate.Passages;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipLimits;
@@ -1073,6 +1074,14 @@ public class MoveValidator {
               .collect(Collectors.toSet());
       checkLandTransports(player, unitsWithEnoughMovement, unitsWithoutEnoughMovement)
           .forEach(unit -> result.addDisallowedUnit("Not all units have enough movement", unit));
+      for (final Unit unit : units) {
+        NationFall.moveError(data, unit, route)
+            .ifPresent(error -> result.addDisallowedUnit(error, unit));
+      }
+      if (!isNonCombat && NationFall.createdNow(data, player)) {
+        return result.setErrorReturnResult(
+            "A nation does not attack in the turn it is created, only non-combat move");
+      }
 
       // Can only move owned units except transported units or allied air on carriers
       for (final Unit unit :

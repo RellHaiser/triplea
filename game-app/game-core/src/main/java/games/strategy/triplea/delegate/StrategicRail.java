@@ -130,6 +130,7 @@ public final class StrategicRail {
     return !Matches.unitIsSea().test(unit)
         && unit.getTransportedBy() == null
         && unit.getAlreadyMoved().signum() == 0
+        && NationFall.onlyInto(player.getData(), unit).isEmpty()
         && unit.getMaxMovementAllowed() > 0
         && !unit.getWasInCombat()
         && unit.isOwnedBy(player);

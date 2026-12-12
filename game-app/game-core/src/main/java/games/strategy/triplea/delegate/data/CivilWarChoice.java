@@ -1,6 +1,8 @@
 package games.strategy.triplea.delegate.data;
 
-/** The land zone choices of civil wars (e.g. Global War 1936 rules 4.10, 15.1). */
+/**
+ * The land zone choices of civil wars and surrenders (e.g. Global War 1936 rules 4.10, 4.11, 15.1).
+ */
 public enum CivilWarChoice {
   /** Where the winner's controller places its free volunteers (the Blue Division). */
   VOLUNTEERS,
@@ -10,6 +12,12 @@ public enum CivilWarChoice {
   CONDOR_LEGION_TRANSFER,
   /** Where in Home Country the Condor Legion is recalled to; none: not now. */
   CONDOR_LEGION_RECALL,
-  /** Rule 14.3.1: the Capital of a nation that evolves to a Major Power. */
-  CAPITAL
+  /** Rules 14.3.1, 4.11: the Capital of a nation that evolves to a Major Power, or is created. */
+  CAPITAL,
+  /** Rule 4.11.2: whether the ships of a nation just created go in port. */
+  PUPPET_FLEET,
+  /** Rule 4.11.2: where a ship acquired from a nation that surrendered goes. */
+  ACQUIRED_SHIP,
+  /** Rule 4.11.2: where units leave a surrendered nation's land zone for. */
+  EVACUATION
 }

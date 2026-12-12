@@ -257,7 +257,7 @@ public final class CivilWar {
    * Lend-lease waiting for {@code sides} is cancelled (the units sent are removed, the repairs
    * forgotten); a Condor Legion waiting to go to them stays with its player as an ordinary unit.
    */
-  private static CompositeChange cancelLendLease(
+  static CompositeChange cancelLendLease(
       final IDelegateBridge bridge, final Set<GamePlayer> sides) {
     final GameData data = bridge.getData();
     final CompositeChange change = new CompositeChange();

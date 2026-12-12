@@ -28,6 +28,7 @@ import games.strategy.triplea.ai.pro.util.ProConvoyRaids;
 import games.strategy.triplea.ai.pro.util.ProDeclarations;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProEscorts;
+import games.strategy.triplea.ai.pro.util.ProFall;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
@@ -48,6 +49,7 @@ import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MinorAlignments;
+import games.strategy.triplea.delegate.NationFall;
 import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.battle.AirBattle;
@@ -213,6 +215,11 @@ public abstract class AbstractProAi extends AbstractAi {
       heldLandings = List.of();
       return;
     }
+    if (!nonCombat && NationFall.createdNow(data, player)) {
+      // a nation just created only makes non-combat moves
+      storedCombatMoveMap = null;
+      return;
+    }
     final Instant start = Instant.now();
     ProLogUi.notifyStartOfRound(data.getSequence().getRound(), player.getName());
     if (!nonCombat) {
@@ -229,7 +236,12 @@ public abstract class AbstractProAi extends AbstractAi {
       ProAirPatrol.land(data, player, moveDel);
     }
     // and the air transport for International Red Aid goes where it can deliver
-    final Set<Unit> stayingUnits = nonCombat ? ProRedAid.station(data, player, moveDel) : Set.of();
+    final Set<Unit> stayingUnits = new HashSet<>();
+    if (nonCombat) {
+      stayingUnits.addAll(ProRedAid.station(data, player, moveDel));
+      // land units enter a capital that surrendered surrounded
+      stayingUnits.addAll(ProFall.enter(data, player, moveDel));
+    }
     initializeData();
     prepareData(data);
     boolean didCombatMove = false;

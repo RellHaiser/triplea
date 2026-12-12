@@ -206,6 +206,14 @@ public class PlayerAttachment extends DefaultAttachment {
   // rule 15.4: land zones of the Minor Powers the player Controls count as its own for influence
   // rolls ("Japan Controls/Possesses")
   @Getter private boolean influenceCountsControlled = false;
+  // rule 4.11: the player surrenders once, and others are created from it: "key=value" entries
+  // (NationFall)
+  private @Nullable List<String> fall = null;
+  // rule 4.11, recorded: the round the player fell in, also once it is resurrected
+  @Getter private int fallenRound = 0;
+  // rule 4.11.1, recorded: the conqueror's units without movement left that may still move into
+  // the surrounded capital, by id
+  private @Nullable List<String> fallEntrants = null;
   // rule 15.7 Low Morale: the unit types that, attacking, go back to the land zone they
   // attacked from on a die of lowMoraleRoll or more, until the player is a Major Power
   private @Nullable List<String> lowMorale = null;
@@ -1481,6 +1489,50 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetLendLeaseCanals() {
     lendLeaseCanals = null;
+  }
+
+  private void setFall(final String value) {
+    if (fall == null) {
+      fall = new ArrayList<>();
+    }
+    fall.add(value.intern());
+  }
+
+  private void setFall(final List<String> value) {
+    fall = value;
+  }
+
+  public List<String> getFall() {
+    return getListProperty(fall);
+  }
+
+  private void resetFall() {
+    fall = null;
+  }
+
+  private void setFallenRound(final Integer value) {
+    fallenRound = value;
+  }
+
+  private void setFallEntrants(final String value) {
+    if (fallEntrants == null) {
+      fallEntrants = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      fallEntrants.add(s.intern());
+    }
+  }
+
+  private void setFallEntrants(final List<String> value) {
+    fallEntrants = value;
+  }
+
+  public List<String> getFallEntrants() {
+    return getListProperty(fallEntrants);
+  }
+
+  private void resetFallEntrants() {
+    fallEntrants = null;
   }
 
   private void setRecruitmentInHomeCountry(final Boolean value) {
@@ -2847,6 +2899,20 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setLendLeaseCanals,
                   this::getLendLeaseCanals,
                   this::resetLendLeaseCanals));
+      case "fall" ->
+          Optional.of(
+              MutableProperty.of(this::setFall, this::setFall, this::getFall, this::resetFall));
+      case "fallenRound" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt, this::setFallenRound, this::getFallenRound, () -> 0));
+      case "fallEntrants" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setFallEntrants,
+                  this::setFallEntrants,
+                  this::getFallEntrants,
+                  this::resetFallEntrants));
       case "recruitmentInHomeCountry" ->
           Optional.of(
               MutableProperty.ofMapper(

@@ -39,6 +39,7 @@ import games.strategy.triplea.ai.pro.util.ProDeclarations;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProEscorts;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
+import games.strategy.triplea.ai.pro.util.ProFall;
 import games.strategy.triplea.ai.pro.util.ProInfluence;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
 import games.strategy.triplea.ai.pro.util.ProMatches;
@@ -95,6 +96,7 @@ import games.strategy.triplea.delegate.MinorAlignments;
 import games.strategy.triplea.delegate.MonroeDoctrine;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.NarrowCrossings;
+import games.strategy.triplea.delegate.NationFall;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
 import games.strategy.triplea.delegate.Passages;
 import games.strategy.triplea.delegate.PlaceDelegate;
@@ -9752,6 +9754,392 @@ class Gw1936SmokeTest {
       final Map<Unit, List<TerritoryEffect>> borderEffects) {
     return PowerStrengthAndRolls.build(
         units, combatValue(data, units, site, attacking, borderEffects));
+  }
+
+  private static GameData fallData() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeFalse(
+        PlayerAttachment.get(data.getPlayerList().getPlayerId("France")).getFall().isEmpty(),
+        "France's surrender only");
+    return data;
+  }
+
+  /** {@code owner} has {@code zones}, with none of the former possessor's combat units there. */
+  private static void seize(final GameData data, final GamePlayer owner, final String... zones) {
+    for (final String name : zones) {
+      final Territory t = territory(data, name);
+      final List<Unit> units =
+          t.getMatches(
+              Matches.unitIsOwnedBy(t.getOwner())
+                  .and(Matches.unitIsInfrastructureAndNotInPort().negate()));
+      if (!units.isEmpty()) {
+        data.performChange(ChangeFactory.removeUnits(t, units));
+      }
+      data.performChange(ChangeFactory.changeOwner(t, owner));
+    }
+  }
+
+  private static List<String> typesOf(
+      final Territory t, final GamePlayer owner, final Predicate<Unit> match) {
+    return t.getMatches(Matches.unitIsOwnedBy(owner).and(match)).stream()
+        .map(u -> u.getType().getName())
+        .sorted()
+        .toList();
+  }
+
+  private static long unitsOf(final GameData data, final GamePlayer owner) {
+    return data.getMap().getTerritories().stream()
+        .mapToLong(t -> t.getMatches(Matches.unitIsOwnedBy(owner)).size())
+        .sum();
+  }
+
+  /**
+   * Rule 4.11: Paris falls in Germany's Player Turn. Vichy and Free France are created; with 12s
+   * every ship in port at home or elsewhere joins the Axis (Japan in the Pacific), the build queue
+   * is Germany's and the offshore land zones are Vichy's, or Japan's in the Pacific.
+   */
+  @Test
+  void franceSurrendersInTheGermanPlayerTurn() {
+    final GameData data = fallData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = player(germany, "France");
+    final GamePlayer vichy = player(germany, "Vichy");
+    final GamePlayer freeFrance = player(germany, "Free_France");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer japan = player(germany, "Japan");
+    final IDelegateBridge bridge = bridge(data, germany, 11);
+    when(remote(bridge)
+            .chooseCivilWarZone(any(), eq(CivilWarChoice.EVACUATION), anyString(), any()))
+        .thenReturn(territory(data, "A22"));
+    data.getSequence().setRoundAndStep(4, "Combat", germany);
+    NationFall.afterCombat(bridge);
+    assertThat(NationFall.hasFallen(france)).as("at peace, with Paris").isFalse();
+    relate(data, germany, france, "War");
+    relate(data, germany, britain, "War");
+    relate(data, france, britain, "Aligned");
+    seize(data, germany, "Picardy", "Alsace-Lorraine");
+    NationFall.afterCombat(bridge);
+    assertThat(NationFall.hasFallen(france)).as("Paris is French").isFalse();
+
+    // Allies' units in Normandy leave on a transport; those in Aquitaine cannot
+    final Territory normandy = territory(data, "Normandy");
+    final Territory channel = territory(data, "A22");
+    final Unit british = create(data, normandy, britain, "infantry", 1).get(0);
+    final Unit transport = create(data, channel, britain, "naval_transport", 1).get(0);
+    final Unit stranded = create(data, territory(data, "Aquitaine"), britain, "infantry", 1).get(0);
+    final int germanPus = germany.getResources().getQuantity("PUs");
+    final int frenchPus = france.getResources().getQuantity("PUs");
+    assertThat(frenchPus).isPositive();
+    seize(data, germany, "Paris");
+    NationFall.afterCombat(bridge);
+
+    assertThat(NationFall.hasFallen(france)).isTrue();
+    assertThat(Surrender.hasSurrendered(france)).isTrue();
+    assertThat(france.getResources().getQuantity("PUs")).isZero();
+    assertThat(germany.getResources().getQuantity("PUs")).isEqualTo(germanPus + frenchPus);
+    assertThat(unitsOf(data, france)).isZero();
+    assertThat(france.getUnits()).isEmpty();
+    assertThat(data.getMap().getTerritoriesOwnedBy(france)).isEmpty();
+    for (final String zone :
+        List.of("Paris", "Picardy", "Alsace-Lorraine", "Normandy", "Aquitaine")) {
+      assertThat(territory(data, zone).getOwner()).as(zone).isEqualTo(germany);
+    }
+    final Territory south = territory(data, "Southern France");
+    assertThat(south.getOwner()).isEqualTo(vichy);
+    assertThat(territory(data, "Corsica").getOwner()).isEqualTo(vichy);
+    assertThat(typesOf(south, vichy, Matches.unitIsInfrastructureAndNotInPort().negate()))
+        .containsExactly("artillery", "fighter", "infantry", "infantry", "infantry");
+    assertThat(typesOf(south, vichy, Matches.unitIsInfrastructureAndNotInPort()))
+        .contains("shipyard_major");
+    // the ships: Germany's, but for the transport in P50
+    final Territory m1 = territory(data, "M1");
+    assertThat(typesOf(m1, germany, Matches.unitIsSea()))
+        .contains("destroyer", "light_cruiser", "submarine", "torpedo_boat");
+    assertThat(typesOf(territory(data, "A29"), germany, Matches.unitIsSea()))
+        .contains("battleship", "destroyer");
+    assertThat(typesOf(territory(data, "P50"), japan, Matches.unitIsSea()))
+        .contains("naval_transport");
+    assertThat(germany.getUnits()).extracting(u -> u.getType().getName()).contains("submarine");
+    // the offshore land zones
+    assertThat(territory(data, "French Guiana").getOwner()).isEqualTo(freeFrance);
+    assertThat(territory(data, "St. Pierre Island").getOwner()).isEqualTo(freeFrance);
+    for (final String zone : List.of("Syria", "Chad", "Madagascar", "Northern Algeria")) {
+      assertThat(territory(data, zone).getOwner()).as(zone).isEqualTo(vichy);
+    }
+    assertThat(typesOf(territory(data, "Northern Algeria"), vichy, Matches.unitIsLand()))
+        .contains("foreign_legion");
+    for (final String zone : List.of("Annam Tonkin", "Cochinchina", "New Caledonia")) {
+      assertThat(territory(data, zone).getOwner()).as(zone).isEqualTo(japan);
+    }
+    assertThat(typesOf(territory(data, "Cochinchina"), japan, Matches.unitIsLand()))
+        .contains("infantry");
+    // relationships
+    assertThat(freeFrance.isAtWar(germany)).isTrue();
+    assertThat(freeFrance.isAtWar(vichy)).isTrue();
+    assertThat(freeFrance.isAllied(britain)).isTrue();
+    assertThat(vichy.isAtWar(britain)).isFalse();
+    assertThat(Control.controls(data, germany, vichy)).isTrue();
+    // the British
+    assertThat(channel.getUnits()).contains(british);
+    assertThat(british.getTransportedBy()).isEqualTo(transport);
+    assertThat(territory(data, "Aquitaine").getUnits()).as("no way out").doesNotContain(stranded);
+    // Free France's Capital
+    assertThat(
+            data.getMap().getTerritories().stream()
+                .filter(
+                    t ->
+                        TerritoryAttachment.get(t)
+                            .flatMap(TerritoryAttachment::getCapital)
+                            .filter("Free_France"::equals)
+                            .isPresent())
+                .map(Territory::getOwner))
+        .containsExactly(freeFrance);
+    // Vichy only makes non-combat moves this turn
+    assertThat(NationFall.createdNow(data, vichy)).isTrue();
+    data.getSequence().setRoundAndStep(5, "Combat Move", vichy);
+    assertThat(NationFall.createdNow(data, vichy)).isFalse();
+    // "Note that France only surrenders once per game"
+    assertThat(NationFall.reason(data, france)).isEmpty();
+  }
+
+  /**
+   * Rule 4.11.2: the die rolls: 1 scuttles the ships in port at home and makes the others Free
+   * French, with the offshore land zones; 4 scuttles those too; with 8 all are Vichy's, the ships
+   * in M1 or in port, with their damage and without movement.
+   */
+  @Test
+  void theFrenchNavyIsRolledFor() {
+    for (final int roll : List.of(1, 4, 8)) {
+      final GameData data = fallData();
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      final GamePlayer france = player(germany, "France");
+      final GamePlayer vichy = player(germany, "Vichy");
+      final GamePlayer freeFrance = player(germany, "Free_France");
+      final Territory south = territory(data, "Southern France");
+      final Territory m1 = territory(data, "M1");
+      final Territory a29 = territory(data, "A29");
+      relate(data, germany, france, "War");
+      final Unit inPort = inPort(data, south, m1, france, "destroyer", 1).get(0);
+      final Unit atSea =
+          a29.getMatches(Matches.unitIsOwnedBy(france).and(u -> isType(u, "battleship"))).get(0);
+      final Unit transport = create(data, a29, france, "naval_transport", 1).get(0);
+      final Unit cargo = create(data, a29, france, "infantry", 1).get(0);
+      data.performChange(
+          ChangeFactory.unitPropertyChange(cargo, transport, Unit.PropertyName.TRANSPORTED_BY));
+      final int queued = france.getUnits().size();
+      assertThat(queued).isPositive();
+      seize(data, germany, "Paris");
+      data.getSequence().setRoundAndStep(4, "Combat", germany);
+      NationFall.afterCombat(bridge(data, germany, roll - 1));
+      assertThat(unitsOf(data, france)).isZero();
+      final boolean scuttled =
+          !m1.getUnits().contains(inPort) && !south.getUnits().contains(inPort);
+      assertThat(scuttled).as("in port, " + roll).isEqualTo(roll < 8);
+      if (roll == 1) {
+        assertThat(atSea.getOwner()).isEqualTo(freeFrance);
+        assertThat(a29.getUnits()).contains(atSea, transport, cargo);
+        assertThat(cargo.getOwner()).isEqualTo(freeFrance);
+      } else if (roll == 4) {
+        assertThat(a29.getUnits()).doesNotContain(atSea, transport, cargo);
+      } else {
+        assertThat(atSea.getOwner()).isEqualTo(vichy);
+        assertThat(InPort.isInPort(atSea)).as("eligible: in port").isTrue();
+        assertThat(south.getUnits()).contains(atSea, transport, cargo);
+        assertThat(cargo.getTransportedBy()).isEqualTo(transport);
+        assertThat(atSea.hasMovementLeft()).isFalse();
+        assertThat(typesOf(m1, vichy, Matches.unitIsSea()))
+            .as("no Submarine Base")
+            .containsExactly("submarine", "submarine", "submarine");
+      }
+      assertThat(vichy.getUnits().isEmpty()).as("the queue, " + roll).isEqualTo(roll < 8);
+      assertThat(territory(data, "Syria").getOwner()).isEqualTo(roll < 7 ? freeFrance : vichy);
+    }
+  }
+
+  /**
+   * Rule 4.11.1: Paris surrounded: the Allies' units in it surrender with it, and Germany's land
+   * units beside it may move in, and only there, in non-combat movement without movement left.
+   */
+  @Test
+  void franceSurrendersWithParisSurrounded() {
+    final GameData data = fallData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = player(germany, "France");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final Territory paris = territory(data, "Paris");
+    final Territory picardy = territory(data, "Picardy");
+    relate(data, germany, france, "War");
+    relate(data, germany, britain, "War");
+    final String[] around =
+        data.getMap().getNeighbors(paris, Matches.territoryIsLand()).stream()
+            .map(Territory::getName)
+            .toArray(String[]::new);
+    seize(data, germany, around);
+    final Unit british = create(data, paris, britain, "infantry", 1).get(0);
+    final List<Unit> tired = create(data, picardy, germany, "infantry", 3);
+    data.performChange(ChangeFactory.markNoMovementChange(tired));
+    final IDelegateBridge bridge = bridge(data, germany, 5);
+    remote(bridge);
+    data.getSequence().setRoundAndStep(4, "Combat", germany);
+    NationFall.afterCombat(bridge);
+    assertThat(NationFall.hasFallen(france)).isTrue();
+    assertThat(paris.getOwner()).isEqualTo(germany);
+    assertThat(paris.getUnits()).doesNotContain(british);
+    assertThat(paris.getUnits())
+        .as("the Major Factory is downgraded")
+        .noneMatch(u -> isType(u, "factory_major"));
+
+    data.getSequence().setRoundAndStep(4, "Non Combat Move", germany);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge);
+    moves.start();
+    final Territory elsewhere =
+        data.getMap().getNeighbors(picardy, Matches.territoryIsLand()).stream()
+            .filter(t -> t.isOwnedBy(germany) && !t.equals(paris))
+            .findFirst()
+            .orElseThrow();
+    assertThat(
+            moves.performMove(
+                new MoveDescription(tired.subList(0, 1), new Route(picardy, elsewhere))))
+        .isPresent();
+    final Set<Unit> handled = ProFall.enter(data, germany, moves);
+    assertThat(handled).containsAll(tired);
+    assertThat(paris.getUnits().stream().filter(tired::contains)).hasSize(2);
+  }
+
+  /**
+   * Rule 4.11 with the AIs: Germany's Combat Phase ends with Paris surrounded. France surrenders,
+   * German land units go into Paris, Vichy has its first steps and Free France its first turn.
+   */
+  @Test
+  void theAisPlayOnWhenFranceSurrenders() {
+    final ServerGame game = GameTestUtils.setUpGameWithAis(xml, PlayerTypes.PRO_AI);
+    game.setStopGameOnDelegateExecutionStop(true);
+    try {
+      final GameData data = game.getData();
+      final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+      final GamePlayer france = player(germany, "France");
+      final GamePlayer britain = player(germany, "Great_Britain");
+      Assumptions.assumeFalse(
+          PlayerAttachment.get(france).getFall().isEmpty(), "France's surrender only");
+      declareWar(data, germany, france);
+      declareWar(data, germany, britain);
+      final Territory paris = territory(data, "Paris");
+      for (final Territory t : data.getMap().getNeighbors(paris, Matches.territoryIsLand())) {
+        seize(data, germany, t.getName());
+        create(data, t, germany, "infantry", 6);
+      }
+      create(data, paris, france, "infantry", 40);
+      create(data, paris, britain, "infantry", 5);
+      create(data, territory(data, "Southern France"), britain, "infantry", 2);
+      boolean played = false;
+      while (!game.isGameOver() && !played) {
+        final GameStep step = data.getSequence().getStep();
+        game.runNextStep();
+        if (step.getName().equals("germanyBattle")) {
+          assertThat(NationFall.hasFallen(france)).isTrue();
+          assertThat(paris.getOwner()).isEqualTo(germany);
+        } else if (step.getName().equals("germanyNonCombatMove")) {
+          assertThat(paris.getMatches(Matches.unitIsOwnedBy(germany).and(Matches.unitIsLand())))
+              .as("the AI goes into Paris")
+              .isNotEmpty();
+        }
+        played = step.getName().equals("freeFranceEndTurn");
+      }
+      for (final String name : List.of("Vichy", "Free_France", "Germany")) {
+        final GamePlayer p = player(germany, name);
+        log.info(
+            "GW1936 fall: {} has {} land zones, {} units, {} PUs",
+            name,
+            data.getMap().getTerritoriesOwnedBy(p).size(),
+            unitsOf(data, p),
+            p.getResources().getQuantity("PUs"));
+      }
+      Collections.list(
+              ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+          .stream()
+          .filter(n -> n.toString().startsWith("France surrenders"))
+          .flatMap(n -> Collections.list(((DefaultMutableTreeNode) n).children()).stream())
+          .forEach(n -> log.info("GW1936 fall: {}", n));
+      assertThat(unitsOf(data, france)).isZero();
+      assertThat(unitsOf(data, player(germany, "Vichy"))).isPositive();
+      assertThat(data.getMap().getTerritoriesOwnedBy(player(germany, "Free_France"))).isNotEmpty();
+    } finally {
+      game.stopGame();
+    }
+  }
+
+  /** A surrender in another Player Turn (the user's reading): no Vichy, Home Country is lost. */
+  @Test
+  void franceSurrendersOutsideTheGermanPlayerTurn() {
+    final GameData data = fallData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = player(germany, "France");
+    final GamePlayer italy = player(germany, "Italy");
+    final GamePlayer vichy = player(germany, "Vichy");
+    final GamePlayer freeFrance = player(germany, "Free_France");
+    final Territory south = territory(data, "Southern France");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final Unit transport =
+        inPort(data, south, territory(data, "M1"), france, "naval_transport", 1).get(0);
+    final Unit passenger = create(data, south, britain, "infantry", 1).get(0);
+    data.performChange(
+        ChangeFactory.unitPropertyChange(passenger, transport, Unit.PropertyName.TRANSPORTED_BY));
+    data.performChange(InPort.inPort(passenger, transport.getInPort()));
+    relate(data, italy, france, "War");
+    seize(data, italy, "Paris");
+    data.getSequence().setRoundAndStep(4, "Combat", italy);
+    NationFall.afterCombat(bridge(data, italy, 11));
+    assertThat(
+            data.getMap().getTerritories().stream()
+                .noneMatch(
+                    t -> t.getUnits().contains(transport) || t.getUnits().contains(passenger)))
+        .as("a ship in port and those aboard")
+        .isTrue();
+    assertThat(NationFall.hasFallen(france)).isTrue();
+    assertThat(territory(data, "Paris").getOwner()).isEqualTo(italy);
+    for (final String zone : List.of("Normandy", "Southern France", "Alsace-Lorraine")) {
+      assertThat(territory(data, zone).getOwner().isNull()).as(zone).isTrue();
+    }
+    assertThat(unitsOf(data, france)).isZero();
+    assertThat(unitsOf(data, vichy)).isZero();
+    assertThat(data.getMap().getTerritoriesOwnedBy(vichy)).isEmpty();
+    assertThat(NationFall.createdNow(data, vichy)).isFalse();
+    for (final String zone : List.of("Corsica", "Syria", "Cochinchina", "French Guiana")) {
+      assertThat(territory(data, zone).getOwner()).as(zone).isEqualTo(freeFrance);
+    }
+    assertThat(typesOf(territory(data, "A29"), freeFrance, Matches.unitIsSea()))
+        .contains("battleship", "destroyer");
+    assertThat(italy.getUnits()).as("captured ships being built").isNotEmpty();
+    assertThat(freeFrance.isAtWar(italy)).isTrue();
+    assertThat(freeFrance.isAtWar(germany)).isFalse();
+  }
+
+  /** The AI's answers when France surrenders. */
+  @Test
+  void theAiChoosesWhenFranceSurrenders() {
+    final GameData data = fallData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer vichy = player(germany, "Vichy");
+    final Territory south = territory(data, "Southern France");
+    final Territory m1 = territory(data, "M1");
+    final Territory m2 = territory(data, "M2");
+    assertThat(ProCivilWar.choose(data, vichy, CivilWarChoice.PUPPET_FLEET, List.of(south, m1)))
+        .isEqualTo(south);
+    assertThat(
+            ProCivilWar.choose(
+                data,
+                germany,
+                CivilWarChoice.ACQUIRED_SHIP,
+                List.of(m1, territory(data, "Western Germany"), m2)))
+        .isEqualTo(territory(data, "Western Germany"));
+    assertThat(
+            ProCivilWar.choose(
+                data,
+                player(germany, "Great_Britain"),
+                CivilWarChoice.EVACUATION,
+                List.of(territory(data, "London"), m1)))
+        .isEqualTo(territory(data, "London"));
   }
 
   private static CombatValue combatValue(

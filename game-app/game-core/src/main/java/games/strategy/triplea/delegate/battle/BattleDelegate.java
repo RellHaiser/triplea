@@ -43,6 +43,7 @@ import games.strategy.triplea.delegate.Evolution;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MinorAlignments;
+import games.strategy.triplea.delegate.NationFall;
 import games.strategy.triplea.delegate.PortAttacks;
 import games.strategy.triplea.delegate.RocketsFireHelper;
 import games.strategy.triplea.delegate.Screening;
@@ -264,6 +265,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     Eliminations.record(bridge);
     // rule 5.7: KMT surrenders when it possesses no land zones
     Surrender.afterCombat(bridge);
+    NationFall.afterCombat(bridge);
     // the end of the Chinese civil war: a faction with no units ceases to exist
     Eliminations.ceaseWithoutUnits(bridge);
     // rule 14.1: a civil war ends when one side possesses its zones

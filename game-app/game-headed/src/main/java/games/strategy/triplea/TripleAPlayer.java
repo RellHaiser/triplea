@@ -885,6 +885,8 @@ public class TripleAPlayer extends AbstractBasePlayer {
           case VOLUNTEERS -> "Volunteers";
           case CONDOR_LEGION, CONDOR_LEGION_TRANSFER, CONDOR_LEGION_RECALL -> "Condor Legion";
           case CAPITAL -> "Capital";
+          case PUPPET_FLEET, ACQUIRED_SHIP -> "Ships";
+          case EVACUATION -> "Units Must Leave";
         };
     return Interruptibles.awaitResult(
             () ->
