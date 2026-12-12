@@ -987,10 +987,23 @@ public class TripleAPlayer extends AbstractBasePlayer {
   @Override
   public @Nullable RecruitmentOption chooseRecruitment(
       final GamePlayer nation, final String question, final List<RecruitmentOption> options) {
+    return chooseUnitsOption(
+        "Recruitment: " + nation.getName().replace('_', ' '), question, options);
+  }
+
+  @Override
+  public @Nullable RecruitmentOption chooseObjectivePlacement(
+      final GamePlayer nation, final String question, final List<RecruitmentOption> options) {
+    return chooseUnitsOption(
+        "Strategic objective: " + nation.getName().replace('_', ' '), question, options);
+  }
+
+  /** One of {@code options}; for units, with the land zone each unit goes to. */
+  private @Nullable RecruitmentOption chooseUnitsOption(
+      final String title, final String question, final List<RecruitmentOption> options) {
     if (options.isEmpty() || getPlayerBridge().isGameOver()) {
       return null;
     }
-    final String title = "Recruitment: " + nation.getName().replace('_', ' ');
     return Interruptibles.awaitResult(
             () ->
                 SwingAction.invokeAndWaitResult(
@@ -1010,7 +1023,7 @@ public class TripleAPlayer extends AbstractBasePlayer {
                       if (option.getKind() != RecruitmentOption.Kind.UNITS) {
                         return option;
                       }
-                      // rule 12.7: each unit to a land zone of its own choosing
+                      // rules 12.7, 3.3: each unit to a land zone of its own choosing
                       final List<String> names =
                           option.getZones().stream().map(Territory::getName).toList();
                       final List<Territory> where = new ArrayList<>();

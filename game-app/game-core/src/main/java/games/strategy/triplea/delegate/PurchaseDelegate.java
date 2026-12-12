@@ -66,6 +66,11 @@ public class PurchaseDelegate extends BaseTripleADelegate
   public void start() {
     super.start();
     final GameState data = getData();
+    // the units strategic objectives give to place at a factory (e.g. Global War 1936 rule 3.3),
+    // in hand before buying
+    if (ObjectivePlacements.inUse(data)) {
+      ObjectivePlacements.hand(bridge, bridge.getGamePlayer());
+    }
     if (needToInitialize) {
       if (Properties.getTriggers(data.getProperties())) {
         // First set up a match for what we want to have fire as a default in this delegate. List

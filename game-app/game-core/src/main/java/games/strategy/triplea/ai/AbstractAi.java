@@ -13,6 +13,7 @@ import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.pro.util.ProCivilWar;
 import games.strategy.triplea.ai.pro.util.ProFall;
 import games.strategy.triplea.ai.pro.util.ProInfluence;
+import games.strategy.triplea.ai.pro.util.ProObjectivePlacement;
 import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.ai.pro.util.ProRecruitment;
 import games.strategy.triplea.attachments.PlayerAttachment;
@@ -387,6 +388,13 @@ public abstract class AbstractAi extends AbstractBasePlayer {
   public @Nullable RecruitmentOption chooseRecruitment(
       final GamePlayer nation, final String question, final List<RecruitmentOption> options) {
     return ProRecruitment.choose(nation.getData(), nation, options);
+  }
+
+  /** Rule 3.3: see {@link ProObjectivePlacement}. */
+  @Override
+  public @Nullable RecruitmentOption chooseObjectivePlacement(
+      final GamePlayer nation, final String question, final List<RecruitmentOption> options) {
+    return ProObjectivePlacement.choose(nation.getData(), nation, options);
   }
 
   /** Rules 15.2, 15.4: see {@link ProInfluence}. */

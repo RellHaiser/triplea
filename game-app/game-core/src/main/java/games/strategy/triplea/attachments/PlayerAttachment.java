@@ -222,6 +222,10 @@ public class PlayerAttachment extends DefaultAttachment {
   // rule 10.10.3: the land zone its moved Capital added to its Home Country (recorded by the
   // game)
   @Getter private @Nullable String capitalHomeAdded = null;
+  // rule 3.3: once-per-game objective placements done, "objective#placeN" (recorded by the game)
+  private @Nullable List<String> objectivesPlaced = null;
+  // rule 3.3: objective units given to place at a factory this turn (recorded by the game)
+  private @Nullable List<String> objectivesHanded = null;
   // rule 3.3: a strategic objective, "key=value" fields joined by ";" (Objectives)
   private @Nullable List<String> objective = null;
   // rule 3.3: the strategic objectives completed now (recorded by the game)
@@ -1722,6 +1726,48 @@ public class PlayerAttachment extends DefaultAttachment {
     objectivesRound = value;
   }
 
+  private void setObjectivesPlaced(final String value) {
+    if (objectivesPlaced == null) {
+      objectivesPlaced = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      objectivesPlaced.add(s.intern());
+    }
+  }
+
+  private void setObjectivesPlaced(final List<String> value) {
+    objectivesPlaced = value;
+  }
+
+  public List<String> getObjectivesPlaced() {
+    return getListProperty(objectivesPlaced);
+  }
+
+  private void resetObjectivesPlaced() {
+    objectivesPlaced = null;
+  }
+
+  private void setObjectivesHanded(final String value) {
+    if (objectivesHanded == null) {
+      objectivesHanded = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      objectivesHanded.add(s.intern());
+    }
+  }
+
+  private void setObjectivesHanded(final List<String> value) {
+    objectivesHanded = value;
+  }
+
+  public List<String> getObjectivesHanded() {
+    return getListProperty(objectivesHanded);
+  }
+
+  private void resetObjectivesHanded() {
+    objectivesHanded = null;
+  }
+
   private void setCapitalHomeAdded(final String value) {
     capitalHomeAdded = value.intern();
   }
@@ -3177,6 +3223,20 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setObjectivesRound,
                   this::getObjectivesRound,
                   () -> 0));
+      case "objectivesPlaced" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setObjectivesPlaced,
+                  this::setObjectivesPlaced,
+                  this::getObjectivesPlaced,
+                  this::resetObjectivesPlaced));
+      case "objectivesHanded" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setObjectivesHanded,
+                  this::setObjectivesHanded,
+                  this::getObjectivesHanded,
+                  this::resetObjectivesHanded));
       case "capitalHomeAdded" ->
           Optional.of(
               MutableProperty.ofString(

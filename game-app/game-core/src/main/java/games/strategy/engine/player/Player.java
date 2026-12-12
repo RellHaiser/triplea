@@ -259,6 +259,18 @@ public interface Player extends IRemote {
       GamePlayer nation, String question, List<RecruitmentOption> options);
 
   /**
+   * Global War 1936 rule 3.3: what {@code nation} places from a strategic objective, one of {@code
+   * options} (units of one type), with the land zone each unit goes to ({@link
+   * RecruitmentOption#placing}).
+   *
+   * @return the chosen option; null for the first, in its first land zones.
+   */
+  @RemoteActionCode(38)
+  @Nullable
+  RecruitmentOption chooseObjectivePlacement(
+      GamePlayer nation, String question, List<RecruitmentOption> options);
+
+  /**
    * Global War 1936 rules 4.10, 15.1: a land zone for a civil war's volunteers or Condor Legion,
    * one of {@code options}.
    *

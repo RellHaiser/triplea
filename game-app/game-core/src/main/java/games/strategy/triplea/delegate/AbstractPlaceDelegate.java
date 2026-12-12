@@ -105,6 +105,10 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     if (CivilWar.inUse(getData())) {
       CivilWar.volunteers(bridge, bridge.getGamePlayer());
     }
+    // then the units and facilities of its strategic objectives (e.g. Global War 1936 rule 3.3)
+    if (ObjectivePlacements.inUse(getData())) {
+      ObjectivePlacements.place(bridge, bridge.getGamePlayer(), t -> !wasConquered(t));
+    }
     super.end();
     doAfterEnd();
   }

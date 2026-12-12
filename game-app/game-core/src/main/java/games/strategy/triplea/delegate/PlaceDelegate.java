@@ -18,5 +18,9 @@ public class PlaceDelegate extends AbstractPlaceDelegate {
     if (Influence.inUse(getData())) {
       Influence.roll(bridge, bridge.getGamePlayer());
     }
+    // the units strategic objectives give to place at a factory (e.g. Global War 1936 rule 3.3)
+    if (ObjectivePlacements.inUse(getData())) {
+      ObjectivePlacements.hand(bridge, bridge.getGamePlayer());
+    }
   }
 }

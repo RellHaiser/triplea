@@ -54,7 +54,8 @@ import lombok.experimental.UtilityClass;
  *       objectivesKept, objectivesLost and objectivesRound.
  *   <li>Bonuses while completed: "naval" more Strategic Naval Movements ({@link StrategicNaval}),
  *       "rail" more Strategic Rail Movements in every region or in "railRegion" ({@link
- *       StrategicRail}).
+ *       StrategicRail}); "placeEach" and "placeN": units and facilities to place ({@link
+ *       ObjectivePlacements}).
  * </ul>
  */
 @UtilityClass
@@ -88,7 +89,8 @@ public final class Objectives {
           "to",
           "naval",
           "rail",
-          "railRegion");
+          "railRegion",
+          "placeEach");
   private static final Set<String> CONDITIONS =
       Set.of(
           "possess",
@@ -141,7 +143,7 @@ public final class Objectives {
     final Map<String, String> fields = new LinkedHashMap<>();
     for (final String part : value.split(";")) {
       final String[] kv = part.split("=", 2);
-      if (kv.length != 2 || !KEYS.contains(kv[0].trim())) {
+      if (kv.length != 2 || !(KEYS.contains(kv[0].trim()) || kv[0].trim().matches("place[0-9]+"))) {
         throw new IllegalStateException(
             "objective of " + nation.getName() + ": bad field " + part + " in " + value);
       }
@@ -465,7 +467,8 @@ public final class Objectives {
     return out;
   }
 
-  private static Set<GamePlayer> holders(final GameState data, final Objective o) {
+  /** The nations whose possession counts for {@code o}: "by", or the nation. */
+  static Set<GamePlayer> holders(final GameState data, final Objective o) {
     final List<String> by = o.list("by");
     return by.isEmpty() ? Set.of(o.nation()) : players(data, by);
   }

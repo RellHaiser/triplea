@@ -45,6 +45,7 @@ import games.strategy.triplea.ai.pro.util.ProLendLease;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProMoveUtils;
 import games.strategy.triplea.ai.pro.util.ProNarrowCrossing;
+import games.strategy.triplea.ai.pro.util.ProObjectivePlacement;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.ai.pro.util.ProPorts;
@@ -98,6 +99,7 @@ import games.strategy.triplea.delegate.MonroeDoctrine;
 import games.strategy.triplea.delegate.MoveDelegate;
 import games.strategy.triplea.delegate.NarrowCrossings;
 import games.strategy.triplea.delegate.NationFall;
+import games.strategy.triplea.delegate.ObjectivePlacements;
 import games.strategy.triplea.delegate.Objectives;
 import games.strategy.triplea.delegate.OriginalOwnerTracker;
 import games.strategy.triplea.delegate.Passages;
@@ -346,13 +348,18 @@ class Gw1936SmokeTest {
         continue;
       }
       log.info(
-          "GW1936 summary: {} strategic objectives met {}, kept {}, lost {} ({} points)",
+          "GW1936 summary: {} strategic objectives met {}, kept {}, lost {}, placed once {} ({}"
+              + " points)",
           player.getName(),
           pa.getObjectivesMet(),
           pa.getObjectivesKept(),
           pa.getObjectivesLost(),
+          pa.getObjectivesPlaced(),
           Objectives.points(player));
     }
+    log.info(
+        "GW1936 summary: {} strategic objective placements",
+        events(data, " from its strategic objective "));
   }
 
   /** Stage payments made (rule 8.3): the purchase step's "... becomes ..." lines. */
@@ -8447,6 +8454,189 @@ class Gw1936SmokeTest {
     Objectives.update(bridge, true);
     assertThat(objectivesMet(ussr)).doesNotContain("Pacific Expansion");
     assertThat(StrategicRail.capacity(data, ussr, "Asia")).isEqualTo(asiaRail);
+  }
+
+  /**
+   * Rule 3.3: what strategic objectives place, at the end of the nation's Place Units step: Festung
+   * Europa a Fortification or Coastal Artillery each turn, facing a border; Lebensraum two Minor
+   * Factories once, in two cities; European Buffer Zone's Fortification waiting while Warsaw has
+   * one; A World Power's Foreign Legion where France has held a land zone with an IPP value since
+   * the turn began; One China's units; Soviet Technological Supremacy's units given to place at a
+   * factory, one left unplaced waiting.
+   */
+  @Test
+  void strategicObjectivesPlaceUnitsAndFacilities() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(ObjectivePlacements.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = player(germany, "France");
+    final GamePlayer ussr = player(germany, "USSR");
+    final GamePlayer ccp = player(germany, "CCP");
+    data.getSequence().setRoundAndStep(1, "Place Units", germany);
+    final Player remote = mock(Player.class);
+    final List<List<RecruitmentOption>> offered = new ArrayList<>();
+    final Map<String, Function<List<RecruitmentOption>, RecruitmentOption>> answers =
+        new HashMap<>();
+    when(remote.chooseObjectivePlacement(any(), anyString(), any()))
+        .thenAnswer(
+            invocation -> {
+              final List<RecruitmentOption> options = invocation.getArgument(2);
+              offered.add(options);
+              final String question = invocation.getArgument(1);
+              return answers.entrySet().stream()
+                  .filter(e -> question.contains(e.getKey()))
+                  .map(e -> e.getValue().apply(options))
+                  .findFirst()
+                  .orElse(null);
+            });
+    when(remote.selectBorderFacing(any(), any(), any()))
+        .thenAnswer(invocation -> List.copyOf(invocation.getArgument(2, Collection.class)).get(0));
+    final Function<GamePlayer, IDelegateBridge> bridgeOf =
+        p -> {
+          final IDelegateBridge b = bridge(data, p, 0);
+          when(b.getRemotePlayer(any())).thenReturn(remote);
+          return b;
+        };
+    final BiFunction<List<RecruitmentOption>, String, RecruitmentOption> pick =
+        (options, type) ->
+            options.stream()
+                .filter(o -> o.getUnitType().getName().equals(type))
+                .findFirst()
+                .orElseThrow();
+    final BiFunction<GamePlayer, String, Predicate<Unit>> of =
+        (p, type) -> u -> u.isOwnedBy(p) && u.getType().getName().equals(type);
+    final Predicate<Territory> always = t -> true;
+
+    // Festung Europa: nothing until completed; then one of the two, each turn
+    final IDelegateBridge german = bridgeOf.apply(germany);
+    seize(data, germany, "Denmark", "Netherlands", "Belgium", "Picardy", "Normandy", "Aquitaine");
+    ObjectivePlacements.place(german, germany, always);
+    assertThat(offered).isEmpty();
+    setMet(data, germany, "Festung Europa");
+    final Territory normandy = territory(data, "Normandy");
+    final Territory denmark = territory(data, "Denmark");
+    answers.put(
+        "Festung Europa",
+        options -> pick.apply(options, "coastal_artillery").placing(List.of(normandy)));
+    ObjectivePlacements.place(german, germany, always);
+    final List<RecruitmentOption> festung = offered.get(0);
+    assertThat(festung)
+        .extracting(o -> o.getUnitType().getName())
+        .containsExactly("fortification", "coastal_artillery");
+    assertThat(pick.apply(festung, "fortification").getZones())
+        .contains(normandy, denmark)
+        .allMatch(t -> t.isOwnedBy(germany));
+    final List<Unit> artillery =
+        normandy.getUnitCollection().getMatches(of.apply(germany, "coastal_artillery"));
+    assertThat(artillery).hasSize(1);
+    assertThat(artillery.get(0).getBorderFacing()).isNotNull();
+    assertThat(artillery.get(0).getBorderFacing().isWater()).isTrue();
+    // without an answer, the first: a Fortification in Denmark
+    answers.clear();
+    ObjectivePlacements.place(german, germany, always);
+    assertThat(denmark.getUnitCollection().countMatches(of.apply(germany, "fortification")))
+        .isEqualTo(1);
+    // the AI: Coastal Artillery when no enemy land units threaten any of them
+    final RecruitmentOption ai = ProObjectivePlacement.choose(data, germany, festung);
+    assertThat(ai.getUnitType().getName()).isEqualTo("coastal_artillery");
+    assertThat(pick.apply(festung, "coastal_artillery").getZones()).containsAll(ai.getZones());
+
+    // Lebensraum: a Minor Factory in two of the three Soviet cities, once
+    setMet(data, germany, "Lebensraum");
+    seize(data, germany, "Kiev", "Leningrad", "Moscow");
+    offered.clear();
+    ObjectivePlacements.place(german, germany, always);
+    assertThat(offered.get(0).get(0).getZones())
+        .containsExactly(
+            territory(data, "Kiev"), territory(data, "Leningrad"), territory(data, "Moscow"));
+    final Predicate<Unit> germanFactory = of.apply(germany, "factory_minor");
+    assertThat(territory(data, "Kiev").getUnitCollection().countMatches(germanFactory))
+        .isEqualTo(1);
+    assertThat(territory(data, "Leningrad").getUnitCollection().countMatches(germanFactory))
+        .isEqualTo(1);
+    ObjectivePlacements.place(german, germany, always);
+    assertThat(territory(data, "Moscow").getUnitCollection().countMatches(germanFactory)).isZero();
+    assertThat(PlayerAttachment.get(germany).getObjectivesPlaced())
+        .containsExactly("Lebensraum#place1");
+
+    // European Buffer Zone: its Fortification waits while Warsaw has one
+    final IDelegateBridge soviet = bridgeOf.apply(ussr);
+    final Territory warsaw = territory(data, "Warsaw");
+    final Territory romania = territory(data, "Central Romania");
+    seize(data, ussr, "Warsaw", "Central Romania");
+    create(data, warsaw, ussr, "fortification", 1);
+    setMet(data, ussr, "European Buffer Zone");
+    final int infantry = romania.getUnitCollection().countMatches(of.apply(ussr, "infantry"));
+    ObjectivePlacements.place(soviet, ussr, always);
+    assertThat(romania.getUnitCollection().countMatches(of.apply(ussr, "infantry")))
+        .isEqualTo(infantry + 2);
+    assertThat(warsaw.getUnitCollection().countMatches(of.apply(ussr, "fortification")))
+        .isEqualTo(1);
+    assertThat(PlayerAttachment.get(ussr).getObjectivesPlaced())
+        .containsExactly("European Buffer Zone#place2");
+    data.performChange(
+        ChangeFactory.removeUnits(
+            warsaw, warsaw.getUnitCollection().getMatches(of.apply(ussr, "fortification"))));
+    ObjectivePlacements.place(soviet, ussr, always);
+    assertThat(warsaw.getUnitCollection().countMatches(of.apply(ussr, "fortification")))
+        .isEqualTo(1);
+    assertThat(romania.getUnitCollection().countMatches(of.apply(ussr, "infantry")))
+        .isEqualTo(infantry + 2);
+    assertThat(PlayerAttachment.get(ussr).getObjectivesPlaced())
+        .containsExactlyInAnyOrder("European Buffer Zone#place1", "European Buffer Zone#place2");
+
+    // A World Power: a Foreign Legion in a land zone with an IPP value held since the turn began
+    final Territory paris = territory(data, "Paris");
+    setMet(data, france, "A World Power");
+    offered.clear();
+    ObjectivePlacements.place(bridgeOf.apply(france), france, t -> !t.equals(paris));
+    final List<Territory> legion = offered.get(0).get(0).getZones();
+    assertThat(legion)
+        .isNotEmpty()
+        .doesNotContain(paris)
+        .allMatch(t -> t.isOwnedBy(france) && TerritoryAttachment.getProduction(t) > 0);
+    assertThat(legion.get(0).getUnitCollection().countMatches(of.apply(france, "foreign_legion")))
+        .isPositive();
+
+    // One China: 3 Cavalry and 2 Infantry in Chinese land zones CCP holds, once
+    setMet(data, ccp, "One China");
+    offered.clear();
+    final IDelegateBridge chinese = bridgeOf.apply(ccp);
+    ObjectivePlacements.place(chinese, ccp, always);
+    assertThat(offered).hasSize(2);
+    assertThat(offered.get(0).get(0).getCount()).isEqualTo(3);
+    assertThat(offered.get(0).get(0).getZones()).isNotEmpty().allMatch(t -> t.isOwnedBy(ccp));
+    final Territory first = offered.get(0).get(0).getZones().get(0);
+    final int cavalry = first.getUnitCollection().countMatches(of.apply(ccp, "cavalry"));
+    ObjectivePlacements.place(chinese, ccp, always);
+    assertThat(first.getUnitCollection().countMatches(of.apply(ccp, "cavalry"))).isEqualTo(cavalry);
+
+    // Soviet Technological Supremacy: given to place at a factory; one left unplaced waits
+    setMet(data, ussr, "Soviet Technological Supremacy");
+    ObjectivePlacements.hand(soviet, ussr);
+    ObjectivePlacements.hand(soviet, ussr);
+    assertThat(ussr.getUnitCollection().countMatches(of.apply(ussr, "jet_fighter"))).isEqualTo(1);
+    assertThat(ussr.getUnitCollection().countMatches(of.apply(ussr, "strategic_rocket")))
+        .isEqualTo(1);
+    data.performChange(
+        ChangeFactory.removeUnits(
+            ussr, ussr.getUnitCollection().getMatches(of.apply(ussr, "jet_fighter"))));
+    ObjectivePlacements.place(soviet, ussr, always);
+    assertThat(ussr.getUnitCollection().countMatches(of.apply(ussr, "strategic_rocket"))).isZero();
+    assertThat(PlayerAttachment.get(ussr).getObjectivesPlaced())
+        .contains("Soviet Technological Supremacy#place1")
+        .doesNotContain("Soviet Technological Supremacy#place2");
+    assertThat(PlayerAttachment.get(ussr).getObjectivesHanded()).isEmpty();
+    ObjectivePlacements.hand(soviet, ussr);
+    assertThat(ussr.getUnitCollection().countMatches(of.apply(ussr, "jet_fighter"))).isZero();
+    assertThat(ussr.getUnitCollection().countMatches(of.apply(ussr, "strategic_rocket")))
+        .isEqualTo(1);
+  }
+
+  private static void setMet(final GameData data, final GamePlayer nation, final String... names) {
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(nation), new ArrayList<>(List.of(names)), "objectivesMet"));
   }
 
   /**
