@@ -30,8 +30,10 @@ import javax.annotation.Nullable;
  * <ul>
  *   <li>sharedEnemy: at once when the nation and the Major Power are at war with the same Major
  *       Power (rule 4.5).
- *   <li>atWar[:uncontrolled]: at once when the Major Power is at war with a Major Power (and the
- *       nation is not controlled).
+ *   <li>atWar[:uncontrolled][:wonCampaign]: at once when the Major Power is at war with a Major
+ *       Power (and the nation is not controlled; and the nation has won its campaign, {@link
+ *       Campaign}: rule 14.2, "If Abyssinia wins, Abyssinia Aligns with France as soon as France is
+ *       at war with a Major Power").
  *   <li>atWarWith:Enemy:Surrendered: at once when the Major Power is at war with Enemy, once
  *       Surrendered has surrendered.
  *   <li>controlledAtWarWith:Enemy: at once when the Major Power Controls the nation and is at war
@@ -153,7 +155,8 @@ public final class MinorAlignments {
           when == When.AT_ONCE
               && atWarWithAMajorPower(data, major)
               && (!rule.args().contains("uncontrolled")
-                  || Control.controller(data, nation).isEmpty());
+                  || Control.controller(data, nation).isEmpty())
+              && (!rule.args().contains("wonCampaign") || Campaign.won(data, nation));
       case "atWarWith" -> {
         final List<GamePlayer> p = players(data, rule.args());
         yield when == When.AT_ONCE

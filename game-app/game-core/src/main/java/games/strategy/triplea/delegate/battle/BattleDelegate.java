@@ -31,6 +31,7 @@ import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.BaseTripleADelegate;
+import games.strategy.triplea.delegate.Campaign;
 import games.strategy.triplea.delegate.ChineseConquests;
 import games.strategy.triplea.delegate.ChineseWarlords;
 import games.strategy.triplea.delegate.CivilWar;
@@ -264,6 +265,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     Surrender.afterCombat(bridge);
     // rule 14.1: a civil war ends when one side possesses its zones
     CivilWar.afterCombat(bridge);
+    // rule 14.2: a campaign is won when one side possesses its zones
+    Campaign.afterCombat(bridge);
     // rules 4.5, 4.7, 4.9: the nations attacked Align, or come under Control, at the end of the
     // Combat Phase
     MinorAlignments.afterCombat(bridge);

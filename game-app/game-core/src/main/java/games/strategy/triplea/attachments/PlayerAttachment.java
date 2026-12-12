@@ -153,6 +153,20 @@ public class PlayerAttachment extends DefaultAttachment {
   @Getter private boolean recruitmentUnitsOnly = false;
   // rule 12.7: its recruits go only to land zones of its Home Country (CCP)
   @Getter private boolean recruitmentInHomeCountry = false;
+  // rule 14.2: a nation in a campaign (Campaign) against this Major Power (Abyssinia against
+  // Italy)
+  @Getter private @Nullable String campaignAgainst = null;
+  // rule 14.2: the nation wins its campaign when it possesses all these land zones (Eritrea)
+  private @Nullable List<String> campaignWinZones = null;
+  // rule 14.2: campaignAgainst wins when it possesses all these land zones (Abyssinia)
+  private @Nullable List<String> campaignLossZones = null;
+  // rule 14.2: after the campaign is won, these players and campaignAgainst may attack each
+  // other's units in campaignPeaceAttacksIn without a declaration of war (France, Free France)
+  private @Nullable List<String> campaignPeaceAttacksBy = null;
+  // rule 14.2: where (Abyssinia, Eritrea)
+  private @Nullable List<String> campaignPeaceAttacksIn = null;
+  // rule 14.2: who won the campaign: the nation or campaignAgainst (recorded by the game)
+  @Getter private @Nullable String campaignWinner = null;
   // rule 14.1: a side of a civil war (CivilWar); the war ends when one side possesses all
   // these land zones (the 6 continental Spanish land zones)
   private @Nullable List<String> civilWarZones = null;
@@ -890,6 +904,106 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void setCondorLegionCreated(final Boolean value) {
     condorLegionCreated = value;
+  }
+
+  private void setCampaignAgainst(final String value) {
+    campaignAgainst = value.intern();
+  }
+
+  private void resetCampaignAgainst() {
+    campaignAgainst = null;
+  }
+
+  private void setCampaignWinZones(final String value) {
+    if (campaignWinZones == null) {
+      campaignWinZones = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      campaignWinZones.add(s.intern());
+    }
+  }
+
+  private void setCampaignWinZones(final List<String> value) {
+    campaignWinZones = value;
+  }
+
+  public List<String> getCampaignWinZones() {
+    return getListProperty(campaignWinZones);
+  }
+
+  private void resetCampaignWinZones() {
+    campaignWinZones = null;
+  }
+
+  private void setCampaignLossZones(final String value) {
+    if (campaignLossZones == null) {
+      campaignLossZones = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      campaignLossZones.add(s.intern());
+    }
+  }
+
+  private void setCampaignLossZones(final List<String> value) {
+    campaignLossZones = value;
+  }
+
+  public List<String> getCampaignLossZones() {
+    return getListProperty(campaignLossZones);
+  }
+
+  private void resetCampaignLossZones() {
+    campaignLossZones = null;
+  }
+
+  private void setCampaignPeaceAttacksBy(final String value) {
+    if (campaignPeaceAttacksBy == null) {
+      campaignPeaceAttacksBy = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      campaignPeaceAttacksBy.add(s.intern());
+    }
+  }
+
+  private void setCampaignPeaceAttacksBy(final List<String> value) {
+    campaignPeaceAttacksBy = value;
+  }
+
+  public List<String> getCampaignPeaceAttacksBy() {
+    return getListProperty(campaignPeaceAttacksBy);
+  }
+
+  private void resetCampaignPeaceAttacksBy() {
+    campaignPeaceAttacksBy = null;
+  }
+
+  private void setCampaignPeaceAttacksIn(final String value) {
+    if (campaignPeaceAttacksIn == null) {
+      campaignPeaceAttacksIn = new ArrayList<>();
+    }
+    for (final String s : splitOnColon(value)) {
+      campaignPeaceAttacksIn.add(s.intern());
+    }
+  }
+
+  private void setCampaignPeaceAttacksIn(final List<String> value) {
+    campaignPeaceAttacksIn = value;
+  }
+
+  public List<String> getCampaignPeaceAttacksIn() {
+    return getListProperty(campaignPeaceAttacksIn);
+  }
+
+  private void resetCampaignPeaceAttacksIn() {
+    campaignPeaceAttacksIn = null;
+  }
+
+  private void setCampaignWinner(final String value) {
+    campaignWinner = value.intern();
+  }
+
+  private void resetCampaignWinner() {
+    campaignWinner = null;
   }
 
   private void setRecruitmentInHomeCountry(final Boolean value) {
@@ -2032,6 +2146,42 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setCondorLegionCreated,
                   this::isCondorLegionCreated,
                   () -> false));
+      case "campaignAgainst" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setCampaignAgainst, this::getCampaignAgainst, this::resetCampaignAgainst));
+      case "campaignWinZones" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCampaignWinZones,
+                  this::setCampaignWinZones,
+                  this::getCampaignWinZones,
+                  this::resetCampaignWinZones));
+      case "campaignLossZones" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCampaignLossZones,
+                  this::setCampaignLossZones,
+                  this::getCampaignLossZones,
+                  this::resetCampaignLossZones));
+      case "campaignPeaceAttacksBy" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCampaignPeaceAttacksBy,
+                  this::setCampaignPeaceAttacksBy,
+                  this::getCampaignPeaceAttacksBy,
+                  this::resetCampaignPeaceAttacksBy));
+      case "campaignPeaceAttacksIn" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCampaignPeaceAttacksIn,
+                  this::setCampaignPeaceAttacksIn,
+                  this::getCampaignPeaceAttacksIn,
+                  this::resetCampaignPeaceAttacksIn));
+      case "campaignWinner" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setCampaignWinner, this::getCampaignWinner, this::resetCampaignWinner));
       case "recruitmentInHomeCountry" ->
           Optional.of(
               MutableProperty.ofMapper(

@@ -1,9 +1,6 @@
 package games.strategy.engine.data;
 
-import java.util.Objects;
-import games.strategy.triplea.ai.pro.util.ProCivilWar;
-import games.strategy.triplea.delegate.data.CivilWarChoice;
-import games.strategy.triplea.delegate.CivilWar;
+import games.strategy.triplea.delegate.Campaign;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -35,6 +32,7 @@ import games.strategy.triplea.ai.pro.ProAi;
 import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
 import games.strategy.triplea.ai.pro.util.ProAirPatrol;
+import games.strategy.triplea.ai.pro.util.ProCivilWar;
 import games.strategy.triplea.ai.pro.util.ProConvoyRaids;
 import games.strategy.triplea.ai.pro.util.ProDeclarations;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
@@ -70,6 +68,7 @@ import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.ChineseConquests;
 import games.strategy.triplea.delegate.ChineseWarlords;
+import games.strategy.triplea.delegate.CivilWar;
 import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.ConvoyLines;
 import games.strategy.triplea.delegate.ConvoyRaids;
@@ -128,6 +127,7 @@ import games.strategy.triplea.delegate.battle.steps.fire.aa.FiringGroupSplitterA
 import games.strategy.triplea.delegate.battle.steps.fire.general.FiringGroupSplitterGeneral;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
+import games.strategy.triplea.delegate.data.CivilWarChoice;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
 import games.strategy.triplea.delegate.move.validation.AirMovementValidator;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
@@ -151,6 +151,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
@@ -8602,8 +8603,8 @@ class Gw1936SmokeTest {
     assertThat(factory.getUnitDamage()).isZero();
     // Spain's Home Country is the 6 zones; offshore zones no longer count for recruitment
     final PlayerAttachment spain = PlayerAttachment.get(nationalists);
-    assertThat(spain.getHomeCountry()).containsExactlyInAnyOrderElementsOf(
-        CivilWar.zones(data, nationalists));
+    assertThat(spain.getHomeCountry())
+        .containsExactlyInAnyOrderElementsOf(CivilWar.zones(data, nationalists));
     // (Spain's African land zones are joined to it over land, through Asia; the islands are not)
     assertThat(Recruitment.countedZones(data, nationalists))
         .containsAll(CivilWar.zones(data, nationalists))
@@ -8629,8 +8630,10 @@ class Gw1936SmokeTest {
     assertThat(CivilWar.condorLegion(data, germany)).isEmpty();
 
     // the Blue Division: an Infantry in Madrid or Berlin each German Place Units Phase
-    assertThat(CivilWar.volunteerZones(data, germany, nationalists)).containsExactly(madrid, berlin);
-    assertThat(ProCivilWar.choose(data, germany, CivilWarChoice.VOLUNTEERS, List.of(madrid, berlin)))
+    assertThat(CivilWar.volunteerZones(data, germany, nationalists))
+        .containsExactly(madrid, berlin);
+    assertThat(
+            ProCivilWar.choose(data, germany, CivilWarChoice.VOLUNTEERS, List.of(madrid, berlin)))
         .isEqualTo(berlin);
     answers.put(CivilWarChoice.VOLUNTEERS, madrid);
     final Predicate<Unit> germanInfantry =
@@ -8653,6 +8656,108 @@ class Gw1936SmokeTest {
     CivilWar.volunteers(create, germany);
     assertThat(madrid.getUnitCollection().countMatches(germanInfantry)).isEqualTo(1);
     assertThat(berlin.getUnitCollection().countMatches(germanInfantry)).isEqualTo(inBerlin);
+  }
+
+  /**
+   * Rule 14.2: the Italian Campaign in Abyssinia. Abyssinia attacks only in Eritrea; it wins when it
+   * possesses Eritrea, Italy when it possesses Abyssinia, and the first victory counts. After its
+   * victory Abyssinia Aligns with France once France is at war with a Major Power; after either
+   * victory Italy and France attack each other's units there at peace, as the Monroe Doctrine's
+   * attacks (the user's reading, 2026-12-10).
+   */
+  @Test
+  void italianCampaignInAbyssinia() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Campaign.inUse(data), "the full map only");
+    final GamePlayer abyssinia = data.getPlayerList().getPlayerId("Abyssinia");
+    final GamePlayer italy = player(abyssinia, "Italy");
+    final GamePlayer france = player(abyssinia, "France");
+    final GamePlayer germany = player(abyssinia, "Germany");
+    final Territory home = territory(data, "Abyssinia");
+    final Territory eritrea = territory(data, "Eritrea");
+    assertThat(Campaign.isCampaigner(abyssinia)).isTrue();
+    assertThat(Campaign.against(data, abyssinia)).contains(italy);
+    assertThat(abyssinia.isAtWar(italy)).isTrue();
+    // "Abyssinia may only attack Italy in Eritrea"
+    final Predicate<Territory> mayEnter = Matches.territoryIsPassableAndNotRestricted(abyssinia);
+    assertThat(mayEnter.test(home)).isTrue();
+    assertThat(mayEnter.test(eritrea)).isTrue();
+    assertThat(mayEnter.test(territory(data, "Italian Somaliland"))).isFalse();
+    assertThat(mayEnter.test(territory(data, "French Somaliland"))).isFalse();
+    assertThat(
+            Matches.territoryIsPassableAndNotRestricted(italy)
+                .test(territory(data, "Italian Somaliland")))
+        .isTrue();
+    Campaign.afterCombat(bridge(data, italy, 0));
+    assertThat(Campaign.winner(data, abyssinia)).isEmpty();
+    assertThat(Campaign.peaceTargets(data, france)).isEmpty();
+
+    // Abyssinia wins by possessing Eritrea; Italy taking Abyssinia later changes nothing
+    data.performChange(ChangeFactory.changeOwner(eritrea, abyssinia));
+    Campaign.afterCombat(bridge(data, abyssinia, 0));
+    assertThat(Campaign.won(data, abyssinia)).isTrue();
+    data.performChange(ChangeFactory.changeOwner(home, italy));
+    Campaign.afterCombat(bridge(data, italy, 0));
+    assertThat(Campaign.winner(data, abyssinia)).contains(abyssinia);
+    data.performChange(ChangeFactory.changeOwner(home, abyssinia));
+    // it Aligns with France once France is at war with a Major Power
+    MinorAlignments.atOnce(bridge(data, france, 0));
+    assertThat(MinorAlignments.incorporated(data, abyssinia)).isFalse();
+    declareWar(data, france, germany);
+    MinorAlignments.atOnce(bridge(data, france, 0));
+    assertThat(MinorAlignments.incorporated(data, abyssinia)).isTrue();
+    assertThat(home.getOwner()).isEqualTo(france);
+    assertThat(eritrea.getOwner()).isEqualTo(france);
+
+    // Italy wins by possessing Abyssinia: Abyssinia never Aligns
+    final GameData lost = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer abyssinia2 = lost.getPlayerList().getPlayerId("Abyssinia");
+    final GamePlayer italy2 = player(abyssinia2, "Italy");
+    final GamePlayer france2 = player(abyssinia2, "France");
+    final Territory home2 = territory(lost, "Abyssinia");
+    lost.performChange(ChangeFactory.changeOwner(home2, italy2));
+    Campaign.afterCombat(bridge(lost, italy2, 0));
+    assertThat(Campaign.winner(lost, abyssinia2)).contains(italy2);
+    assertThat(Campaign.won(lost, abyssinia2)).isFalse();
+    declareWar(lost, france2, player(france2, "Germany"));
+    MinorAlignments.atOnce(bridge(lost, france2, 0));
+    assertThat(MinorAlignments.incorporated(lost, abyssinia2)).isFalse();
+
+    // France attacks Italian units in Abyssinia at peace, and may conquer it
+    assertThat(Campaign.peaceTargets(lost, france2))
+        .singleElement()
+        .satisfies(t -> assertThat(t.players()).containsExactly(italy2));
+    assertThat(Campaign.peaceTargets(lost, italy2))
+        .singleElement()
+        .satisfies(
+            t -> assertThat(t.players()).containsExactly(france2, player(france2, "Free_France")));
+    final Territory djibouti = territory(lost, "French Somaliland");
+    final List<Unit> italians = create(lost, home2, italy2, "infantry", 1);
+    final List<Unit> french = create(lost, djibouti, france2, "infantry", 3);
+    final IDelegateBridge bridge = bridge(lost, france2, 0);
+    final Player remote = remote(bridge);
+    diceByPlayer(bridge, france2, 0, 11);
+    when(remote.selectUnitsQuery(any(), any(), anyString()))
+        .thenAnswer(i -> home2.equals(i.getArgument(0)) ? french : List.of());
+    lost.getSequence().setRoundAndStep(1, "Combat Move", france2);
+    PeaceAttacks.afterCombatMove(bridge);
+    verify(remote).selectUnitsQuery(eq(home2), any(), anyString());
+    assertThat(home2.getUnits()).doesNotContainAnyElementsOf(italians).containsAll(french);
+    assertThat(home2.getOwner()).isEqualTo(france2);
+    assertThat(france2.isAtWar(italy2)).isFalse();
+
+    // the AI attacks back where it is clearly the stronger
+    italy2.setWhoAmI("AI:Hard (AI)");
+    final List<Unit> army =
+        create(lost, territory(lost, "Italian Somaliland"), italy2, "infantry", 12);
+    final IDelegateBridge italian = bridge(lost, italy2, 0);
+    remote(italian);
+    diceByPlayer(italian, italy2, 0, 11);
+    lost.getSequence().setRoundAndStep(1, "Combat Move", italy2);
+    PeaceAttacks.afterCombatMove(italian);
+    assertThat(home2.getUnits()).doesNotContainAnyElementsOf(french).containsAll(army);
+    assertThat(home2.getOwner()).isEqualTo(italy2);
+    assertThat(italy2.isAtWar(france2)).isFalse();
   }
 
   private static GameData treatyData() {

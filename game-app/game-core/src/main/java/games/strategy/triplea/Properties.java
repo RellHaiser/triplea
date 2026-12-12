@@ -285,6 +285,14 @@ public final class Properties implements Constants {
     return properties.get(CIVIL_WARS, false);
   }
 
+  /**
+   * Campaigns of a Minor Power against a Major Power (e.g. Global War 1936 rule 14.2, the Italian
+   * Campaign in Abyssinia): their victories and the attacks at peace afterwards. See Campaign.
+   */
+  public static boolean getCampaigns(final GameProperties properties) {
+    return properties.get(CAMPAIGNS, false);
+  }
+
   public static String getRecruitmentUnits(final GameProperties properties) {
     return properties.get(RECRUITMENT_UNITS, "");
   }

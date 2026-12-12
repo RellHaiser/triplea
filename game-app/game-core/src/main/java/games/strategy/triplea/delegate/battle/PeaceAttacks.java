@@ -12,6 +12,7 @@ import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.RelationshipTypeAttachment;
+import games.strategy.triplea.delegate.Campaign;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MonroeDoctrine;
@@ -32,8 +33,9 @@ import org.triplea.java.collections.IntegerMap;
 
 /**
  * Attacks made at peace, at the end of the step player's combat movement: border clashes (Global
- * War 1936 rule 10.5.2) and the Monroe Doctrine's attacks (rule 5.5, {@link MonroeDoctrine}). The
- * players stay at peace: they are at war only for the battle.
+ * War 1936 rule 10.5.2), the Monroe Doctrine's attacks (rule 5.5, {@link MonroeDoctrine}) and those
+ * after a campaign (rule 14.2, {@link Campaign}). The players stay at peace: they are at war only
+ * for the battle.
  *
  * <ul>
  *   <li>A player with PlayerAttachment borderClash "Nation:Zone+Zone[:Declarer:Nation]" may attack
@@ -49,6 +51,9 @@ import org.triplea.java.collections.IntegerMap;
  *       peace with them, in a zone that is a land zone of the Americas or beside one, with units
  *       beside it that may move into it; a whole battle, which may conquer the land zone. Aircraft
  *       go back to where they came from.
+ *   <li>After a campaign has been won, its Major Power and the campaignPeaceAttacksBy players may
+ *       attack each other's units in the campaignPeaceAttacksIn land zones, as the Monroe
+ *       Doctrine's attacks (the user's reading).
  * </ul>
  *
  * <p>A human player is asked, for each zone, which units attack (none for no attack); the AI
@@ -63,6 +68,7 @@ public final class PeaceAttacks {
       List<Unit> defenders,
       Map<Unit, Territory> attackers,
       boolean clash,
+      String what,
       String question) {}
 
   /** At the end of the step player's combat movement: its attacks at peace. */
@@ -76,6 +82,7 @@ public final class PeaceAttacks {
     while (true) {
       final List<Option> options = new ArrayList<>(clashes(data, player));
       options.addAll(monroeAttacks(data, player));
+      options.addAll(campaignAttacks(data, player));
       options.removeIf(o -> attacked.contains(o.site()));
       if (options.isEmpty()) {
         return;
@@ -155,6 +162,7 @@ public final class PeaceAttacks {
                   defenders,
                   attackers,
                   true,
+                  "clashes at the border with %s",
                   "Border clash (one round, nothing is conquered): attack the units of "
                       + nation.getName()
                       + " in "
@@ -184,26 +192,7 @@ public final class PeaceAttacks {
       if (defenders.isEmpty()) {
         continue;
       }
-      final Map<Unit, Territory> attackers = new LinkedHashMap<>();
-      for (final Territory from : data.getMap().getNeighbors(site)) {
-        from.getMatches(
-                Matches.unitIsOwnedBy(player)
-                    .and(Matches.unitIsNotInfrastructure())
-                    .and(Matches.unitHasMovementLeft())
-                    .and(Matches.unitIsNotDisabled())
-                    .and(Matches.unitCanNotMoveDuringCombatMove().negate())
-                    .and(u -> !InPort.isInPort(u))
-                    .and(
-                        u ->
-                            Matches.unitIsAir().test(u)
-                                || (u.getUnitAttachment().isSea()
-                                    && site.isWater()
-                                    && from.isWater())
-                                || (Matches.unitIsLand().test(u)
-                                    && !site.isWater()
-                                    && !from.isWater())))
-            .forEach(u -> attackers.put(u, from));
-      }
+      final Map<Unit, Territory> attackers = beside(data, player, site);
       if (!attackers.isEmpty()) {
         out.add(
             new Option(
@@ -211,11 +200,72 @@ public final class PeaceAttacks {
                 defenders,
                 attackers,
                 false,
+                "attacks %s under the Monroe Doctrine",
                 "Monroe Doctrine (at peace): attack the units of "
                     + defenders.get(0).getOwner().getName()
                     + " in "
                     + site.getName()
                     + "? Choose the units that attack, or none."));
+      }
+    }
+    return out;
+  }
+
+  /** {@code player}'s units beside {@code site} that may move into it to attack. */
+  private static Map<Unit, Territory> beside(
+      final GameState data, final GamePlayer player, final Territory site) {
+    final Map<Unit, Territory> attackers = new LinkedHashMap<>();
+    for (final Territory from : data.getMap().getNeighbors(site)) {
+      from.getMatches(
+              Matches.unitIsOwnedBy(player)
+                  .and(Matches.unitIsNotInfrastructure())
+                  .and(Matches.unitHasMovementLeft())
+                  .and(Matches.unitIsNotDisabled())
+                  .and(Matches.unitCanNotMoveDuringCombatMove().negate())
+                  .and(u -> !InPort.isInPort(u))
+                  .and(
+                      u ->
+                          Matches.unitIsAir().test(u)
+                              || (u.getUnitAttachment().isSea() && site.isWater() && from.isWater())
+                              || (Matches.unitIsLand().test(u)
+                                  && !site.isWater()
+                                  && !from.isWater())))
+          .forEach(u -> attackers.put(u, from));
+    }
+    return attackers;
+  }
+
+  static List<Option> campaignAttacks(final GameState data, final GamePlayer player) {
+    final List<Option> out = new ArrayList<>();
+    for (final Campaign.Targets targets : Campaign.peaceTargets(data, player)) {
+      final Predicate<Unit> enemy =
+          u -> targets.players().contains(u.getOwner()) && mayClashMonroe(player, u.getOwner());
+      for (final Territory site : targets.zones()) {
+        // not where its own units are (a battle of its combat movement)
+        if (site.anyUnitsMatch(Matches.unitIsOwnedBy(player))) {
+          continue;
+        }
+        final List<Unit> defenders = site.getMatches(enemy.and(Matches.unitIsNotInfrastructure()));
+        if (defenders.isEmpty()) {
+          continue;
+        }
+        final Map<Unit, Territory> attackers = beside(data, player, site);
+        if (!attackers.isEmpty()) {
+          out.add(
+              new Option(
+                  site,
+                  defenders,
+                  attackers,
+                  false,
+                  "attacks %s after the campaign of " + targets.nation().getName(),
+                  "After the campaign of "
+                      + targets.nation().getName()
+                      + " (at peace): attack the units of "
+                      + defenders.get(0).getOwner().getName()
+                      + " in "
+                      + site.getName()
+                      + "? Choose the units that attack, or none."));
+        }
       }
     }
     return out;
@@ -305,12 +355,9 @@ public final class PeaceAttacks {
     bridge
         .getHistoryWriter()
         .startEvent(
-            (option.clash()
-                    ? player.getName() + " clashes at the border with " + defender.getName()
-                    : player.getName()
-                        + " attacks "
-                        + defender.getName()
-                        + " under the Monroe Doctrine")
+            player.getName()
+                + " "
+                + String.format(option.what(), defender.getName())
                 + " in "
                 + site.getName()
                 + " with "
