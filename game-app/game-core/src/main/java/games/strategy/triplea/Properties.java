@@ -243,6 +243,11 @@ public final class Properties implements Constants {
     return properties.get(DIPLOMACY_SUPPLY_STAGE, 0);
   }
 
+  /** Control of Minor Powers: the relationship type of a controller and the nation it controls. */
+  public static String getControlRelationship(final GameProperties properties) {
+    return properties.get(CONTROL_RELATIONSHIP, "");
+  }
+
   /** Diplomacy: from this stage the Major Power collects {@link #getDiplomacyIncome}. */
   public static int getDiplomacyIncomeStage(final GameProperties properties) {
     return properties.get(DIPLOMACY_INCOME_STAGE, 0);

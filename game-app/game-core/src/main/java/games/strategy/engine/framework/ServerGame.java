@@ -40,6 +40,7 @@ import games.strategy.engine.random.RandomStats;
 import games.strategy.net.INode;
 import games.strategy.net.Messengers;
 import games.strategy.net.websocket.ClientNetworkBridge;
+import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.EditDelegate;
 import games.strategy.triplea.settings.ClientSetting;
@@ -444,7 +445,7 @@ public class ServerGame extends AbstractGame {
   }
 
   private void runStep(final boolean stepIsRestoredFromSavedGame) {
-    if (getCurrentStep().hasReachedMaxRunCount()) {
+    if (getCurrentStep().hasReachedMaxRunCount() || Control.skips(gameData, getCurrentStep())) {
       gameData.getSequence().next();
       return;
     }
@@ -603,11 +604,13 @@ public class ServerGame extends AbstractGame {
   }
 
   private void waitForPlayerToFinishStep() {
-    final GamePlayer gamePlayer = getCurrentStep().getPlayerId();
+    final GamePlayer stepPlayer = getCurrentStep().getPlayerId();
     // no player specified for the given step
-    if (gamePlayer == null) {
+    if (stepPlayer == null) {
       return;
     }
+    // a controlled nation's steps are played by its controller
+    final GamePlayer gamePlayer = Control.actingFor(gameData, stepPlayer);
     if (!getCurrentStep().getDelegate().delegateCurrentlyRequiresUserInput()) {
       return;
     }

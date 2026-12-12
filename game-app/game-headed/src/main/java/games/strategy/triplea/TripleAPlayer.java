@@ -16,6 +16,7 @@ import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UserActionAttachment;
+import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.Diplomacy;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
@@ -110,9 +111,19 @@ public class TripleAPlayer extends AbstractBasePlayer {
         }
       };
 
+  // the players of the nations this player Controls (Control)
+  private final Map<GamePlayer, TripleAPlayer> controlled = new HashMap<>();
+
   public TripleAPlayer(final String name, final String playerLabel, final boolean isClient) {
     super(name, playerLabel);
     this.isClient = isClient;
+  }
+
+  private TripleAPlayer playerFor(final GamePlayer nation) {
+    final TripleAPlayer player = new TripleAPlayer(nation.getName(), getPlayerLabel(), isClient);
+    player.initialize(getPlayerBridge(), nation);
+    player.setFrame(ui);
+    return player;
   }
 
   private void politics(final boolean firstRun) {
@@ -173,6 +184,14 @@ public class TripleAPlayer extends AbstractBasePlayer {
   public void start(final String name) {
     // must call super.start
     super.start(name);
+    // the step of a nation this player Controls
+    final GamePlayer stepPlayer = getGameData().getSequence().getStep().getPlayerId();
+    if (stepPlayer != null
+        && !stepPlayer.equals(getGamePlayer())
+        && Control.controls(getGameData(), getGamePlayer(), stepPlayer)) {
+      controlled.computeIfAbsent(stepPlayer, this::playerFor).start(name);
+      return;
+    }
     try {
       startImpl(name);
     } catch (GameOverException e) {

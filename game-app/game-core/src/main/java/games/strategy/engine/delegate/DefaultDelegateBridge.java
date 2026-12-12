@@ -16,6 +16,7 @@ import games.strategy.engine.random.IRandomStats.DiceType;
 import games.strategy.engine.random.RandomStats;
 import games.strategy.net.websocket.ClientNetworkBridge;
 import games.strategy.triplea.ResourceLoader;
+import games.strategy.triplea.delegate.Control;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.triplea.http.client.web.socket.messages.WebSocketMessage;
@@ -98,8 +99,10 @@ public class DefaultDelegateBridge implements IDelegateBridge {
   @Override
   public Player getRemotePlayer(final GamePlayer gamePlayer) {
     try {
+      // a controlled nation's decisions are made by its controller
       final Object implementor =
-          game.getMessengers().getRemote(ServerGame.getRemoteName(gamePlayer));
+          game.getMessengers()
+              .getRemote(ServerGame.getRemoteName(Control.decider(getData(), gamePlayer)));
       return (Player) getOutbound(implementor);
     } catch (final RuntimeException e) {
       if (e.getCause() instanceof MessengerException) {

@@ -55,10 +55,10 @@ import lombok.experimental.UtilityClass;
  *       whose sea zones are all closed.
  * </ul>
  *
- * <p>APPROX (Global War 1936 until diplomacy): "controlled/Aligned nations" are TripleA allies, and
- * a rail or river border is held when the zones on both sides are (damaged railroads come with
- * strategic bombing). Interdiction (rule 12.5) does not stop a path; it may destroy what travels
- * along it.
+ * <p>"Controlled/Aligned nations" are TripleA allies and the nations the player Controls ({@link
+ * Control}). APPROX: a rail or river border is held when the zones on both sides are (damaged
+ * railroads come with strategic bombing). Interdiction (rule 12.5) does not stop a path; it may
+ * destroy what travels along it.
  */
 @UtilityClass
 public final class SupplyPaths {
@@ -616,7 +616,8 @@ public final class SupplyPaths {
    * The player's own, given its units by their owner (the Commonwealth), an ally's, or a neutral's
    * the player's diplomacy lets it trace Supply Paths through ({@link Diplomacy#supplies}).
    */
-  static boolean friendly(final GameState data, final GamePlayer owner, final GamePlayer player) {
+  public static boolean friendly(
+      final GameState data, final GamePlayer owner, final GamePlayer player) {
     if (owner == null || owner.isNull()) {
       return false;
     }
@@ -628,6 +629,7 @@ public final class SupplyPaths {
       return true;
     }
     return data.getRelationshipTracker().isAllied(owner, player)
+        || Control.controls(data, player, owner)
         || Diplomacy.supplies(data, owner, player);
   }
 }

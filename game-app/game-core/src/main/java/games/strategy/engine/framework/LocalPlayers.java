@@ -2,6 +2,7 @@ package games.strategy.engine.framework;
 
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.player.Player;
+import games.strategy.triplea.delegate.Control;
 import java.util.Collections;
 import java.util.Set;
 
@@ -21,10 +22,17 @@ public class LocalPlayers {
     return Collections.unmodifiableSet(localPlayers);
   }
 
+  /** Whether a local human plays {@code player}, or makes its decisions as its controller. */
   public boolean playing(final GamePlayer player) {
-    return player != null
-        && localPlayers.stream()
-            .anyMatch(gamePlayer -> isGamePlayerWithPlayerId(gamePlayer, player));
+    if (player == null) {
+      return false;
+    }
+    final GamePlayer decider = Control.decider(player.getData(), player);
+    return localPlayers.stream()
+        .anyMatch(
+            gamePlayer ->
+                isGamePlayerWithPlayerId(gamePlayer, player)
+                    || isGamePlayerWithPlayerId(gamePlayer, decider));
   }
 
   private static boolean isGamePlayerWithPlayerId(

@@ -99,6 +99,9 @@ public class PlayerAttachment extends DefaultAttachment {
   // player; condition yes, no, atWar (the recipient is at war with a Major Power) or group:<name>
   // (one sender of the player's alliance per round for the group's recipients)
   private @Nullable List<String> lendLease = null;
+  // who gains Control of the player when it is attacked (Control): "Alliance:Major:Major..." for
+  // an attacker of that Alliance
+  private @Nullable List<String> controlledBy = null;
   // no Lend-lease while the player's income is below this
   @Getter private int lendLeaseMinimumIncome = 0;
   // "recipient:n": +n Supply Path range when delivering Lend-lease to the recipient
@@ -259,6 +262,35 @@ public class PlayerAttachment extends DefaultAttachment {
       lendLease = new ArrayList<>();
     }
     lendLease.add(value);
+  }
+
+  private void setControlledBy(final String value) throws GameParseException {
+    final String[] parts = splitOnColon(value);
+    if (parts.length < 2) {
+      throw new GameParseException(
+          "controlledBy must be Alliance:Major..., not " + value + thisErrorMsg());
+    }
+    for (int i = 1; i < parts.length; i++) {
+      if (getData().getPlayerList().getPlayerId(parts[i]) == null) {
+        throw new GameParseException("controlledBy: no player " + parts[i] + thisErrorMsg());
+      }
+    }
+    if (controlledBy == null) {
+      controlledBy = new ArrayList<>();
+    }
+    controlledBy.add(value);
+  }
+
+  private void setControlledBy(final List<String> value) {
+    controlledBy = value;
+  }
+
+  public List<String> getControlledBy() {
+    return getListProperty(controlledBy);
+  }
+
+  private void resetControlledBy() {
+    controlledBy = null;
   }
 
   private void setLendLease(final List<String> value) {
@@ -989,6 +1021,13 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setSurrendersWithout,
                   this::getSurrendersWithout,
                   this::resetSurrendersWithout));
+      case "controlledBy" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setControlledBy,
+                  this::setControlledBy,
+                  this::getControlledBy,
+                  this::resetControlledBy));
       case "lendLease" ->
           Optional.of(
               MutableProperty.of(

@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import games.strategy.engine.data.changefactory.ChangeFactory;
 import games.strategy.engine.data.gameparser.GameParser;
 import games.strategy.engine.delegate.IDelegateBridge;
+import games.strategy.engine.framework.LocalPlayers;
 import games.strategy.engine.framework.ServerGame;
 import games.strategy.engine.framework.startup.ui.PlayerTypes;
 import games.strategy.engine.history.Event;
@@ -56,6 +57,7 @@ import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.Alignment;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
+import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.ConvoyLines;
 import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.Declarations;
@@ -256,7 +258,28 @@ class Gw1936SmokeTest {
               .isZero();
         }
       }
+      Control.controller(data, player)
+          .ifPresent(
+              c -> log.info("GW1936 summary: {} Controls {}", c.getName(), player.getName()));
     }
+    // rule 4.5: what the controlled nations did in their own steps
+    final Set<String> controlledSteps = new HashSet<>();
+    for (final GameStep s : data.getSequence()) {
+      if (s.getProperties().getProperty(GameStep.PropertyKeys.CONTROLLED_BY) != null) {
+        controlledSteps.add(s.getName());
+      }
+    }
+    final long events =
+        Collections.list(
+                ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+            .stream()
+            .filter(
+                n ->
+                    n instanceof games.strategy.engine.history.Step s
+                        && controlledSteps.contains(s.getStepName()))
+            .mapToLong(n -> ((DefaultMutableTreeNode) n).getChildCount())
+            .sum();
+    log.info("GW1936 summary: {} events in controlled nations' steps", events);
   }
 
   /** Stage payments made (rule 8.3): the purchase step's "... becomes ..." lines. */
@@ -6886,6 +6909,145 @@ class Gw1936SmokeTest {
   private static List<Unit> germanyFleet(
       final GameData data, final GamePlayer germany, final String type, final int count) {
     return new ArrayList<>(data.getUnitTypeList().getUnitTypeOrThrow(type).create(count, germany));
+  }
+
+  /**
+   * Rule 4.5: a nation a Major Power attacks comes under the Control of a Major Power of another
+   * Alliance at the end of the Attacker's Combat Phase; until then that Major Power decides for it.
+   */
+  @Test
+  void attackedMinorPowersComeUnderControl() {
+    final GameData data = controlData();
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer greece = player(britain, "Greece");
+    final GamePlayer italy = player(britain, "Italy");
+    // "Great Britain attacks Greece. After the British Combat Phase, Greece becomes controlled by
+    // Italy, as it is the closest Axis Major Power."
+    relate(data, britain, greece, "War");
+    data.getSequence().setRoundAndStep(1, "Combat", britain);
+    assertThat(Control.controller(data, greece)).isEmpty();
+    assertThat(Control.decider(data, greece)).isEqualTo(italy);
+    assertThat(Control.decider(data, player(britain, "Turkey")))
+        .as("not at war")
+        .isNotEqualTo(italy);
+    Control.assign(bridge(data, britain, 0));
+    assertThat(Control.controller(data, greece)).contains(italy);
+    assertThat(data.getRelationshipTracker().getRelationshipType(greece, italy).getName())
+        .isEqualTo("Control");
+    assertThat(Control.decider(data, greece)).isEqualTo(italy);
+    // "Once a nation is controlled, attacks by Major Powers do not change Control"
+    final GamePlayer germany = player(britain, "Germany");
+    relate(data, germany, greece, "War");
+    data.getSequence().setRoundAndStep(1, "Combat", germany);
+    Control.assign(bridge(data, germany, 0));
+    assertThat(Control.controller(data, greece)).contains(italy);
+
+    // the Axis and Comintern: "Americas (USA), All others (GB)"
+    final GamePlayer ussr = player(britain, "USSR");
+    relate(data, germany, player(britain, "Poland"), "War");
+    relate(data, germany, player(britain, "Brazil"), "War");
+    relate(data, ussr, player(britain, "Finland"), "War");
+    Control.assign(bridge(data, germany, 0));
+    Control.assign(bridge(data, ussr, 0));
+    assertThat(Control.controller(data, player(britain, "Poland"))).contains(britain);
+    assertThat(Control.controller(data, player(britain, "Brazil")))
+        .contains(player(britain, "USA"));
+    assertThat(Control.controller(data, player(britain, "Finland"))).contains(britain);
+
+    // the closest Axis Major Power that has not surrendered
+    final GamePlayer norway = player(britain, "Norway");
+    assertThat(Control.toGainControl(data, norway, britain)).contains(germany);
+    assertThat(Control.toGainControl(data, greece, britain)).contains(italy);
+    relate(data, britain, italy, "War");
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Rome"), britain));
+    assertThat(Control.toGainControl(data, greece, britain))
+        .as("Italy has surrendered, Germany is at war with Greece")
+        .contains(player(britain, "Japan"));
+    // only Major Powers' attacks
+    assertThat(Control.toGainControl(data, norway, player(britain, "Siam"))).isEmpty();
+  }
+
+  /**
+   * Rule 4.5: the controller plays the nation's steps in its own Player Turn, decides for it, flies
+   * over it and traces Supply Paths through it.
+   */
+  @Test
+  void controllersPlayTheirMinorPowers() {
+    final GameData data = controlData();
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germany = player(britain, "Germany");
+    final GamePlayer poland = player(britain, "Poland");
+    final GameStep british = step(data, "greatBritainPolandCombatMove");
+    final GameStep german = step(data, "germanyPolandCombatMove");
+    assertThat(british.getPlayerId()).isEqualTo(poland);
+    assertThat(Control.skips(data, british)).isTrue();
+    assertThat(Control.skips(data, step(data, "greatBritainCombatMove"))).isFalse();
+
+    final Territory konigsberg = territory(data, "Königsberg");
+    final Territory bohemia = territory(data, "Bohemia");
+    for (final Territory t : List.of(konigsberg, bohemia)) {
+      data.performChange(ChangeFactory.changeOwner(t, britain));
+      data.performChange(ChangeFactory.removeUnits(t, List.copyOf(t.getUnits())));
+    }
+    final List<Unit> fighter = create(data, konigsberg, britain, "fighter", 1);
+    final MoveDescription over =
+        new MoveDescription(
+            fighter,
+            new Route(
+                konigsberg,
+                territory(data, "West Poland"),
+                territory(data, "Dolnoslaske"),
+                bohemia));
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
+    assertThat(new MoveValidator(data, true).validateMove(over, britain).isMoveValid()).isFalse();
+    assertThat(SupplyPaths.friendly(data, poland, britain)).isFalse();
+    final LocalPlayers local = new LocalPlayers(Set.of(human(britain)));
+    assertThat(local.playing(poland)).isFalse();
+
+    relate(data, germany, poland, "War");
+    data.getSequence().setRoundAndStep(1, "Combat", germany);
+    assertThat(local.playing(poland)).as("Great Britain will gain Control").isTrue();
+    Control.assign(bridge(data, germany, 0));
+    assertThat(Control.skips(data, british)).isFalse();
+    assertThat(Control.skips(data, german)).isTrue();
+    assertThat(Control.actingFor(data, poland)).isEqualTo(britain);
+    assertThat(Control.actingFor(data, germany)).isEqualTo(germany);
+    assertThat(local.playing(poland)).isTrue();
+    assertThat(SupplyPaths.friendly(data, poland, britain)).isTrue();
+    data.getSequence().setRoundAndStep(1, "Non Combat Move", britain);
+    assertThat(new MoveValidator(data, true).validateMove(over, britain).getError()).isNull();
+  }
+
+  private static Player human(final GamePlayer player) {
+    final Player human = mock(Player.class);
+    when(human.getGamePlayer()).thenReturn(player);
+    when(human.isAi()).thenReturn(false);
+    return human;
+  }
+
+  private static GameStep step(final GameData data, final String name) {
+    for (final GameStep s : data.getSequence()) {
+      if (s.getName().equals(name)) {
+        return s;
+      }
+    }
+    throw new IllegalArgumentException(name);
+  }
+
+  private static void relate(
+      final GameData data, final GamePlayer a, final GamePlayer b, final String type) {
+    data.performChange(
+        ChangeFactory.relationshipChange(
+            a,
+            b,
+            data.getRelationshipTracker().getRelationshipType(a, b),
+            data.getRelationshipTypeList().getRelationshipType(type)));
+  }
+
+  private static GameData controlData() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Control.inUse(data), "Control of Minor Powers only");
+    return data;
   }
 
   private static GameData declarationsData() {

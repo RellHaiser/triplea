@@ -14,6 +14,7 @@ import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
@@ -75,8 +76,28 @@ import org.triplea.util.Tuple;
  */
 @Slf4j
 public abstract class AbstractAi extends AbstractBasePlayer {
+  // the AIs that play the nations this player Controls (Control)
+  private final Map<GamePlayer, AbstractAi> controlled = new HashMap<>();
+
   public AbstractAi(final String name, final String playerLabel) {
     super(name, playerLabel);
+  }
+
+  /**
+   * An AI like this one for {@code nation}, which this player Controls; null if none can be made.
+   */
+  private @Nullable AbstractAi aiFor(final GamePlayer nation) {
+    try {
+      final AbstractAi ai =
+          getClass()
+              .getConstructor(String.class, String.class)
+              .newInstance(nation.getName(), getPlayerLabel());
+      ai.initialize(getPlayerBridge(), nation);
+      return ai;
+    } catch (final ReflectiveOperationException e) {
+      log.warn("No AI for " + nation.getName() + ", controlled by " + getGamePlayer().getName());
+      return null;
+    }
   }
 
   /**
@@ -615,6 +636,17 @@ public abstract class AbstractAi extends AbstractBasePlayer {
   @Override
   public final void start(final String name) {
     super.start(name);
+    // the step of a nation this player Controls
+    final GamePlayer stepPlayer = getGameData().getSequence().getStep().getPlayerId();
+    if (stepPlayer != null
+        && !stepPlayer.equals(getGamePlayer())
+        && Control.controls(getGameData(), getGamePlayer(), stepPlayer)) {
+      final AbstractAi ai = controlled.computeIfAbsent(stepPlayer, this::aiFor);
+      if (ai != null) {
+        ai.start(name);
+      }
+      return;
+    }
     final GamePlayer gamePlayer = this.getGamePlayer();
     if (GameStep.isBidStepName(name)) {
       final IPurchaseDelegate purchaseDelegate =

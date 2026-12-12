@@ -69,6 +69,8 @@ public class GameStep extends GameDataComponent {
     String ONLY_REPAIR_IF_DISABLED = "onlyRepairIfDisabled";
     // screening battles, and the moves after them (Screening); the step has combatMove too
     String CONTINUING_MOVE = "continuingMove";
+    // a controlled nation's step, played only while this player Controls it (Control)
+    String CONTROLLED_BY = "controlledBy";
   }
 
   /**

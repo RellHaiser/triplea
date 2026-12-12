@@ -92,6 +92,7 @@ public interface Constants {
   String LEND_LEASE = "Lend-lease";
   String DIPLOMACY_HIT = "Diplomacy Hit";
   String DIPLOMACY_SUPPLY_STAGE = "Diplomacy Supply Stage";
+  String CONTROL_RELATIONSHIP = "Control Relationship";
   String DIPLOMACY_INCOME_STAGE = "Diplomacy Income Stage";
   String DIPLOMACY_INCOME = "Diplomacy Income";
   String STRATEGIC_RAIL_CAPACITIES = "Strategic Rail Capacities";

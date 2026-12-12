@@ -31,6 +31,7 @@ import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.BaseTripleADelegate;
+import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.InPort;
@@ -248,6 +249,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
       needToCheckDefendingPlanesCanLand = false;
     }
     AirPatrol.removeStranded(bridge);
+    // rule 4.5: the nations attacked come under Control at the end of the Combat Phase
+    Control.assign(bridge);
     super.end();
     needToInitialize = true;
     needToScramble = true;

@@ -41,6 +41,7 @@ import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProTransportUtils;
 import games.strategy.triplea.ai.pro.util.ProWarByMove;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
+import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
@@ -481,7 +482,8 @@ public abstract class AbstractProAi extends AbstractAi {
 
     // If attacker with more unit strength or strafing and isn't land battle with only air left then
     // don't retreat
-    final boolean isAttacker = player.equals(battle.getAttacker());
+    final boolean isAttacker =
+        player.equals(Control.decider(data, battle.getAttacker())); // or a nation it Controls
     final Collection<Unit> attackers = battle.getAttackingUnits();
     final Collection<Unit> defenders = battle.getDefendingUnits();
     final double strengthDifference =
@@ -691,7 +693,8 @@ public abstract class AbstractProAi extends AbstractAi {
       } else {
         // If defender and could lose battle then don't consider unit cost as just trying to survive
         boolean needToCheck = true;
-        final boolean isAttacker = player.equals(battle.getAttacker());
+        final boolean isAttacker =
+            player.equals(Control.decider(data, battle.getAttacker())); // or one it Controls
         if (!isAttacker) {
           final Collection<Unit> attackers = battle.getAttackingUnits();
           final Collection<Unit> defenders = new ArrayList<>(battle.getDefendingUnits());
