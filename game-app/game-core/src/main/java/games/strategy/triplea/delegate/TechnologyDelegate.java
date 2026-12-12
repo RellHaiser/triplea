@@ -99,6 +99,9 @@ public class TechnologyDelegate extends BaseTripleADelegate implements ITechDele
   @Override
   public void end() {
     super.end();
+    if (player != null) {
+      bridge.addChange(Treaties.spendExtraTechRolls(player));
+    }
     needToInitialize = true;
   }
 

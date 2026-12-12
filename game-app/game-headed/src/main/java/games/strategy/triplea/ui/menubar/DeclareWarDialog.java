@@ -5,6 +5,7 @@ import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.player.Player;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.delegate.Declarations;
+import games.strategy.triplea.delegate.Treaties;
 import games.strategy.triplea.delegate.remote.IDiplomacyDelegate;
 import games.strategy.triplea.player.AbstractBasePlayer;
 import games.strategy.triplea.ui.TripleAFrame;
@@ -16,8 +17,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.triplea.java.ThreadRunner;
 
 /**
- * Game menu "Declare War...": a local human player asks for a declaration of war at any time, also
- * in other players' turns (Declarations). It is made at the next safe point.
+ * Game menu "Diplomacy...": a local human player asks for a declaration of war, or to sign or end a
+ * treaty, at any time, also in other players' turns (Declarations, Treaties). It is made at the
+ * next safe point.
  */
 @Slf4j
 final class DeclareWarDialog {
@@ -37,15 +39,18 @@ final class DeclareWarDialog {
         for (final PoliticalActionAttachment a : Declarations.available(data, gp)) {
           choices.add(new Choice(p, a.getName(), Declarations.label(a, gp)));
         }
+        for (final PoliticalActionAttachment a : Treaties.available(data, gp)) {
+          choices.add(new Choice(p, a.getName(), Treaties.label(a, gp)));
+        }
       }
     }
     if (choices.isEmpty()) {
       JOptionPane.showMessageDialog(
           frame,
 """
-None of your nations may declare war on a Major Power now.
+None of your nations may declare war on a Major Power, or sign or end a treaty, now.
 War on a Minor Power comes from a land unit's combat move into it.""",
-          "Declare War",
+          "Diplomacy",
           JOptionPane.INFORMATION_MESSAGE);
       return;
     }
@@ -54,9 +59,10 @@ War on a Minor Power comes from a land unit's combat move into it.""",
         JOptionPane.showInputDialog(
             frame,
 """
-The declaration is made at the next safe point:
-after the current move, before the next battle, or between steps.""",
-            "Declare War",
+It is made at the next safe point:
+after the current move, before the next battle, or between steps.
+A treaty is signed only if the other nation accepts.""",
+            "Diplomacy",
             JOptionPane.WARNING_MESSAGE,
             null,
             labels,
@@ -82,10 +88,10 @@ after the current move, before the next battle, or between steps.""",
               SwingUtilities.invokeLater(
                   () ->
                       JOptionPane.showMessageDialog(
-                          frame, error, "Declare War", JOptionPane.ERROR_MESSAGE));
+                          frame, error, "Diplomacy", JOptionPane.ERROR_MESSAGE));
             }
           } catch (final RuntimeException e) {
-            log.error("Could not ask for the declaration of war", e);
+            log.error("Could not ask for the declaration of war or treaty", e);
           }
         });
   }

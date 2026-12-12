@@ -39,6 +39,7 @@ import games.strategy.triplea.ai.pro.util.ProScreening;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProTransportUtils;
+import games.strategy.triplea.ai.pro.util.ProTreaties;
 import games.strategy.triplea.ai.pro.util.ProWarByMove;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.delegate.Control;
@@ -903,8 +904,20 @@ public abstract class AbstractProAi extends AbstractAi {
   }
 
   @Override
+  public boolean acceptAction(
+      final GamePlayer playerSendingProposal,
+      final String acceptanceQuestion,
+      final boolean politics) {
+    return ProTreaties.accepts(
+            getGameData(), getGamePlayer(), playerSendingProposal, acceptanceQuestion)
+        .orElseGet(() -> super.acceptAction(playerSendingProposal, acceptanceQuestion, politics));
+  }
+
+  @Override
   public void politicalActions() {
     initializeData();
+    // treaties are asked for here and made at the end of the step (rules 6.1 to 6.5)
+    ProTreaties.act(getGameData(), getGamePlayer(), getPlayerBridge());
 
     if (storedPoliticalActions == null) {
       politicsAi.politicalActions();

@@ -41,6 +41,22 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
   // not offered as a political action: a combat move of a land unit into a territory of one of the
   // players it starts a war with makes it (WarByMove)
   @Getter private boolean byCombatMove = false;
+  // with byCombatMove: made only by moves into these territories (e.g. a sphere of influence)
+  private @Nullable List<String> byCombatMoveInto = null;
+  // false: not a declaration of war (not recorded in PlayerAttachment declaredWarOn)
+  @Getter private boolean declaresWar = true;
+  // with byCombatMove: a combat move of a land unit into one of these territories, still the
+  // property of a player at peace with the mover, Annexes it instead: it becomes the mover's
+  // without combat or war ("remove": the units there are removed; "replace": they become the
+  // mover's); annexedThenControlledBy gains Control of the territory's former owner
+  private @Nullable List<String> annexes = null;
+  @Getter private String annexedUnits = "remove";
+  @Getter private @Nullable String annexedThenControlledBy = null;
+  // signs or ends a treaty (Treaties): not offered in the politics step, but at any time
+  @Getter private boolean treaty = false;
+  // offered to the player, with nobody else to accept, at the end of its combat in a turn in which
+  // it captured this territory (Treaties)
+  @Getter private @Nullable String offeredAfterCapturing = null;
 
   public PoliticalActionAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -137,6 +153,76 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
     relationshipChange.add(relChange.intern());
   }
 
+  private void setByCombatMoveInto(final String value) throws GameParseException {
+    if (byCombatMoveInto == null) {
+      byCombatMoveInto = new ArrayList<>();
+    }
+    byCombatMoveInto.add(value.intern());
+  }
+
+  private void setByCombatMoveInto(final List<String> value) {
+    byCombatMoveInto = value;
+  }
+
+  public List<String> getByCombatMoveInto() {
+    return getListProperty(byCombatMoveInto);
+  }
+
+  private void resetByCombatMoveInto() {
+    byCombatMoveInto = null;
+  }
+
+  private void setDeclaresWar(final Boolean value) {
+    declaresWar = value;
+  }
+
+  private void setAnnexes(final String value) throws GameParseException {
+    if (annexes == null) {
+      annexes = new ArrayList<>();
+    }
+    annexes.add(value.intern());
+  }
+
+  private void setAnnexes(final List<String> value) {
+    annexes = value;
+  }
+
+  public List<String> getAnnexes() {
+    return getListProperty(annexes);
+  }
+
+  private void resetAnnexes() {
+    annexes = null;
+  }
+
+  private void setAnnexedUnits(final String value) {
+    annexedUnits = value.intern();
+  }
+
+  private void resetAnnexedUnits() {
+    annexedUnits = "remove";
+  }
+
+  private void setAnnexedThenControlledBy(final String value) {
+    annexedThenControlledBy = value.intern();
+  }
+
+  private void resetAnnexedThenControlledBy() {
+    annexedThenControlledBy = null;
+  }
+
+  private void setTreaty(final Boolean value) {
+    treaty = value;
+  }
+
+  private void setOfferedAfterCapturing(final String value) {
+    offeredAfterCapturing = value.intern();
+  }
+
+  private void resetOfferedAfterCapturing() {
+    offeredAfterCapturing = null;
+  }
+
   private void setByCombatMove(final Boolean value) {
     byCombatMove = value;
   }
@@ -223,7 +309,7 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
     return CollectionUtils.getMatches(
         getPoliticalActionAttachments(player),
         Matches.politicalActionAffectsAtLeastOneAlivePlayer(player)
-            .and(action -> !action.isByCombatMove())
+            .and(action -> !action.isByCombatMove() && !action.isTreaty())
             .and(Matches.abstractUserActionAttachmentCanBeAttempted(testedConditions)));
   }
 
@@ -245,6 +331,44 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
                   this::setRelationshipChange,
                   this::getRelationshipChange,
                   this::resetRelationshipChange));
+      case "byCombatMoveInto" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setByCombatMoveInto,
+                  this::setByCombatMoveInto,
+                  this::getByCombatMoveInto,
+                  this::resetByCombatMoveInto));
+      case "declaresWar" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setDeclaresWar,
+                  this::isDeclaresWar,
+                  () -> true));
+      case "annexes" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAnnexes, this::setAnnexes, this::getAnnexes, this::resetAnnexes));
+      case "annexedUnits" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setAnnexedUnits, this::getAnnexedUnits, this::resetAnnexedUnits));
+      case "annexedThenControlledBy" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setAnnexedThenControlledBy,
+                  this::getAnnexedThenControlledBy,
+                  this::resetAnnexedThenControlledBy));
+      case "treaty" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool, this::setTreaty, this::isTreaty, () -> false));
+      case "offeredAfterCapturing" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setOfferedAfterCapturing,
+                  this::getOfferedAfterCapturing,
+                  this::resetOfferedAfterCapturing));
       case "byCombatMove" ->
           Optional.of(
               MutableProperty.ofMapper(

@@ -41,6 +41,8 @@ public class EndRoundDelegate extends BaseTripleADelegate {
   @Override
   public void start() {
     super.start();
+    // treaties' trade at the end of each round (e.g. Global War 1936 rule 6.4)
+    Treaties.endOfRound(bridge);
     if (gameOver) {
       return;
     }

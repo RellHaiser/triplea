@@ -178,7 +178,7 @@ public abstract class AbstractUserActionAttachment extends AbstractConditionsAtt
     setAttemptsLeftThisTurn(getInt(attempts));
   }
 
-  private int getAttemptsLeftThisTurn() {
+  public int getAttemptsLeftThisTurn() {
     return attemptsLeftThisTurn;
   }
 

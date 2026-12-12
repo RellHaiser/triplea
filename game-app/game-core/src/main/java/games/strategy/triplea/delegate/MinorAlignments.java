@@ -34,8 +34,11 @@ import javax.annotation.Nullable;
  *       nation is not controlled).
  *   <li>atWarWith:Enemy:Surrendered: at once when the Major Power is at war with Enemy, once
  *       Surrendered has surrendered.
+ *   <li>controlledAtWarWith:Enemy: at once when the Major Power Controls the nation and is at war
+ *       with Enemy.
  *   <li>attacked:by:Players... / attacked:except:Players...: at the end of the Combat Phase of a
- *       player (of these, or not of these) at war with the nation.
+ *       player (of these, or not of these) at war with the nation; attacked:declaredBy:Players...
+ *       only if that player declared the war (not by a move without one, {@link WarByMove}).
  *   <li>warOn:Attacker:Nations...: at the end of Attacker's Combat Phase, when it is at war with
  *       one of these.
  *   <li>adjacentLandUnit[:Controllers...]: at the beginning of the Major Power's Player Turn (its
@@ -144,12 +147,23 @@ public final class MinorAlignments {
             && major.isAtWar(p.get(0))
             && Alignment.hasSurrendered(p.get(1));
       }
+      case "controlledAtWarWith" -> {
+        final List<GamePlayer> p = players(data, rule.args());
+        yield when == When.AT_ONCE
+            && p.size() == 1
+            && major.isAtWar(p.get(0))
+            && Control.controller(data, nation).filter(major::equals).isPresent();
+      }
       case "attacked" -> {
         final List<GamePlayer> listed = players(data, rule.args().subList(1, rule.args().size()));
-        final boolean by = "by".equals(rule.args().get(0));
+        final String how = rule.args().get(0);
+        // declaredBy: not when attacked without a declaration of war (a sphere of influence)
+        final boolean by = "by".equals(how) || "declaredBy".equals(how);
         yield when == When.AFTER_COMBAT
             && stepPlayer.isAtWar(nation)
-            && listed.contains(stepPlayer) == by;
+            && listed.contains(stepPlayer) == by
+            && (!"declaredBy".equals(how)
+                || PlayerAttachment.getDeclaredWarOn(stepPlayer).contains(nation));
       }
       case "warOn" -> {
         final List<GamePlayer> p = players(data, rule.args());
@@ -206,6 +220,9 @@ public final class MinorAlignments {
         if (major != null
             && !major.isAtWar(nation)
             && holds(data, nation, major, rule, when, stepPlayer)) {
+          if ("attacked".equals(rule.condition()) || "warOn".equals(rule.condition())) {
+            SphereOfInfluence.exemptAlignment(bridge, stepPlayer, nation);
+          }
           align(bridge, nation, major, reason(rule, stepPlayer));
           break;
         }
@@ -216,7 +233,7 @@ public final class MinorAlignments {
   private static String reason(final Rule rule, final GamePlayer stepPlayer) {
     return switch (rule.condition()) {
       case "sharedEnemy" -> "at war with the same Major Power as its controller";
-      case "atWar", "atWarWith" -> "at war";
+      case "atWar", "atWarWith", "controlledAtWarWith" -> "at war";
       case "attacked", "warOn" ->
           "after the Combat Phase of " + (stepPlayer == null ? "" : stepPlayer.getName());
       case "adjacentLandUnit" -> "land units next to it";

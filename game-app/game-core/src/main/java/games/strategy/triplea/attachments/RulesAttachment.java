@@ -74,6 +74,10 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
   private @Nullable Set<GamePlayer> atFullProduction = null;
   // any of these players has land or units on the map
   private @Nullable Set<GamePlayer> playersInGame = null;
+  // one of the players has signed all of these treaties at some time (PlayerAttachment treaties)
+  private @Nullable List<String> treatySigned = null;
+  // one of the players has Annexed one of these territories (PlayerAttachment annexed)
+  private @Nullable List<String> annexed = null;
   // any of the condition's players has sent Lend-lease to a nation at war with one of these
   // players, or destroyed Lend-lease one of them sent
   private @Nullable Set<GamePlayer> lendLeaseAgainst = null;
@@ -639,6 +643,44 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
     atFullProduction = null;
   }
 
+  private void setTreatySigned(final String value) throws GameParseException {
+    if (treatySigned == null) {
+      treatySigned = new ArrayList<>();
+    }
+    treatySigned.add(value.intern());
+  }
+
+  private void setTreatySigned(final List<String> value) {
+    treatySigned = value;
+  }
+
+  public List<String> getTreatySigned() {
+    return getListProperty(treatySigned);
+  }
+
+  private void resetTreatySigned() {
+    treatySigned = null;
+  }
+
+  private void setAnnexed(final String value) throws GameParseException {
+    if (annexed == null) {
+      annexed = new ArrayList<>();
+    }
+    annexed.add(value.intern());
+  }
+
+  private void setAnnexed(final List<String> value) {
+    annexed = value;
+  }
+
+  public List<String> getAnnexed() {
+    return getListProperty(annexed);
+  }
+
+  private void resetAnnexed() {
+    annexed = null;
+  }
+
   private void setPlayersInGame(final String value) throws GameParseException {
     playersInGame = parsePlayers("playersInGame", value);
   }
@@ -786,6 +828,8 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
             && getAtWartimeIncome().isEmpty()
             && getAtFullProduction().isEmpty()
             && getPlayersInGame().isEmpty()
+            && getTreatySigned().isEmpty()
+            && getAnnexed().isEmpty()
             && getLendLeaseAgainst().isEmpty()
             && (techs == null || techs.isEmpty())
             && (relationship == null || relationship.isEmpty())
@@ -999,6 +1043,20 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
           getAtWartimeIncome().stream().allMatch(PlayerAttachment::hasReachedWartimeIncome)
               && getAtFullProduction().stream()
                   .allMatch(p -> PlayerAttachment.getIncomeShortfall(p) == 0);
+    }
+    // check for treaties signed and territories Annexed
+    if (objectiveMet && !getTreatySigned().isEmpty()) {
+      objectiveMet =
+          players.stream()
+              .anyMatch(p -> PlayerAttachment.getTreaties(p).containsAll(getTreatySigned()));
+    }
+    if (objectiveMet && !getAnnexed().isEmpty()) {
+      objectiveMet =
+          players.stream()
+              .anyMatch(
+                  p ->
+                      PlayerAttachment.getAnnexedZones(p).stream()
+                          .anyMatch(getAnnexed()::contains));
     }
     // check for players with land or units
     if (objectiveMet) {
@@ -1423,6 +1481,17 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
                   this::setAtFullProduction,
                   this::getAtFullProduction,
                   this::resetAtFullProduction));
+      case "treatySigned" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setTreatySigned,
+                  this::setTreatySigned,
+                  this::getTreatySigned,
+                  this::resetTreatySigned));
+      case "annexed" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAnnexed, this::setAnnexed, this::getAnnexed, this::resetAnnexed));
       case "playersInGame" ->
           Optional.of(
               MutableProperty.of(

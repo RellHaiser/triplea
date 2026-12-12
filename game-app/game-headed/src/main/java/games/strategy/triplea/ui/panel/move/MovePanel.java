@@ -672,8 +672,11 @@ public class MovePanel extends AbstractMovePanel {
                       JOptionPane.getFrameForComponent(MovePanel.this),
                       "<html><body style='width: 300px'>"
                           + WarByMove.describe(owner, wars)
-                          + "<br><br>Declare war?",
-                      "Declaration of War",
+                          + "<br><br>"
+                          + WarByMove.question(wars),
+                      WarByMove.question(wars).equals("Annex?")
+                          ? "Annexation"
+                          : "Declaration of War",
                       JOptionPane.YES_NO_OPTION,
                       JOptionPane.WARNING_MESSAGE)
                   == JOptionPane.YES_OPTION;

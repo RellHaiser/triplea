@@ -43,8 +43,10 @@ import games.strategy.triplea.ai.pro.util.ProScreening;
 import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
 import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
+import games.strategy.triplea.ai.pro.util.ProTreaties;
 import games.strategy.triplea.ai.pro.util.ProUpgradeUtils;
 import games.strategy.triplea.ai.pro.util.ProWarByMove;
+import games.strategy.triplea.attachments.ICondition;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.RulesAttachment;
@@ -82,6 +84,7 @@ import games.strategy.triplea.delegate.PurchaseDelegate;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipCrews;
 import games.strategy.triplea.delegate.ShipRepairs;
+import games.strategy.triplea.delegate.SphereOfInfluence;
 import games.strategy.triplea.delegate.StagedTechnology;
 import games.strategy.triplea.delegate.StrategicNaval;
 import games.strategy.triplea.delegate.StrategicRail;
@@ -89,8 +92,10 @@ import games.strategy.triplea.delegate.SupplyPaths;
 import games.strategy.triplea.delegate.TechAdvance;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
+import games.strategy.triplea.delegate.Treaties;
 import games.strategy.triplea.delegate.UndoableMove;
 import games.strategy.triplea.delegate.UndoablePlacement;
+import games.strategy.triplea.delegate.WarByMove;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.BattleTracker;
 import games.strategy.triplea.delegate.battle.IBattle;
@@ -262,7 +267,24 @@ class Gw1936SmokeTest {
       Control.controller(data, player)
           .ifPresent(
               c -> log.info("GW1936 summary: {} Controls {}", c.getName(), player.getName()));
+      if (!PlayerAttachment.getAnnexedZones(player).isEmpty()) {
+        log.info(
+            "GW1936 summary: {} Annexed {}",
+            player.getName(),
+            PlayerAttachment.getAnnexedZones(player));
+      }
     }
+    // rules 6.1 to 6.4: treaties signed, declined, ended and traded under
+    Collections.list(((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+        .stream()
+        .map(Object::toString)
+        .filter(
+            s ->
+                s.contains(" sign the ")
+                    || s.contains(" declines to sign the ")
+                    || s.contains(" ends the ")
+                    || s.endsWith(": trade"))
+        .forEach(s -> log.info("GW1936 summary: treaty: {}", s));
     // rule 4.5: what the controlled nations did in their own steps
     final Set<String> controlledSteps = new HashSet<>();
     for (final GameStep s : data.getSequence()) {
@@ -6665,6 +6687,13 @@ class Gw1936SmokeTest {
     final IDelegateBridge bridge = bridge(data, italy, 0);
     remote(bridge);
     final MoveDelegate moves = combatMove(data, bridge, italy);
+    // not the Annexation (rule 5.6)
+    PoliticalActionAttachment.getPoliticalActionAttachments(italy).stream()
+        .filter(a -> !a.getAnnexes().isEmpty())
+        .forEach(
+            a ->
+                data.performChange(
+                    ChangeFactory.attachmentPropertyChange(a, 0, "attemptsLeftThisTurn")));
     final MoveDescription landing = new MoveDescription(infantry, new Route(m5, albania));
     assertThat(moves.performMove(landing)).isEmpty();
     assertThat(italy.isAtWar(albanians)).isTrue();
@@ -6702,6 +6731,13 @@ class Gw1936SmokeTest {
             });
     try {
       data.getSequence().setRoundAndStep(2, "Combat Move", germany);
+      // no Annexations (rule 5.6)
+      PoliticalActionAttachment.getPoliticalActionAttachments(germany).stream()
+          .filter(a -> !a.getAnnexes().isEmpty())
+          .forEach(
+              a ->
+                  data.performChange(
+                      ChangeFactory.attachmentPropertyChange(a, 0, "attemptsLeftThisTurn")));
       final Territory from = germanNeighbor(data, dolnoslaske);
       create(data, from, germany, "infantry", 1);
       assertThat(ProWarByMove.attack(data, germany, moves)).as("too weak").isFalse();
@@ -7096,8 +7132,23 @@ class Gw1936SmokeTest {
     final GamePlayer germany = player(ussr, "Germany");
     final IDelegateBridge bridge = bridge(data, ussr, 0);
     remote(bridge);
+    // attacked without a declaration of war (a sphere of influence attack): no Alignment
+    final GameData undeclared = alignData();
+    final GamePlayer ussr2 = undeclared.getPlayerList().getPlayerId("USSR");
+    final IDelegateBridge bridge2 = bridge(undeclared, ussr2, 0);
+    remote(bridge2);
+    relate(undeclared, ussr2, player(ussr2, "Hungary"), "War");
+    undeclared.getSequence().setRoundAndStep(1, "Combat", ussr2);
+    MinorAlignments.afterCombat(bridge2);
+    assertThat(territory(undeclared, "Hungary").getOwner().getName()).isEqualTo("Hungary");
+
     relate(data, ussr, player(ussr, "Hungary"), "War");
     relate(data, ussr, player(ussr, "Norway"), "War");
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(ussr),
+            new ArrayList<>(List.of(player(ussr, "Hungary"))),
+            "declaredWarOn"));
     data.getSequence().setRoundAndStep(1, "Combat", ussr);
     MinorAlignments.afterCombat(bridge);
     Control.assign(bridge);
@@ -7202,6 +7253,425 @@ class Gw1936SmokeTest {
     assertThat(MinorAlignments.largest(data, List.of("Bulgaria", "Hungary", "Romania")))
         .map(GamePlayer::getName)
         .contains("Romania");
+  }
+
+  /**
+   * Rule 5.6: Germany Annexes Austria, Bohemia or Slovakia by moving a land unit in, one a Player
+   * Turn; the nation's units become German, without war or combat; Great Britain and France gain 1
+   * each time.
+   */
+  @Test
+  void germanyAnnexesAustriaAndCzechoslovakia() {
+    final GameData data = treatyData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer austrians = player(germany, "Austria");
+    final Territory austria = territory(data, "Austria");
+    final Territory bohemia = territory(data, "Bohemia");
+    final List<Unit> theirs = austria.getMatches(Matches.unitIsOwnedBy(austrians));
+    assertThat(theirs).isNotEmpty();
+    final Territory from = germanNeighbor(data, austria);
+    final Territory fromB = germanNeighbor(data, bohemia);
+    final List<Unit> infantry = create(data, from, germany, "infantry", 1);
+    final List<Unit> others = create(data, fromB, germany, "infantry", 1);
+    setShortfall(data, "Great_Britain", 10);
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, germany);
+    final MoveDescription toAustria = new MoveDescription(infantry, new Route(from, austria));
+    assertThat(moves.performMove(toAustria)).isEmpty();
+    assertThat(austria.getOwner()).isEqualTo(germany);
+    assertThat(theirs).allMatch(u -> u.isOwnedBy(germany));
+    assertThat(austria.getUnits()).containsAll(theirs);
+    assertThat(germany.isAtWar(austrians)).isFalse();
+    assertThat(PlayerAttachment.get(germany).getDeclaredWarOn()).doesNotContain(austrians);
+    assertThat(data.getBattleDelegate().getBattleTracker().getPendingBattles(austria)).isEmpty();
+    assertThat(PlayerAttachment.getAnnexedZones(germany)).containsExactly("Austria");
+    // one of the three a Player Turn: moving into Bohemia now would declare war
+    assertThat(WarByMove.into(data, germany, bohemia).orElseThrow().action().getAnnexes())
+        .isEmpty();
+    // so the AI makes no such war: it may still Annex Bohemia and Slovakia in a later turn
+    assertThat(WarByMove.annexable(data, germany, player(germany, "Czechoslovakia"))).isTrue();
+    assertThat(WarByMove.annexable(data, germany, player(germany, "Poland"))).isFalse();
+    // undone, and Bohemia instead
+    assertThat(moves.undoMove(0)).isNull();
+    assertThat(austria.getOwner()).isEqualTo(austrians);
+    assertThat(theirs).allMatch(u -> u.isOwnedBy(austrians));
+    assertThat(PlayerAttachment.getAnnexedZones(germany)).isEmpty();
+    assertThat(moves.performMove(new MoveDescription(others, new Route(fromB, bohemia)))).isEmpty();
+    assertThat(bohemia.getOwner()).isEqualTo(germany);
+    assertThat(bohemia.getUnits())
+        .noneMatch(Matches.unitIsOwnedBy(player(germany, "Czechoslovakia")));
+    moves.end();
+    assertThat(PlayerAttachment.getIncomeShortfall(player(germany, "Great_Britain"))).isEqualTo(9);
+  }
+
+  /**
+   * Rule 5.6: Italy Annexes Albania; its units are removed, its port becomes Italian. Without the
+   * Annexation left, the move declares war instead.
+   */
+  @Test
+  void italyAnnexesAlbania() {
+    final GameData data = treatyData();
+    final GamePlayer italy = data.getPlayerList().getPlayerId("Italy");
+    final Territory albania = territory(data, "Albania");
+    final GamePlayer albanians = albania.getOwner();
+    final List<Unit> army = create(data, albania, albanians, "infantry", 1);
+    final Territory m5 = emptySea(data, "M5");
+    final Unit transport = create(data, m5, italy, "naval_transport", 1).get(0);
+    final List<Unit> infantry = create(data, m5, italy, "infantry", 1);
+    data.performChange(
+        ChangeFactory.unitPropertyChange(
+            infantry.get(0), transport, Unit.PropertyName.TRANSPORTED_BY));
+    final IDelegateBridge bridge = bridge(data, italy, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, italy);
+    final MoveDescription landing = new MoveDescription(infantry, new Route(m5, albania));
+    assertThat(moves.performMove(landing)).isEmpty();
+    assertThat(albania.getOwner()).isEqualTo(italy);
+    assertThat(albania.getUnits()).doesNotContainAnyElementsOf(army);
+    assertThat(albania.getMatches(Matches.unitIsInfrastructure()))
+        .allMatch(u -> u.isOwnedBy(italy));
+    assertThat(italy.isAtWar(albanians)).isFalse();
+    assertThat(moves.undoMove(0)).isNull();
+    assertThat(albania.getUnits()).containsAll(army);
+    final PoliticalActionAttachment annex =
+        (PoliticalActionAttachment)
+            italy.getAttachments().get("politicalActionAttachment_Italy_Annex1_Albania");
+    data.performChange(ChangeFactory.attachmentPropertyChange(annex, 0, "attemptsLeftThisTurn"));
+    assertThat(moves.performMove(landing)).isEmpty();
+    assertThat(italy.isAtWar(albanians)).isTrue();
+    assertThat(albania.getOwner()).isEqualTo(albanians);
+  }
+
+  /**
+   * Rules 6.1, 6.2, 6.4: a treaty is proposed and accepted, keeps the two from declaring war while
+   * in force, may be ended, and is never signed again.
+   */
+  @Test
+  void treatiesAreSignedAndEnded() {
+    final GameData data = treatyData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer ussr = player(germany, "USSR");
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    final Player remote = remote(bridge);
+    final PoliticalActionAttachment sign = treaty(germany, "Sign_MolotovRibbentropPact");
+    data.getSequence().setRoundAndStep(5, "Politics", germany);
+    assertThat(Treaties.available(data, germany)).as("before 1939").doesNotContain(sign);
+    data.getSequence().setRoundAndStep(6, "Politics", germany);
+    assertThat(Treaties.available(data, germany)).contains(sign);
+    assertThat(Treaties.label(sign, germany))
+        .isEqualTo("Germany: sign the Molotov-Ribbentrop Pact with USSR");
+    // the USSR declines, then accepts
+    assertThat(Treaties.make(bridge, germany, sign)).isFalse();
+    assertThat(germany.isAtWar(ussr)).isFalse();
+    assertThat(Treaties.between(data, germany, ussr)).isEmpty();
+    when(remote.acceptAction(any(), anyString(), anyBoolean())).thenReturn(true);
+    data.performChange(ChangeFactory.attachmentPropertyChange(sign, 1, "attemptsLeftThisTurn"));
+    assertThat(Treaties.make(bridge, germany, sign)).isTrue();
+    assertThat(Treaties.between(data, germany, ussr).map(RelationshipType::getName))
+        .contains("Molotov-Ribbentrop Pact");
+    assertThat(PlayerAttachment.getTreaties(ussr)).containsExactly("Molotov-Ribbentrop Pact");
+    assertThat(mayDeclareWar(data, "Germany", "USSR")).isFalse();
+    assertThat(mayDeclareWar(data, "USSR", "Germany")).isFalse();
+    // ended free by either
+    final PoliticalActionAttachment end = treaty(ussr, "End_MolotovRibbentropPact");
+    assertThat(Treaties.available(data, ussr)).contains(end);
+    assertThat(Treaties.make(bridge, ussr, end)).isTrue();
+    assertThat(Treaties.between(data, germany, ussr)).isEmpty();
+    assertThat(mayDeclareWar(data, "Germany", "USSR")).isTrue();
+    data.getSequence().setRoundAndStep(7, "Politics", germany);
+    data.performChange(ChangeFactory.attachmentPropertyChange(sign, 1, "attemptsLeftThisTurn"));
+    assertThat(Treaties.available(data, germany)).as("never again").doesNotContain(sign);
+    // the Non-Aggression Pact costs 5 IPP to end
+    final GamePlayer japan = player(germany, "Japan");
+    assertThat(Treaties.make(bridge, japan, treaty(japan, "Sign_JapaneseSovietNonAggressionPact")))
+        .isTrue();
+    final PoliticalActionAttachment endNap = treaty(japan, "End_JapaneseSovietNonAggressionPact");
+    setPus(data, japan, 4);
+    assertThat(Treaties.available(data, japan)).doesNotContain(endNap);
+    setPus(data, japan, 7);
+    assertThat(Treaties.make(bridge, japan, endNap)).isTrue();
+    assertThat(japan.getResources().getQuantity("PUs")).isEqualTo(2);
+  }
+
+  /**
+   * Rule 6.4: under the Molotov-Ribbentrop Pact the USSR attacks the eastern Polish zones without a
+   * declaration of war but no further into Poland; Germany those zones only from its turn after it
+   * possesses Warsaw; Germany's war on Poland brings the Allies 1D12 instead of 2D12.
+   */
+  @Test
+  void theMolotovRibbentropPactSharesPoland() {
+    final GameData data = treatyData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer ussr = player(germany, "USSR");
+    final GamePlayer poland = player(germany, "Poland");
+    sign(data, germany, ussr, "Molotov-Ribbentrop Pact");
+    assertThat(Treaties.forbids(data, ussr, territory(data, "Warsaw"))).isNotNull();
+    assertThat(Treaties.forbids(data, ussr, territory(data, "Hungary"))).isNotNull();
+    assertThat(Treaties.forbids(data, ussr, territory(data, "East Poland"))).isNull();
+    assertThat(Treaties.forbids(data, germany, territory(data, "Podlachia"))).isNotNull();
+    assertThat(Treaties.forbids(data, germany, territory(data, "Warsaw"))).isNull();
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Warsaw"), germany));
+    assertThat(Treaties.forbids(data, germany, territory(data, "Podlachia"))).isNull();
+
+    final Territory eastPoland = territory(data, "East Poland");
+    final Territory from =
+        data.getMap().getNeighbors(eastPoland, Matches.territoryIsLand()).stream()
+            .filter(t -> t.isOwnedBy(ussr))
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    final List<Unit> infantry = create(data, from, ussr, "infantry", 6);
+    final IDelegateBridge bridge = bridge(data, ussr, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, ussr);
+    assertThat(moves.performMove(new MoveDescription(infantry, new Route(from, eastPoland))))
+        .isEmpty();
+    assertThat(ussr.isAtWar(poland)).isTrue();
+    assertThat(PlayerAttachment.get(ussr).getDeclaredWarOn()).doesNotContain(poland);
+    assertThat(data.getBattleDelegate().getBattleTracker().getPendingBattles(eastPoland))
+        .hasSize(1);
+
+    final List<String> conditions =
+        List.of(
+            "conditionAttachment_Income17_MolotovRibbentropPactSigned",
+            "conditionAttachment_Income16_Germany_Poland_MolotovRibbentropPactNotSigned");
+    final Map<ICondition, Boolean> tested =
+        RulesAttachment.testAllConditionsRecursive(
+            new HashSet<>(
+                conditions.stream()
+                    .map(c -> (ICondition) germany.getAttachments().get(c))
+                    .toList()),
+            null,
+            bridge);
+    assertThat(
+            conditions.stream().map(c -> tested.get((ICondition) germany.getAttachments().get(c))))
+        .containsExactly(true, false);
+  }
+
+  /**
+   * Rule 6.4: the trade comes at the end of the Calendar Turn once Germany and the USSR possess
+   * every Originally Polish zone between them; the USSR's extra technology roll waits for its
+   * Production Phase.
+   */
+  @Test
+  void theMolotovRibbentropTradeIsPaidAtTheEndOfTheCalendarTurn() {
+    final GameData data = treatyData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer ussr = player(germany, "USSR");
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    remote(bridge);
+    sign(data, germany, ussr, "Molotov-Ribbentrop Pact");
+    setPus(data, germany, 0);
+    setPus(data, ussr, 0);
+    Treaties.endOfRound(bridge);
+    assertThat(germany.getResources().getQuantity("PUs")).as("Poland not shared yet").isZero();
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (OriginalOwnerTracker.getOriginalOwner(t)
+          .map(GamePlayer::getName)
+          .orElse("")
+          .equals("Poland")) {
+        data.performChange(
+            ChangeFactory.changeOwner(
+                t,
+                List.of("East Poland", "Lubelskie", "Podlachia").contains(t.getName())
+                    ? ussr
+                    : germany));
+      }
+    }
+    Treaties.endOfRound(bridge);
+    assertThat(germany.getResources().getQuantity("PUs")).isEqualTo(5);
+    assertThat(ussr.getResources().getQuantity("PUs")).isEqualTo(3);
+    assertThat(PlayerAttachment.get(ussr).getExtraTechRolls()).isEqualTo(1);
+    data.performChange(Treaties.spendExtraTechRolls(ussr));
+    assertThat(PlayerAttachment.get(ussr).getExtraTechRolls()).isZero();
+  }
+
+  /**
+   * Rule 4.8: the USSR's income rises 1D12 each time the Axis takes a zone of its sphere of
+   * influence, but not for Germany's Polish zones under the Molotov-Ribbentrop Pact; rule 6.3: no
+   * Lend-lease to a nation the other side of the Non-Aggression Pact is at war with.
+   */
+  @Test
+  void theSovietSphereOfInfluenceRaisesItsIncome() {
+    final GameData data = treatyData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer ussr = player(germany, "USSR");
+    setShortfall(data, "USSR", 20);
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    remote(bridge);
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Estonia"), germany));
+    SphereOfInfluence.update(bridge);
+    assertThat(PlayerAttachment.getIncomeShortfall(ussr)).isEqualTo(19);
+    SphereOfInfluence.update(bridge);
+    assertThat(PlayerAttachment.getIncomeShortfall(ussr)).as("once").isEqualTo(19);
+    sign(data, germany, ussr, "Molotov-Ribbentrop Pact");
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Podlachia"), germany));
+    SphereOfInfluence.update(bridge);
+    assertThat(PlayerAttachment.getIncomeShortfall(ussr)).isEqualTo(19);
+    assertThat(PlayerAttachment.get(ussr).getSphereZonesTaken())
+        .containsExactlyInAnyOrder("Estonia", "Podlachia");
+
+    final GamePlayer japan = player(germany, "Japan");
+    final GamePlayer kmt = player(germany, "KMT");
+    relate(data, japan, kmt, "War");
+    assertThat(Treaties.barsLendLease(data, ussr, kmt)).isEmpty();
+    sign(data, japan, ussr, "Japanese-Soviet Non-Aggression Pact");
+    assertThat(Treaties.barsLendLease(data, ussr, kmt)).isPresent();
+  }
+
+  /**
+   * The AI accepts a treaty while the other player is at peace with its Alliance, signs those open
+   * to it, and Annexes what it may.
+   */
+  @Test
+  void aiSignsTreatiesAndAnnexes() {
+    final GameData data = treatyData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer ussr = player(germany, "USSR");
+    final String question = "Germany proposes the Molotov-Ribbentrop Pact. Does USSR sign it?";
+    assertThat(ProTreaties.accepts(data, ussr, germany, question)).contains(true);
+    assertThat(ProTreaties.accepts(data, ussr, germany, "Something else?")).isEmpty();
+    // not while Germany is at war with one of the USSR's Alliance
+    final GamePlayer comrade =
+        data.getAllianceTracker().getAllies(ussr).stream()
+            .filter(p -> !p.equals(ussr))
+            .min(Comparator.comparing(GamePlayer::getName))
+            .orElseThrow();
+    relate(data, germany, comrade, "War");
+    assertThat(ProTreaties.accepts(data, ussr, germany, question)).contains(false);
+
+    final GameData other = treatyData();
+    final GamePlayer germany2 = other.getPlayerList().getPlayerId("Germany");
+    final Territory austria = territory(other, "Austria");
+    create(other, germanNeighbor(other, austria), germany2, "infantry", 1);
+    final IDelegateBridge bridge = bridge(other, germany2, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(other, bridge, germany2);
+    AiRandom.setSource(
+        () ->
+            new Random() {
+              @Override
+              public double nextDouble() {
+                return .99;
+              }
+            });
+    try {
+      assertThat(ProWarByMove.attack(other, germany2, moves)).isTrue();
+    } finally {
+      AiRandom.setSource(null);
+    }
+    assertThat(PlayerAttachment.getAnnexedZones(germany2)).hasSize(1);
+    assertThat(other.getPlayerList().getPlayers()).noneMatch(germany2::isAtWar);
+  }
+
+  /**
+   * Rule 5.6: Albania lies over the sea from Italy, so the AI Annexes it by a landing: a unit loads
+   * onto an empty transport beside it and goes ashore.
+   */
+  @Test
+  void aiAnnexesAlbaniaByALanding() {
+    final GameData data = treatyData();
+    final GamePlayer italy = data.getPlayerList().getPlayerId("Italy");
+    final Territory albania = territory(data, "Albania");
+    final Territory southernItaly = territory(data, "Southern Italy");
+    assertThat(southernItaly.getOwner()).isEqualTo(italy);
+    final Unit transport = create(data, territory(data, "M5"), italy, "naval_transport", 1).get(0);
+    create(data, southernItaly, italy, "infantry", 1);
+    final IDelegateBridge bridge = bridge(data, italy, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, italy);
+    AiRandom.setSource(
+        () ->
+            new Random() {
+              @Override
+              public double nextDouble() {
+                return .99;
+              }
+            });
+    try {
+      assertThat(ProWarByMove.attack(data, italy, moves)).isTrue();
+    } finally {
+      AiRandom.setSource(null);
+    }
+    assertThat(albania.getOwner()).isEqualTo(italy);
+    assertThat(PlayerAttachment.getAnnexedZones(italy)).containsExactly("Albania");
+    assertThat(albania.getUnits()).anyMatch(Matches.unitIsOwnedBy(italy).and(Matches.unitIsLand()));
+    assertThat(transport.getTransporting()).isEmpty();
+    assertThat(italy.isAtWar(player(italy, "Albania"))).isFalse();
+  }
+
+  /**
+   * Rules 4.7, 6.4: under the Molotov-Ribbentrop Pact the USSR Annexes Bessarabia and the rest of
+   * Romania comes under German Control, Aligning once Germany and the USSR are at war; Finland,
+   * attacked at Viipuri Province, comes under German Control; the Moscow Peace Treaty is only
+   * offered after that capture.
+   */
+  @Test
+  void theMolotovRibbentropPactGivesRomaniaAndFinlandToGermany() {
+    final GameData data = treatyData();
+    final GamePlayer ussr = data.getPlayerList().getPlayerId("USSR");
+    final GamePlayer germany = player(ussr, "Germany");
+    final GamePlayer romania = player(ussr, "Romania");
+    final GamePlayer finland = player(ussr, "Finland");
+    sign(data, germany, ussr, "Molotov-Ribbentrop Pact");
+    final IDelegateBridge bridge = bridge(data, ussr, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, ussr);
+    final Function<String, Optional<String>> moveInto =
+        name -> {
+          final Territory to = territory(data, name);
+          final Territory from =
+              data.getMap().getNeighbors(to, Matches.territoryIsLand()).stream()
+                  .filter(t -> t.isOwnedBy(ussr))
+                  .min(Comparator.comparing(Territory::getName))
+                  .orElseThrow();
+          return moves.performMove(
+              new MoveDescription(create(data, from, ussr, "infantry", 6), new Route(from, to)));
+        };
+    assertThat(moveInto.apply("Bessarabia")).isEmpty();
+    assertThat(territory(data, "Bessarabia").getOwner()).isEqualTo(ussr);
+    assertThat(ussr.isAtWar(romania)).isFalse();
+    assertThat(Control.controller(data, romania)).contains(germany);
+    assertThat(moveInto.apply("Viipuri Province")).isEmpty();
+    assertThat(ussr.isAtWar(finland)).isTrue();
+    assertThat(PlayerAttachment.get(ussr).getDeclaredWarOn()).doesNotContain(finland);
+    moves.end();
+    data.getSequence().setRoundAndStep(1, "Combat", ussr);
+    MinorAlignments.afterCombat(bridge);
+    Control.assign(bridge);
+    assertThat(Control.controller(data, finland)).contains(germany);
+    assertThat(Treaties.available(data, ussr))
+        .as("offered only after the capture")
+        .doesNotContain(treaty(ussr, "Sign_MoscowPeaceTreaty"));
+
+    final IDelegateBridge german = bridge(data, germany, 0);
+    remote(german);
+    relate(data, germany, ussr, "War");
+    Alignment.update(german);
+    assertThat(territory(data, "Central Romania").getOwner()).isEqualTo(germany);
+  }
+
+  private static GameData treatyData() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Treaties.inUse(data), "treaties only");
+    return data;
+  }
+
+  private static PoliticalActionAttachment treaty(final GamePlayer player, final String what) {
+    return (PoliticalActionAttachment)
+        player.getAttachments().get("politicalActionAttachment_" + player.getName() + "_" + what);
+  }
+
+  /** {@code a} and {@code b} have signed {@code treaty}. */
+  private static void sign(
+      final GameData data, final GamePlayer a, final GamePlayer b, final String treaty) {
+    relate(data, a, b, treaty);
+    for (final GamePlayer p : List.of(a, b)) {
+      final PlayerAttachment pa = PlayerAttachment.get(p);
+      final List<String> signed = new ArrayList<>(pa.getTreaties());
+      signed.add(treaty);
+      data.performChange(ChangeFactory.attachmentPropertyChange(pa, signed, "treaties"));
+    }
   }
 
   private static GameData alignData() {

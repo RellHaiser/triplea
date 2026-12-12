@@ -8,8 +8,11 @@ import games.strategy.engine.data.MutableProperty;
 import games.strategy.engine.data.RelationshipType;
 import games.strategy.engine.data.gameparser.GameParseException;
 import games.strategy.triplea.Constants;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import javax.annotation.Nullable;
 import lombok.Getter;
 import org.jetbrains.annotations.NonNls;
 
@@ -42,6 +45,21 @@ public class RelationshipTypeAttachment extends DefaultAttachment {
   private @NonNls String canMoveIntoDuringCombatMove = PROPERTY_DEFAULT;
   private String canMoveThroughCanals = PROPERTY_DEFAULT;
   private String rocketsCanFlyOver = PROPERTY_DEFAULT;
+  // a treaty (Treaties): war needs it ended first
+  @Getter private boolean treaty = false;
+  // "Player:Territory:Territory...": while in force the player may not move into these in combat
+  // movement; "Player:Territory": except from its turn after the one it took that territory
+  private @Nullable List<String> forbiddenZones = null;
+  private @Nullable List<String> allowedAfterPossessing = null;
+  // "Player:IPP:technology rolls": at the end of each round while in force, once its players
+  // possess all of tradeWhenPossessed between them
+  private @Nullable List<String> trade = null;
+  private @Nullable List<String> tradeWhenPossessed = null;
+  // neither player sends Lend-lease to a nation at war with the other
+  @Getter private boolean noLendLease = false;
+  // "Player:Original owner": once signed, the player's captures of zones that the original owner
+  // Originally possessed do not count in the other's sphere of influence (SphereOfInfluence)
+  @Getter private @Nullable String sphereExempt = null;
 
   public RelationshipTypeAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -418,6 +436,98 @@ public class RelationshipTypeAttachment extends DefaultAttachment {
     rocketsCanFlyOver = PROPERTY_DEFAULT;
   }
 
+  private void setTreaty(final Boolean value) {
+    treaty = value;
+  }
+
+  private void setForbiddenZones(final String value) throws GameParseException {
+    if (forbiddenZones == null) {
+      forbiddenZones = new ArrayList<>();
+    }
+    forbiddenZones.add(value.intern());
+  }
+
+  private void setForbiddenZones(final List<String> value) {
+    forbiddenZones = value;
+  }
+
+  public List<String> getForbiddenZones() {
+    return getListProperty(forbiddenZones);
+  }
+
+  private void resetForbiddenZones() {
+    forbiddenZones = null;
+  }
+
+  private void setAllowedAfterPossessing(final String value) throws GameParseException {
+    if (allowedAfterPossessing == null) {
+      allowedAfterPossessing = new ArrayList<>();
+    }
+    allowedAfterPossessing.add(value.intern());
+  }
+
+  private void setAllowedAfterPossessing(final List<String> value) {
+    allowedAfterPossessing = value;
+  }
+
+  public List<String> getAllowedAfterPossessing() {
+    return getListProperty(allowedAfterPossessing);
+  }
+
+  private void resetAllowedAfterPossessing() {
+    allowedAfterPossessing = null;
+  }
+
+  private void setTrade(final String value) throws GameParseException {
+    if (trade == null) {
+      trade = new ArrayList<>();
+    }
+    trade.add(value.intern());
+  }
+
+  private void setTrade(final List<String> value) {
+    trade = value;
+  }
+
+  public List<String> getTrade() {
+    return getListProperty(trade);
+  }
+
+  private void resetTrade() {
+    trade = null;
+  }
+
+  private void setTradeWhenPossessed(final String value) throws GameParseException {
+    if (tradeWhenPossessed == null) {
+      tradeWhenPossessed = new ArrayList<>();
+    }
+    tradeWhenPossessed.add(value.intern());
+  }
+
+  private void setTradeWhenPossessed(final List<String> value) {
+    tradeWhenPossessed = value;
+  }
+
+  public List<String> getTradeWhenPossessed() {
+    return getListProperty(tradeWhenPossessed);
+  }
+
+  private void resetTradeWhenPossessed() {
+    tradeWhenPossessed = null;
+  }
+
+  private void setNoLendLease(final Boolean value) {
+    noLendLease = value;
+  }
+
+  private void setSphereExempt(final String value) {
+    sphereExempt = value.intern();
+  }
+
+  private void resetSphereExempt() {
+    sphereExempt = null;
+  }
+
   /** Indicates whether this relationship is based on the WAR_ARCHETYPE. */
   public boolean isWar() {
     return archeType.equals(RelationshipTypeAttachment.ARCHETYPE_WAR);
@@ -439,6 +549,45 @@ public class RelationshipTypeAttachment extends DefaultAttachment {
   @Override
   public Optional<MutableProperty<?>> getPropertyOrEmpty(final @NonNls String propertyName) {
     return switch (propertyName) {
+      case "treaty" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool, this::setTreaty, this::isTreaty, () -> false));
+      case "forbiddenZones" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setForbiddenZones,
+                  this::setForbiddenZones,
+                  this::getForbiddenZones,
+                  this::resetForbiddenZones));
+      case "allowedAfterPossessing" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAllowedAfterPossessing,
+                  this::setAllowedAfterPossessing,
+                  this::getAllowedAfterPossessing,
+                  this::resetAllowedAfterPossessing));
+      case "trade" ->
+          Optional.of(
+              MutableProperty.of(this::setTrade, this::setTrade, this::getTrade, this::resetTrade));
+      case "tradeWhenPossessed" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setTradeWhenPossessed,
+                  this::setTradeWhenPossessed,
+                  this::getTradeWhenPossessed,
+                  this::resetTradeWhenPossessed));
+      case "noLendLease" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool,
+                  this::setNoLendLease,
+                  this::isNoLendLease,
+                  () -> false));
+      case "sphereExempt" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setSphereExempt, this::getSphereExempt, this::resetSphereExempt));
       case "archeType" ->
           Optional.of(
               MutableProperty.ofString(

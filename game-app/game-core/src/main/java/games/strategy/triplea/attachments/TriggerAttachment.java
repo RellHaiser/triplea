@@ -1628,9 +1628,24 @@ public class TriggerAttachment extends AbstractTriggerAttachment {
 
   private static void applyIncomeIncrease(
       final TriggerAttachment t, final GamePlayer player, final IDelegateBridge bridge) {
+    applyIncomeIncrease(
+        Preconditions.checkNotNull(t.incomeIncrease),
+        MyFormatter.attachmentNameToText(t.getName()),
+        player,
+        bridge);
+  }
+
+  /**
+   * An income increase of {@code increase} ("full", a number or dice such as "1D12") for {@code
+   * player}, up to its Full Production; {@code label} says why, in the history.
+   */
+  public static void applyIncomeIncrease(
+      final String increase,
+      final String label,
+      final GamePlayer player,
+      final IDelegateBridge bridge) {
     final PlayerAttachment pa = PlayerAttachment.get(player);
     final int shortfall = pa == null ? 0 : pa.getIncomeShortfall();
-    final String increase = Preconditions.checkNotNull(t.incomeIncrease);
     final int amount;
     String how = "";
     if (increase.equalsIgnoreCase("full")) {
@@ -1671,7 +1686,7 @@ public class TriggerAttachment extends AbstractTriggerAttachment {
     }
     bridge.addChange(ChangeFactory.attachmentPropertyChange(pa, newShortfall, "incomeShortfall"));
     final String text =
-        MyFormatter.attachmentNameToText(t.getName())
+        label
             + ": "
             + player.getName()
             + " income "

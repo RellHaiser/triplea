@@ -11,9 +11,9 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 /**
- * Takes declarations of war that players ask for at any time, also in other players' turns; the
- * delegate whose step it is makes them at its next safe point ({@link Declarations}). Not part of
- * the sequence of play.
+ * Takes declarations of war, and treaties to sign or end ({@link Treaties}), that players ask for
+ * at any time, also in other players' turns; the delegate whose step it is makes them at its next
+ * safe point ({@link Declarations}). Not part of the sequence of play.
  */
 public class DiplomacyDelegate extends BasePersistentDelegate implements IDiplomacyDelegate {
   /** A declaration asked for: the player and its political action's name. */
@@ -23,13 +23,15 @@ public class DiplomacyDelegate extends BasePersistentDelegate implements IDiplom
 
   @Override
   public synchronized @Nullable String requestWar(final GamePlayer player, final String action) {
-    final GameData data = getData();
+    // asked outside any step of this delegate, so it has no bridge: the player's game data
+    final GameData data = player.getData();
     try (GameData.Unlocker ignored = data.acquireReadLock()) {
       final GamePlayer by = data.getPlayerList().getPlayerId(player.getName());
       if (by == null
           || !(by.getAttachment(action) instanceof PoliticalActionAttachment paa)
-          || !Declarations.available(data, by).contains(paa)) {
-        return player.getName() + " may not make this declaration of war now";
+          || !(Declarations.available(data, by).contains(paa)
+              || Treaties.available(data, by).contains(paa))) {
+        return player.getName() + " may not do this now";
       }
     }
     final Request request = new Request(player.getName(), action);

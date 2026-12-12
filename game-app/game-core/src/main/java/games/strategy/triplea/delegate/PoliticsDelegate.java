@@ -441,6 +441,7 @@ public class PoliticsDelegate extends BaseTripleADelegate implements IPoliticsDe
     }
     newWarDeclared |= chainAlliancesTogether(bridge);
     Alignment.update(bridge);
+    SphereOfInfluence.update(bridge);
     // with declarations at any time, battles start only before the player's battles
     if (newWarDeclared && (!Declarations.inUse(data) || Declarations.battlesMayStart(data))) {
       BattleDelegate.setUpBattlesForChangedRelationships(

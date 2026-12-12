@@ -41,8 +41,10 @@ import games.strategy.triplea.delegate.PortAttacks;
 import games.strategy.triplea.delegate.RocketsFireHelper;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipCrews;
+import games.strategy.triplea.delegate.SphereOfInfluence;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TransportTracker;
+import games.strategy.triplea.delegate.Treaties;
 import games.strategy.triplea.delegate.UnitComparator;
 import games.strategy.triplea.delegate.battle.IBattle.BattleType;
 import games.strategy.triplea.delegate.battle.IBattle.WhoWon;
@@ -254,6 +256,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     // Phase
     MinorAlignments.afterCombat(bridge);
     Control.assign(bridge);
+    // rule 6.5: a peace treaty offered after a capture
+    Treaties.afterCombat(bridge);
     super.end();
     needToInitialize = true;
     needToScramble = true;
@@ -377,6 +381,7 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     }
     currentBattle = battle;
     battle.fight(bridge);
+    SphereOfInfluence.update(bridge);
     TriggerAttachment.fireImmediateTriggers(bridge);
     return null;
   }

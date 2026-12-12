@@ -828,10 +828,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
     if (!wars.isEmpty()) {
       bridge.getHistoryWriter().startEvent(WarByMove.history(player, wars));
       WarByMove.remember(data, wars);
-      final Change war = WarByMove.declare(data, player, wars);
+      final Change war = WarByMove.declare(data, player, wars, move.getUnits(), route);
       bridge.addChange(war);
       currentMove.addChange(war);
-      wars.forEach(w -> currentMove.addDeclaredWarOn(WarByMove.enemies(w, player)));
+      currentMove.addDeclaredWarOn(WarByMove.newEnemies(player, wars));
     }
     movesToUndo.stream().filter(currentMove::needsWarOf).forEach(currentMove::addDependency);
     final boolean portMove = InPort.isPortMove(move.getUnits(), route);

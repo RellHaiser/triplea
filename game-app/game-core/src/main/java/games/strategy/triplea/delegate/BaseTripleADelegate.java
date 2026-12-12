@@ -32,6 +32,7 @@ public abstract class BaseTripleADelegate extends AbstractDelegate {
       triggerWhenTriggerAttachments(TriggerAttachment.BEFORE);
       Alignment.update(bridge);
       MinorAlignments.atStepStart(bridge);
+      SphereOfInfluence.update(bridge);
       TriggerAttachment.fireImmediateTriggers(bridge);
       Declarations.atSafePoint(bridge);
     }
@@ -50,6 +51,7 @@ public abstract class BaseTripleADelegate extends AbstractDelegate {
       endBaseStepsFinished = true;
       triggerWhenTriggerAttachments(TriggerAttachment.AFTER);
       Alignment.update(bridge);
+      SphereOfInfluence.update(bridge);
       TriggerAttachment.fireImmediateTriggers(bridge);
       Declarations.atSafePoint(bridge);
     }

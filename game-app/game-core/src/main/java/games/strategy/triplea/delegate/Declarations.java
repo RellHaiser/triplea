@@ -148,6 +148,10 @@ public final class Declarations {
       }
       final PoliticalActionAttachment action =
           (PoliticalActionAttachment) by.getAttachment(request.action());
+      if (action != null && Treaties.available(data, by).contains(action)) {
+        Treaties.make(bridge, by, action);
+        continue;
+      }
       if (action == null || !available(data, by).contains(action)) {
         continue;
       }

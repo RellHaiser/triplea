@@ -119,7 +119,7 @@ final class GameMenu {
         .addMenuItemIf(
             gameData.getDelegateOptional(Declarations.DELEGATE_NAME).isPresent(),
             () ->
-                new JMenuItemBuilder("Declare War...", Mnemonic.DECLARE_WAR.getMnemonicCode())
+                new JMenuItemBuilder("Diplomacy...", Mnemonic.DECLARE_WAR.getMnemonicCode())
                     .actionListener(() -> DeclareWarDialog.show(frame))
                     .build())
         .addMenuItem(getNotificationSettings(frame))

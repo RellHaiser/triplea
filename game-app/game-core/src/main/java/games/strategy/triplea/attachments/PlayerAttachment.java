@@ -107,6 +107,25 @@ public class PlayerAttachment extends DefaultAttachment {
   // the place steps since a nation surrendered in which the player could Align nations of its
   // choice (recorded by the game; MinorAlignments)
   @Getter private int alignmentPhases = 0;
+  // the treaties (relationship types) the player has signed, also those since ended (recorded by
+  // the game; Treaties)
+  private @Nullable List<String> treaties = null;
+  // the land zones the player has Annexed (recorded by the game; WarByMove)
+  private @Nullable List<String> annexed = null;
+  // technology rolls the player has from a treaty's trade, for its next technology step, whatever
+  // its income (recorded by the game; Treaties)
+  @Getter private int extraTechRolls = 0;
+  // the player's sphere of influence: land zones it may attack without a declaration of war
+  // (political actions with byCombatMoveInto); "dice:Player:Player...": an income increase for
+  // the player each time one of these players captures or Aligns one of them (SphereOfInfluence)
+  private @Nullable List<String> sphereOfInfluence = null;
+  @Getter private @Nullable String sphereIncomeIncrease = null;
+  // the zones of its sphere the players of sphereIncomeIncrease possess and have been counted
+  // (recorded by the game)
+  private @Nullable List<String> sphereZonesTaken = null;
+  // "Controller:Attacker:Treaty": who gains Control of the player when Attacker attacks it after
+  // Treaty has been signed, instead of the closest Major Power (Control)
+  private @Nullable List<String> controlOverride = null;
   // no Lend-lease while the player's income is below this
   @Getter private int lendLeaseMinimumIncome = 0;
   // "recipient:n": +n Supply Path range when delivering Lend-lease to the recipient
@@ -284,6 +303,132 @@ public class PlayerAttachment extends DefaultAttachment {
       controlledBy = new ArrayList<>();
     }
     controlledBy.add(value);
+  }
+
+  private void setTreaties(final String value) throws GameParseException {
+    if (treaties == null) {
+      treaties = new ArrayList<>();
+    }
+    treaties.add(value.intern());
+  }
+
+  private void setTreaties(final List<String> value) {
+    treaties = value;
+  }
+
+  public List<String> getTreaties() {
+    return getListProperty(treaties);
+  }
+
+  private void resetTreaties() {
+    treaties = null;
+  }
+
+  private void setAnnexed(final String value) throws GameParseException {
+    if (annexed == null) {
+      annexed = new ArrayList<>();
+    }
+    annexed.add(value.intern());
+  }
+
+  private void setAnnexed(final List<String> value) {
+    annexed = value;
+  }
+
+  public List<String> getAnnexed() {
+    return getListProperty(annexed);
+  }
+
+  private void resetAnnexed() {
+    annexed = null;
+  }
+
+  private void setExtraTechRolls(final Integer value) {
+    extraTechRolls = value;
+  }
+
+  private void setSphereOfInfluence(final String value) throws GameParseException {
+    if (sphereOfInfluence == null) {
+      sphereOfInfluence = new ArrayList<>();
+    }
+    sphereOfInfluence.add(value.intern());
+  }
+
+  private void setSphereOfInfluence(final List<String> value) {
+    sphereOfInfluence = value;
+  }
+
+  public List<String> getSphereOfInfluence() {
+    return getListProperty(sphereOfInfluence);
+  }
+
+  private void resetSphereOfInfluence() {
+    sphereOfInfluence = null;
+  }
+
+  private void setSphereIncomeIncrease(final String value) {
+    sphereIncomeIncrease = value.intern();
+  }
+
+  private void resetSphereIncomeIncrease() {
+    sphereIncomeIncrease = null;
+  }
+
+  private void setSphereZonesTaken(final String value) throws GameParseException {
+    if (sphereZonesTaken == null) {
+      sphereZonesTaken = new ArrayList<>();
+    }
+    sphereZonesTaken.add(value.intern());
+  }
+
+  private void setSphereZonesTaken(final List<String> value) {
+    sphereZonesTaken = value;
+  }
+
+  public List<String> getSphereZonesTaken() {
+    return getListProperty(sphereZonesTaken);
+  }
+
+  private void resetSphereZonesTaken() {
+    sphereZonesTaken = null;
+  }
+
+  private void setControlOverride(final String value) throws GameParseException {
+    final String[] parts = splitOnColon(value);
+    if (parts.length != 3
+        || getData().getPlayerList().getPlayerId(parts[0]) == null
+        || getData().getPlayerList().getPlayerId(parts[1]) == null) {
+      throw new GameParseException(
+          "controlOverride must be Controller:Attacker:Treaty, not " + value + thisErrorMsg());
+    }
+    if (controlOverride == null) {
+      controlOverride = new ArrayList<>();
+    }
+    controlOverride.add(value.intern());
+  }
+
+  private void setControlOverride(final List<String> value) {
+    controlOverride = value;
+  }
+
+  public List<String> getControlOverride() {
+    return getListProperty(controlOverride);
+  }
+
+  private void resetControlOverride() {
+    controlOverride = null;
+  }
+
+  /** The treaties {@code player} has signed, also those since ended. */
+  public static List<String> getTreaties(final GamePlayer player) {
+    final PlayerAttachment pa = get(player);
+    return pa == null ? List.of() : pa.getTreaties();
+  }
+
+  /** The land zones {@code player} has Annexed. */
+  public static List<String> getAnnexedZones(final GamePlayer player) {
+    final PlayerAttachment pa = get(player);
+    return pa == null ? List.of() : pa.getAnnexed();
   }
 
   private void setAlignsWith(final String value) throws GameParseException {
@@ -1055,6 +1200,48 @@ public class PlayerAttachment extends DefaultAttachment {
                   this::setSurrendersWithout,
                   this::getSurrendersWithout,
                   this::resetSurrendersWithout));
+      case "treaties" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setTreaties, this::setTreaties, this::getTreaties, this::resetTreaties));
+      case "annexed" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setAnnexed, this::setAnnexed, this::getAnnexed, this::resetAnnexed));
+      case "extraTechRolls" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt,
+                  this::setExtraTechRolls,
+                  this::getExtraTechRolls,
+                  () -> 0));
+      case "sphereOfInfluence" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setSphereOfInfluence,
+                  this::setSphereOfInfluence,
+                  this::getSphereOfInfluence,
+                  this::resetSphereOfInfluence));
+      case "sphereIncomeIncrease" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setSphereIncomeIncrease,
+                  this::getSphereIncomeIncrease,
+                  this::resetSphereIncomeIncrease));
+      case "sphereZonesTaken" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setSphereZonesTaken,
+                  this::setSphereZonesTaken,
+                  this::getSphereZonesTaken,
+                  this::resetSphereZonesTaken));
+      case "controlOverride" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setControlOverride,
+                  this::setControlOverride,
+                  this::getControlOverride,
+                  this::resetControlOverride));
       case "alignsWith" ->
           Optional.of(
               MutableProperty.of(

@@ -90,11 +90,13 @@ public final class StagedTechnology {
   /** How many technology rolls the player has this turn. */
   public static int rolls(final GameState data, final GamePlayer player) {
     final PlayerAttachment pa = PlayerAttachment.get(player);
+    // a treaty's rolls, whatever the income (e.g. Global War 1936 rule 6.4)
+    final int extra = pa == null ? 0 : pa.getExtraTechRolls();
     if (pa != null && income(data, player) < pa.getTechMinimumIncome()) {
-      return 0;
+      return extra;
     }
     final Set<GamePlayer> owners = sharing(player);
-    int rolls = 0;
+    int rolls = extra;
     for (final Territory t : data.getMap().getTerritories()) {
       for (final Unit u : t.getUnits()) {
         final int n = u.getUnitAttachment().getTechRolls();

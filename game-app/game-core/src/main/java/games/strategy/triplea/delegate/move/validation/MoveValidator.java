@@ -37,6 +37,7 @@ import games.strategy.triplea.delegate.StrategicRail;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.TransportTracker;
+import games.strategy.triplea.delegate.Treaties;
 import games.strategy.triplea.delegate.UndoableMove;
 import games.strategy.triplea.delegate.UnitComparator;
 import games.strategy.triplea.delegate.WarByMove;
@@ -139,7 +140,11 @@ public class MoveValidator {
     if (isNonCombat) {
       return validate(move, player, undoableMoves);
     }
-    final String why = WarByMove.error(data, player, move.getUnits(), move.getRoute());
+    final String forbidden = Treaties.moveError(data, player, move.getUnits(), move.getRoute());
+    final String why =
+        forbidden != null
+            ? forbidden
+            : WarByMove.error(data, player, move.getUnits(), move.getRoute());
     return why != null
         ? new MoveValidationResult().setErrorReturnResult(why)
         : WarByMove.supposing(

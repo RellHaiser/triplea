@@ -1,5 +1,7 @@
 package games.strategy.triplea.delegate;
 
+import games.strategy.engine.data.Change;
+import games.strategy.engine.data.CompositeChange;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.GameStep;
@@ -119,11 +121,34 @@ public final class Control {
     return pa != null && pa.isMajorPower();
   }
 
+  /** {@code major} gains Control of {@code minor}. */
+  public static Change change(
+      final GameState data, final GamePlayer minor, final GamePlayer major) {
+    final RelationshipType type = type(data);
+    return type == null
+        ? new CompositeChange()
+        : ChangeFactory.relationshipChange(
+            minor, major, data.getRelationshipTracker().getRelationshipType(minor, major), type);
+  }
+
   /** The Major Power that gains Control of {@code minor} when {@code attacker} attacks it. */
   public static Optional<GamePlayer> toGainControl(
       final GameState data, final GamePlayer minor, final GamePlayer attacker) {
     if (!isMajorPower(attacker)) {
       return Optional.empty();
+    }
+    // PlayerAttachment controlOverride "Controller:Attacker:Treaty"
+    final PlayerAttachment mpa = PlayerAttachment.get(minor);
+    for (final String entry : mpa == null ? List.<String>of() : mpa.getControlOverride()) {
+      final String[] parts = entry.split(":");
+      final GamePlayer controller = data.getPlayerList().getPlayerId(parts[0]);
+      if (controller != null
+          && parts[1].equals(attacker.getName())
+          && PlayerAttachment.getTreaties(attacker).contains(parts[2])
+          && !controller.isAtWar(minor)
+          && !Alignment.hasSurrendered(controller)) {
+        return Optional.of(controller);
+      }
     }
     final Collection<String> alliances = data.getAllianceTracker().getAlliancesPlayerIsIn(attacker);
     final List<GamePlayer> candidates = new ArrayList<>();

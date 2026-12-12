@@ -237,6 +237,10 @@ public final class LendLease {
             recipient.getName() + " has attempted to interdict Lend-lease of " + p.getName());
       }
     }
+    final Optional<String> treaty = Treaties.barsLendLease(data, sender, recipient);
+    if (treaty.isPresent()) {
+      return treaty;
+    }
     for (final GamePlayer p : ours) {
       for (final GamePlayer q : alliance(data, recipient)) {
         if (isMajorPower(p) && isMajorPower(q) && data.getRelationshipTracker().isAtWar(p, q)) {

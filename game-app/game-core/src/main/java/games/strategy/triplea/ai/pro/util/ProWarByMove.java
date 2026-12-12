@@ -12,6 +12,7 @@ import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.Treaties;
 import games.strategy.triplea.delegate.WarByMove;
 import games.strategy.triplea.delegate.remote.IMoveDelegate;
 import java.util.ArrayList;
@@ -26,7 +27,7 @@ import java.util.Set;
  * The AI's wars declared by moving in ({@link WarByMove}). Before it plans its combat moves it may
  * attack one nation that way, out of the territories next to it, where it is clearly stronger; the
  * plan then goes on with the war. It never pays for a war, and leaves the units that face an enemy
- * already at war where they are.
+ * already at war where they are, and makes no war on a nation it may still Annex from.
  */
 public final class ProWarByMove {
   /** The least estimated strength difference to attack with (50 is even). */
@@ -39,14 +40,169 @@ public final class ProWarByMove {
 
   private record Attack(Territory target, List<Unit> units, double value) {}
 
-  /** Declares at most one war, by the moves that open it; returns whether it did. */
+  /**
+   * Annexes what it may, then declares at most one war, by the moves that open it; returns whether
+   * it moved.
+   */
   public static boolean attack(
       final GameData data, final GamePlayer player, final IMoveDelegate moveDel) {
-    final List<PoliticalActionAttachment> wars =
-        WarByMove.available(data, player).stream()
-            .filter(a -> a.getCostResources().isEmpty())
-            .toList();
-    if (wars.isEmpty()) {
+    final boolean annexed = annex(data, player, moveDel);
+    return declare(data, player, moveDel) || annexed;
+  }
+
+  /**
+   * Every Annexation it may make (rule 5.6), each by the weakest land unit next to the zone, or
+   * else by a landing from a transport beside it.
+   */
+  private static boolean annex(
+      final GameData data, final GamePlayer player, final IMoveDelegate moveDel) {
+    boolean moved = false;
+    // each Annexation may use up an attempt that others share
+    for (int i = 0; i < 10; i++) {
+      final List<Territory> annexable =
+          targets(data, player).entrySet().stream()
+              .filter(e -> WarByMove.annexes(e.getValue().action()))
+              .map(Map.Entry::getKey)
+              .sorted(Comparator.comparing(Territory::getName))
+              .toList();
+      final boolean done =
+          annexable.stream()
+              .anyMatch(
+                  t ->
+                      weakest(data, player, t)
+                          .map(a -> perform(a, moveDel))
+                          .orElseGet(() -> land(data, player, t, moveDel)));
+      if (!done) {
+        break;
+      }
+      moved = true;
+    }
+    return moved;
+  }
+
+  /**
+   * A landing on {@code target} by its weakest land unit able to go: one carried by a transport of
+   * {@code player} in a sea zone beside it, or else one loaded onto an empty transport there from a
+   * land zone beside that sea zone (an Annexation over the sea, such as Italy's of Albania).
+   */
+  private static boolean land(
+      final GameData data,
+      final GamePlayer player,
+      final Territory target,
+      final IMoveDelegate moveDel) {
+    final Comparator<Unit> weakestFirst =
+        Comparator.comparingInt((Unit u) -> u.getUnitAttachment().getAttack(player))
+            .thenComparing(u -> u.getType().getName());
+    for (final Territory sea :
+        data.getMap().getNeighbors(target, Matches.territoryIsWater()).stream()
+            .sorted(Comparator.comparing(Territory::getName))
+            .toList()) {
+      final List<Unit> transports =
+          sea.getMatches(Matches.unitIsOwnedBy(player).and(Matches.unitIsSeaTransport()));
+      // units already aboard
+      final List<Unit> aboard =
+          transports.stream()
+              .flatMap(tr -> tr.getTransporting().stream())
+              .filter(u -> u.getUnitAttachment().getAttack(player) > 0)
+              .sorted(weakestFirst)
+              .toList();
+      for (final Unit u : aboard) {
+        if (moveDel
+            .performMove(new MoveDescription(List.of(u), new Route(sea, target)))
+            .isEmpty()) {
+          ProLogger.info("Landed in " + target + " to Annex");
+          return true;
+        }
+      }
+      // an empty transport, loaded from beside the sea zone
+      for (final Unit transport :
+          transports.stream().filter(tr -> tr.getTransporting().isEmpty()).toList()) {
+        for (final Territory from :
+            data.getMap().getNeighbors(sea, Matches.territoryIsLand()).stream()
+                .sorted(Comparator.comparing(Territory::getName))
+                .toList()) {
+          if (from.equals(target)) {
+            continue;
+          }
+          final List<Unit> ready =
+              from
+                  .getMatches(
+                      ProMatches.unitCanBeMovedAndIsOwnedLand(player, true)
+                          .and(Matches.unitIsNotInfrastructure())
+                          .and(u -> u.getUnitAttachment().getAttack(player) > 0)
+                          .and(u -> u.getUnitAttachment().getTransportCost() > 0)
+                          .and(Matches.unitHasEnoughMovementForRoute(new Route(from, sea))))
+                  .stream()
+                  .sorted(weakestFirst)
+                  .toList();
+          for (final Unit u : ready) {
+            if (moveDel
+                .performMove(
+                    new MoveDescription(List.of(u), new Route(from, sea), Map.of(u, transport)))
+                .isPresent()) {
+              continue;
+            }
+            if (moveDel
+                .performMove(new MoveDescription(List.of(u), new Route(sea, target)))
+                .isEmpty()) {
+              ProLogger.info("Loaded and landed in " + target + " to Annex");
+              return true;
+            }
+            // could not land: take the loading back
+            moveDel.undoMove(moveDel.getMovesMade().size() - 1);
+            break;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  private static Optional<Attack> weakest(
+      final GameData data, final GamePlayer player, final Territory target) {
+    return ready(data, player, target).stream()
+        .min(
+            Comparator.comparingInt((Unit u) -> u.getUnitAttachment().getAttack(player))
+                .thenComparing(u -> u.getType().getName()))
+        .map(u -> new Attack(target, List.of(u), 1));
+  }
+
+  /**
+   * The land territories a combat move into would make a war (or Annexation) it may make now, that
+   * no treaty forbids, with what it would make.
+   */
+  private static Map<Territory, WarByMove.Entry> targets(
+      final GameData data, final GamePlayer player) {
+    final Set<PoliticalActionAttachment> available =
+        Set.copyOf(
+            WarByMove.available(data, player).stream()
+                .filter(a -> a.getCostResources().isEmpty())
+                .toList());
+    final Map<Territory, WarByMove.Entry> out = new LinkedHashMap<>();
+    if (available.isEmpty()) {
+      return out;
+    }
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (t.isWater() || Treaties.forbids(data, player, t) != null) {
+        continue;
+      }
+      WarByMove.into(data, player, t)
+          .filter(e -> available.contains(e.action()))
+          .ifPresent(e -> out.put(t, e));
+    }
+    return out;
+  }
+
+  /** Declares at most one war, by the moves that open it; returns whether it did. */
+  private static boolean declare(
+      final GameData data, final GamePlayer player, final IMoveDelegate moveDel) {
+    final Map<Territory, WarByMove.Entry> targets = targets(data, player);
+    // never a war on a nation it may still Annex from (in a later turn, or once a treaty is signed)
+    targets
+        .values()
+        .removeIf(
+            e -> WarByMove.annexes(e.action()) || WarByMove.annexable(data, player, e.target()));
+    if (targets.isEmpty()) {
       return false;
     }
     final boolean atWar =
@@ -63,24 +219,43 @@ public final class ProWarByMove {
     if (AiRandom.get().nextDouble() >= chance) {
       return false;
     }
-    return wars.stream()
-        .map(war -> bestAttack(data, player, WarByMove.enemies(war, player)))
-        .flatMap(Optional::stream)
+    // the best target of each war, the best of them first
+    final Map<PoliticalActionAttachment, Attack> best = new LinkedHashMap<>();
+    targets.entrySet().stream()
+        .sorted(Comparator.comparing(e -> e.getKey().getName()))
+        .forEach(
+            e ->
+                attackOn(data, player, Set.of(e.getValue().target()), e.getKey())
+                    .ifPresent(
+                        a ->
+                            best.merge(
+                                e.getValue().action(),
+                                a,
+                                (x, y) -> y.value() > x.value() ? y : x)));
+    return best.values().stream()
         .sorted(
             Comparator.comparingDouble((Attack a) -> -a.value())
                 .thenComparing(a -> a.target().getName()))
         .anyMatch(a -> perform(a, moveDel));
   }
 
-  private static Optional<Attack> bestAttack(
-      final GameData data, final GamePlayer player, final Set<GamePlayer> enemies) {
-    return data.getMap().getTerritories().stream()
-        .filter(Matches.territoryIsLand().and(Matches.isTerritoryOwnedByAnyOf(enemies)))
-        .map(t -> attackOn(data, player, enemies, t))
-        .flatMap(Optional::stream)
-        .max(
-            Comparator.comparingDouble(Attack::value)
-                .thenComparing(a -> a.target().getName(), Comparator.reverseOrder()));
+  /** {@code player}'s land units next to {@code target} that may move in, the strongest first. */
+  private static List<Unit> ready(
+      final GameData data, final GamePlayer player, final Territory target) {
+    final List<Unit> ready = new ArrayList<>();
+    for (final Territory from : data.getMap().getNeighbors(target, Matches.territoryIsLand())) {
+      if (facesEnemy(data, player, from)) {
+        continue;
+      }
+      ready.addAll(
+          from.getMatches(
+              ProMatches.unitCanBeMovedAndIsOwnedLand(player, true)
+                  .and(Matches.unitIsNotInfrastructure())
+                  .and(u -> u.getUnitAttachment().getAttack(player) > 0)
+                  .and(Matches.unitHasEnoughMovementForRoute(new Route(from, target)))));
+    }
+    ready.sort(Comparator.comparingInt(u -> -u.getUnitAttachment().getAttack(player)));
+    return ready;
   }
 
   /** The fewest units next to {@code target} that are strong enough to take it, if any are. */
@@ -89,20 +264,7 @@ public final class ProWarByMove {
       final GamePlayer player,
       final Set<GamePlayer> enemies,
       final Territory target) {
-    final List<Unit> ready = new ArrayList<>();
-    for (final Territory from : data.getMap().getNeighbors(target, Matches.territoryIsLand())) {
-      if (facesEnemy(data, player, from)) {
-        continue;
-      }
-      final List<Unit> here =
-          from.getMatches(
-              ProMatches.unitCanBeMovedAndIsOwnedLand(player, true)
-                  .and(Matches.unitIsNotInfrastructure())
-                  .and(u -> u.getUnitAttachment().getAttack(player) > 0)
-                  .and(Matches.unitHasEnoughMovementForRoute(new Route(from, target))));
-      ready.addAll(here);
-    }
-    ready.sort(Comparator.comparingInt(u -> -u.getUnitAttachment().getAttack(player)));
+    final List<Unit> ready = ready(data, player, target);
     final List<Unit> defenders =
         target.getMatches(
             Matches.unitIsOwnedByAnyOf(enemies).and(Matches.unitIsNotInfrastructure()));
@@ -146,7 +308,7 @@ public final class ProWarByMove {
       }
     }
     if (moved) {
-      ProLogger.info("Declared war by moving into " + attack.target());
+      ProLogger.info("Moved into " + attack.target() + " to declare war or Annex");
     }
     return moved;
   }
