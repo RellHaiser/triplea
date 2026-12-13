@@ -71,7 +71,9 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
       if (player.equals(step.getPlayerId())) {
         if (step.getDelegateName().equals("endTurn")) {
           final List<Territory> territories = data.getMap().getTerritoriesOwnedBy(player);
-          final int production = getProduction(territories, data);
+          // e.g. Global War 1936 rule 15.3 (Inefficiency): gains that do not count yet
+          final int production =
+              Inefficiency.counted(data, player, getProduction(territories, data));
           final int pusFromTerritories =
               (production - Math.min(PlayerAttachment.getIncomeShortfall(player), production))
                   * Properties.getPuMultiplier(data.getProperties());
@@ -119,7 +121,9 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
     } else {
       // just collect resources
       final Collection<Territory> territories = data.getMap().getTerritoriesOwnedBy(player);
-      final int production = getProduction(territories);
+      // e.g. Global War 1936 rule 15.3 (Inefficiency): gains that do not count yet
+      final int uncounted = Inefficiency.uncounted(data, player);
+      final int production = Math.max(0, getProduction(territories) - uncounted);
       // Income below the territories' production (income shortfall). Income cannot fall below
       // zero: territory losses beyond it come off the shortfall.
       final int shortfall = PlayerAttachment.getIncomeShortfall(player);
@@ -142,6 +146,9 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
                 + (belowFullProduction > 0
                     ? " (" + belowFullProduction + " below Full Production)"
                     : "")
+                + (uncounted > 0
+                    ? " (" + uncounted + " from Aligned or captured land zones not counted yet)"
+                    : "")
                 + "; end with "
                 + total
                 + MyFormatter.pluralize(" PU", total);
@@ -160,6 +167,7 @@ public abstract class AbstractEndTurnDelegate extends BaseTripleADelegate
       }
       bridge.getHistoryWriter().startEvent(transcriptText);
       endTurnReport.append(transcriptText).append("<br />");
+      Inefficiency.atIncome(bridge, player);
       // diplomacy (e.g. Global War 1936 rule 8.8): income from relationships with neutrals
       final int diplomacy = Diplomacy.income(data, player);
       if (diplomacy > 0) {

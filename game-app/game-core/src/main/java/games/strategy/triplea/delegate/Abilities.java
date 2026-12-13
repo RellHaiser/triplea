@@ -33,6 +33,11 @@ import lombok.experimental.UtilityClass;
  *   <li>"surpriseAttack" ({@link SurpriseAttack}): Japan's Surprise Attack (rule 15.4).
  *   <li>"blitzkrieg" ({@link Blitzkrieg}): Germany's second sequence of moves and combat (rule
  *       15.1).
+ *   <li>"gainsAfterFullProduction" ({@link Inefficiency}): the USSR's Inefficiency (rule 15.3).
+ *   <li>"demilitarizedBorder" ({@link DemilitarizedBorder}): France's Demilitarized Border (rule
+ *       15.6).
+ *   <li>"lendLeaseAlso" and "buildAlso" ({@link HomeCountryAlso}): Great Britain's Canadian
+ *       Industrial Capacity (rule 15.5).
  * </ul>
  *
  * <p>Japan's Dug in Defense (rule 15.4) is a territory effect (TerritoryEffectAttachment
@@ -53,7 +58,11 @@ public final class Abilities {
           "shipTransport",
           "kamikaze",
           "surpriseAttack",
-          "blitzkrieg");
+          "blitzkrieg",
+          Inefficiency.KIND,
+          DemilitarizedBorder.KIND,
+          HomeCountryAlso.LEND_LEASE,
+          HomeCountryAlso.BUILD);
 
   /** One special ability of a nation. */
   public record Ability(GamePlayer nation, Map<String, String> fields) {

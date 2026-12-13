@@ -91,7 +91,14 @@ public final class PlacementLimits {
   public static boolean homeCountryAllows(
       final UnitType type, final Territory to, final GamePlayer player) {
     final String rule = type.getUnitAttachment().getHomeCountryPlacement();
-    return rule == null || rule.equals("inside") == PlayerAttachment.isHomeCountry(player, to);
+    if (rule == null) {
+      return true;
+    }
+    // e.g. Global War 1936 rule 15.5 (Canadian Industrial Capacity)
+    final boolean inside =
+        PlayerAttachment.isHomeCountry(player, to)
+            || (rule.equals("inside") && HomeCountryAlso.buildAllowed(player, type, to));
+    return rule.equals("inside") == inside;
   }
 
   /**

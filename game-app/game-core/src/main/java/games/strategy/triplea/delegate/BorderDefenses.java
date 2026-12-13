@@ -131,6 +131,7 @@ public final class BorderDefenses {
     }
     final int max = finished(type).getUnitAttachment().getMaxPerBorder();
     return facingCandidates(type, zone).stream()
+        .filter(border -> !DemilitarizedBorder.bars(type, zone, border))
         .filter(border -> max < 0 || guarding(type, zone, border, present, chosen) < max)
         .toList();
   }
@@ -145,7 +146,11 @@ public final class BorderDefenses {
     if (!ua.isBorderDefense()) {
       return -1;
     }
-    final List<Territory> candidates = facingCandidates(type, zone);
+    // e.g. Global War 1936 rule 15.6 (Demilitarized Border): borders it may not face
+    final List<Territory> candidates =
+        facingCandidates(type, zone).stream()
+            .filter(border -> isWholeZone(zone) || !DemilitarizedBorder.bars(type, zone, border))
+            .toList();
     if (candidates.isEmpty()) {
       return 0;
     }

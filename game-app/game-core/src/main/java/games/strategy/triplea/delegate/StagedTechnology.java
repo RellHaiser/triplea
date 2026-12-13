@@ -72,7 +72,11 @@ public final class StagedTechnology {
   /** The player's income: what its territories produce, less its income shortfall. */
   public static int income(final GameState data, final GamePlayer player) {
     final int production =
-        AbstractEndTurnDelegate.getProduction(data.getMap().getTerritoriesOwnedBy(player), data);
+        Inefficiency.counted(
+            data,
+            player,
+            AbstractEndTurnDelegate.getProduction(
+                data.getMap().getTerritoriesOwnedBy(player), data));
     return production - Math.min(PlayerAttachment.getIncomeShortfall(player), production);
   }
 

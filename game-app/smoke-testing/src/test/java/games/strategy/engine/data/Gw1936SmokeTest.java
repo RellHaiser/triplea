@@ -95,7 +95,9 @@ import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.EscortsAndRaiders.Role;
 import games.strategy.triplea.delegate.Evolution;
+import games.strategy.triplea.delegate.HomeCountryAlso;
 import games.strategy.triplea.delegate.InPort;
+import games.strategy.triplea.delegate.Inefficiency;
 import games.strategy.triplea.delegate.Influence;
 import games.strategy.triplea.delegate.Interdiction;
 import games.strategy.triplea.delegate.Kamikaze;
@@ -420,6 +422,36 @@ class Gw1936SmokeTest {
             .count(),
         lines.stream().filter(s -> s.contains(" IPP of its value to strategic bombing")).toList(),
         lines.stream().filter(s -> s.contains(" destroys the city of ")).toList());
+    // milestone 7 step 10a: I Want You, Call to Arms, Inefficiency (history lines), and the
+    // income the USSR's gains do not add yet; the British Home Country facilities in Canada
+    log.info(
+        "GW1936 summary: step 10a: {}; USSR gains not counted at the end: {} IPP; British"
+            + " factories, dockyards and shipyards in Canada: {}",
+        lines.stream()
+            .filter(
+                s ->
+                    s.contains("I Want You")
+                        || s.contains("Call to Arms")
+                        || s.contains("at Full Production: from now on"))
+            .toList(),
+        Inefficiency.uncounted(data, data.getPlayerList().getPlayerId("USSR")),
+        Abilities.of(data.getPlayerList().getPlayerId("Great_Britain"), "buildAlso").stream()
+            .flatMap(a -> a.list("zones").stream())
+            .map(n -> data.getMap().getTerritoryOrNull(n))
+            .filter(Objects::nonNull)
+            .flatMap(
+                t ->
+                    t.getUnitCollection().stream()
+                        .filter(
+                            u ->
+                                List.of(
+                                        "factory_medium",
+                                        "factory_major",
+                                        "dockyard_major",
+                                        "shipyard_major")
+                                    .contains(u.getType().getName()))
+                        .map(u -> u.getType().getName() + " in " + t.getName()))
+            .toList());
     // rule 15.1: the history nodes of Blitzkrieg (its use, the second sequence's steps), with the
     // number of entries under each
     log.info(
@@ -9808,6 +9840,232 @@ class Gw1936SmokeTest {
     assertThat(Blitzkrieg.skips(data, second)).isTrue();
     assertThat(Blitzkrieg.closedToLandPassage(germany, target)).isFalse();
     assertThat(strengthAgainst(data, armor, parisians, paris, true, armor.get(0))).isEqualTo(4);
+  }
+
+  /**
+   * Milestone 7 step 10a: I Want You (15.8), Inefficiency (15.3), Call to Arms and Canadian
+   * Industrial Capacity (15.5), and the Demilitarized Border (15.6).
+   */
+  @Test
+  void economicAndBuildingAbilities() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Abilities.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer usa = player(germany, "USA");
+    final GamePlayer ussr = player(germany, "USSR");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer fec = player(germany, "FEC");
+    final GamePlayer france = player(germany, "France");
+    final GamePlayer belgium = player(germany, "Belgium");
+    final Resource pus = data.getResourceList().getResourceOrThrow("PUs");
+
+    // I Want You: infantry-class units 1 IPP less in the first Production Phase at war
+    final Function<GamePlayer, Map<String, Integer>> prices =
+        p -> {
+          final Map<String, Integer> out = new HashMap<>();
+          p.getProductionFrontier()
+              .getRules()
+              .forEach(r -> out.put(r.getAnyResultKey().getName(), r.getCosts().getInt(pus)));
+          return out;
+        };
+    data.getSequence().setRoundAndStep(1, "Production", usa);
+    final Map<String, Integer> full = prices.apply(usa);
+    WarDiscount.purchaseStart(bridge(data, usa, 0), usa);
+    assertThat(prices.apply(usa)).as("at peace").isEqualTo(full);
+    declareWar(data, germany, usa);
+    WarDiscount.purchaseStart(bridge(data, usa, 0), usa);
+    final Map<String, Integer> cheaper = prices.apply(usa);
+    for (final String infantry : List.of("infantry", "marines", "airborne_infantry")) {
+      assertThat(cheaper.get(infantry)).as(infantry).isEqualTo(full.get(infantry) - 1);
+    }
+    for (final String other : List.of("fighter", "medium_armor", "artillery", "destroyer")) {
+      if (full.containsKey(other)) {
+        assertThat(cheaper.get(other)).as(other).isEqualTo(full.get(other));
+      }
+    }
+    WarDiscount.purchaseEnd(bridge(data, usa, 0), usa);
+    assertThat(prices.apply(usa)).isEqualTo(full);
+
+    // Inefficiency: a captured land zone adds nothing below Full Production; an Annexed one does
+    assertThat(PlayerAttachment.getIncomeShortfall(ussr)).isPositive();
+    final Territory gained =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.getOwner().getName().equals("Poland"))
+            .filter(t -> TerritoryAttachment.getProduction(t) > 0)
+            .findFirst()
+            .orElseThrow();
+    final int value = TerritoryAttachment.getProduction(gained);
+    final int income = StagedTechnology.income(data, ussr);
+    final int estimate = AbstractEndTurnDelegate.findEstimatedIncome(ussr, data).getInt(pus);
+    data.performChange(ChangeFactory.changeOwner(gained, ussr));
+    assertThat(Inefficiency.uncountedZones(data, ussr)).containsExactly(gained);
+    assertThat(StagedTechnology.income(data, ussr)).isEqualTo(income);
+    assertThat(AbstractEndTurnDelegate.findEstimatedIncome(ussr, data).getInt(pus))
+        .isEqualTo(estimate);
+    assertThat(Inefficiency.uncountedZones(data, germany)).as("only the USSR's").isEmpty();
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(ussr), new ArrayList<>(List.of(gained.getName())), "annexed"));
+    assertThat(Inefficiency.uncounted(data, ussr)).isZero();
+    assertThat(StagedTechnology.income(data, ussr)).isEqualTo(income + value);
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(ussr), new ArrayList<String>(), "annexed"));
+    assertThat(StagedTechnology.income(data, ussr)).isEqualTo(income);
+    final IDelegateBridge soviet = bridge(data, ussr, 0);
+    Inefficiency.atIncome(soviet, ussr);
+    assertThat(Abilities.recorded(ussr, "Inefficiency")).as("not yet").isEmpty();
+    setShortfall(data, "USSR", 0);
+    assertThat(Inefficiency.uncounted(data, ussr)).as("at Full Production").isZero();
+    Inefficiency.atIncome(soviet, ussr);
+    assertThat(Abilities.recorded(ussr, "Inefficiency")).contains("over");
+    setShortfall(data, "USSR", 5);
+    assertThat(Inefficiency.uncounted(data, ussr)).as("for good").isZero();
+
+    // Canadian Industrial Capacity: Medium and Major Factories, Major Dockyards and Shipyards in
+    // Canada; Lend-lease from the USA delivered there
+    final UnitType mediumFactory = data.getUnitTypeList().getUnitTypeOrThrow("factory_medium");
+    final UnitType minorFactory = data.getUnitTypeList().getUnitTypeOrThrow("factory_minor");
+    final Territory ontario = territory(data, "Ontario");
+    assertThat(PlacementLimits.homeCountryAllows(mediumFactory, ontario, britain)).isTrue();
+    assertThat(PlacementLimits.homeCountryAllows(mediumFactory, territory(data, "London"), britain))
+        .isTrue();
+    for (final String elsewhere : List.of("Newfoundland", "Labrador", "Gold Coast")) {
+      assertThat(
+              PlacementLimits.homeCountryAllows(mediumFactory, territory(data, elsewhere), britain))
+          .as(elsewhere)
+          .isFalse();
+    }
+    assertThat(PlacementLimits.homeCountryAllows(mediumFactory, ontario, usa)).isFalse();
+    assertThat(PlacementLimits.homeCountryAllows(minorFactory, ontario, britain)).isTrue();
+    final Set<Territory> canada = HomeCountryAlso.lendLeaseZones(data, usa, britain);
+    assertThat(canada).hasSize(12).contains(ontario);
+    assertThat(HomeCountryAlso.lendLeaseZones(data, ussr, britain)).isEmpty();
+    assertThat(
+            SupplyPaths.lendLeaseRoute(data, usa, britain, false, 0, t -> 0, (a, b) -> 0)
+                .map(SupplyPaths.Delivery::destination))
+        .as("by land to Canada")
+        .hasValueSatisfying(t -> assertThat(canada).contains(t));
+
+    // Demilitarized Border: no new Fortification facing neutral Belgium
+    final UnitType fortification = data.getUnitTypeList().getUnitTypeOrThrow("fortification");
+    final Territory picardy = territory(data, "Picardy");
+    final Territory belgian = territory(data, "Belgium");
+    assertThat(picardy.isOwnedBy(france)).isTrue();
+    assertThat(BorderDefenses.facingCandidates(fortification, picardy)).contains(belgian);
+    final List<Territory> free =
+        BorderDefenses.freeBorders(fortification, picardy, picardy.getUnits(), Map.of());
+    assertThat(free).isNotEmpty().doesNotContain(belgian);
+    assertThat(BorderDefenses.capacity(fortification, picardy, picardy.getUnits())).isNotZero();
+    final Territory westernGermany = territory(data, "Western Germany");
+    assertThat(
+            BorderDefenses.freeBorders(
+                fortification, westernGermany, westernGermany.getUnits(), Map.of()))
+        .as("only France's")
+        .contains(belgian);
+    declareWar(data, germany, belgium);
+    assertThat(BorderDefenses.freeBorders(fortification, picardy, picardy.getUnits(), Map.of()))
+        .as("Belgium no longer neutral")
+        .contains(belgian);
+
+    // Call to Arms: once the Commonwealth is at war with an Axis Major Power, Great Britain
+    // places two Militia at home and two Colonial Infantry outside, and moves two technologies
+    final GameData fresh = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer britons = fresh.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer germans = fresh.getPlayerList().getPlayerId("Germany");
+    final GamePlayer farEast = fresh.getPlayerList().getPlayerId("FEC");
+    final Objectives.Objective call =
+        Objectives.of(britons).stream()
+            .filter(o -> o.name().equals("Call to Arms"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(call.isAbility()).isTrue();
+    assertThat(call.points()).isZero();
+    assertThat(call.what()).isEqualTo("special ability");
+    final Player remote = mock(Player.class);
+    final List<List<String>> technologies = new ArrayList<>();
+    when(remote.chooseObjectiveTechnology(any(), anyString(), any()))
+        .thenAnswer(
+            invocation -> {
+              technologies.add(List.copyOf(invocation.getArgument(2, List.class)));
+              return 0;
+            });
+    final IDelegateBridge british = bridge(fresh, britons, 0);
+    when(british.getRemotePlayer(any())).thenReturn(remote);
+    fresh.getSequence().setRoundAndStep(1, "Place Units", britons);
+    Objectives.update(british, false);
+    assertThat(Objectives.isMet(call)).as("at peace").isFalse();
+    final int points = Objectives.points(britons);
+    declareWar(fresh, germans, farEast);
+    Objectives.update(british, false);
+    assertThat(Objectives.isMet(call)).as("FEC at war with Germany").isTrue();
+    assertThat(Objectives.points(call)).isZero();
+    assertThat(Objectives.points(britons)).as("no victory points").isEqualTo(points);
+    final Set<Territory> home = PlayerAttachment.get(britons).getHomeCountry();
+    final Predicate<Unit> britishMilitia =
+        u -> u.isOwnedBy(britons) && u.getType().getName().equals("militia");
+    final Predicate<Unit> britishColonials =
+        u -> u.isOwnedBy(britons) && u.getType().getName().equals("colonial_infantry");
+    final Function<Predicate<Unit>, Map<Territory, Integer>> where =
+        match -> {
+          final Map<Territory, Integer> out = new HashMap<>();
+          for (final Territory t : fresh.getMap().getTerritories()) {
+            final int n = t.getUnitCollection().countMatches(match);
+            if (n > 0) {
+              out.put(t, n);
+            }
+          }
+          return out;
+        };
+    final Map<Territory, Integer> militiaBefore = where.apply(britishMilitia);
+    final Map<Territory, Integer> colonialsBefore = where.apply(britishColonials);
+    ObjectivePlacements.place(british, britons, t -> true);
+    final Map<Territory, Integer> militiaAfter = where.apply(britishMilitia);
+    final Map<Territory, Integer> colonialsAfter = where.apply(britishColonials);
+    final BiFunction<Map<Territory, Integer>, Map<Territory, Integer>, Map<Territory, Integer>>
+        added =
+            (was, now) -> {
+              final Map<Territory, Integer> out = new HashMap<>();
+              now.forEach(
+                  (t, n) -> {
+                    final int more = n - was.getOrDefault(t, 0);
+                    if (more > 0) {
+                      out.put(t, more);
+                    }
+                  });
+              return out;
+            };
+    final Map<Territory, Integer> newMilitia = added.apply(militiaBefore, militiaAfter);
+    final Map<Territory, Integer> newColonials = added.apply(colonialsBefore, colonialsAfter);
+    assertThat(newMilitia.values().stream().mapToInt(Integer::intValue).sum()).isEqualTo(2);
+    assertThat(home).containsAll(newMilitia.keySet());
+    assertThat(newColonials).hasSize(2).containsValues(1);
+    for (final Territory t : newColonials.keySet()) {
+      assertThat(home).doesNotContain(t);
+      assertThat(t.isOwnedBy(britons)).isTrue();
+      assertThat(TerritoryAttachment.getProduction(t)).as(t.getName()).isPositive();
+      assertThat(OriginalOwnerTracker.getOriginalOwner(t)).contains(britons);
+    }
+    ObjectivePlacements.place(british, britons, t -> true);
+    assertThat(where.apply(britishMilitia)).as("once").isEqualTo(militiaAfter);
+    final List<String> three =
+        List.of("Anti-Submarine Warfare", "Long-range Aircraft", "Heavy Strategic Bombers");
+    final Function<GamePlayer, Map<String, Integer>> stages =
+        p -> {
+          final Map<String, Integer> out = new HashMap<>();
+          StagedTechnology.options(fresh, p).stream()
+              .filter(o -> three.contains(o.getName()))
+              .forEach(o -> out.put(o.getName(), o.stage()));
+          return out;
+        };
+    final Map<String, Integer> before = stages.apply(britons);
+    assertThat(before).hasSize(3);
+    ObjectiveBonuses.moveTechnologies(british, britons);
+    final Map<String, Integer> after = stages.apply(britons);
+    assertThat(three.stream().filter(n -> after.get(n) == before.get(n) + 1).count()).isEqualTo(2);
+    assertThat(three.stream().filter(n -> after.get(n).equals(before.get(n))).count()).isEqualTo(1);
+    ObjectiveBonuses.moveTechnologies(british, britons);
+    assertThat(stages.apply(britons)).as("once").isEqualTo(after);
   }
 
   private static int strengthAgainst(

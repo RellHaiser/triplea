@@ -139,7 +139,9 @@ public final class ObjectivePlacements {
                 player.getName()
                     + " gets "
                     + MyFormatter.unitsToTextNoOwner(units)
-                    + " from its strategic objective "
+                    + " from its "
+                    + o.what()
+                    + " "
                     + o.name()
                     + ", to place at a factory",
                 units);
@@ -190,7 +192,9 @@ public final class ObjectivePlacements {
                   MyFormatter.unitsToTextNoOwner(left)
                       + " from "
                       + player.getName()
-                      + "'s strategic objective "
+                      + "'s "
+                      + o.what()
+                      + " "
                       + o.name()
                       + " not placed: they wait for a later turn",
                   left);
@@ -274,7 +278,7 @@ public final class ObjectivePlacements {
             ? null
             : remote.chooseObjectivePlacement(
                 player,
-                "Strategic objective "
+                (p.objective().isAbility() ? "Special ability " : "Strategic objective ")
                     + p.objective().name()
                     + ": what does "
                     + player.getName()
@@ -332,7 +336,9 @@ public final class ObjectivePlacements {
                 + MyFormatter.unitsToTextNoOwner(units)
                 + " in "
                 + String.join(", ", names)
-                + " from its strategic objective "
+                + " from its "
+                + p.objective().what()
+                + " "
                 + p.objective().name(),
             units);
     facings.forEach(f -> bridge.getHistoryWriter().addChildToEvent(f));

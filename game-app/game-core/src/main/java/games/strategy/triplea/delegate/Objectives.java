@@ -101,7 +101,9 @@ public final class Objectives {
           "placeBoughtAt",
           "airPath",
           "airPathBases",
-          "airPathBlockedBy");
+          "airPathBlockedBy",
+          "ability",
+          "atWarAlso");
   private static final Set<String> CONDITIONS =
       Set.of(
           "possess",
@@ -127,6 +129,19 @@ public final class Objectives {
 
     public int points() {
       return integer("points");
+    }
+
+    /**
+     * Whether it is a special ability (chapter 15) played as an objective: no victory points, and
+     * so worded (e.g. Global War 1936 rule 15.5, Call to Arms).
+     */
+    public boolean isAbility() {
+      return "true".equals(fields.get("ability"));
+    }
+
+    /** "special ability" or "strategic objective", for messages. */
+    public String what() {
+      return isAbility() ? "special ability" : "strategic objective";
     }
 
     public int kept() {
@@ -302,13 +317,18 @@ public final class Objectives {
           bridge
               .getHistoryWriter()
               .startEvent(
-                  nation.getName()
-                      + (now ? " completes" : " no longer holds")
-                      + " its strategic objective "
-                      + o.name()
-                      + " ("
-                      + o.points()
-                      + (o.points() == 1 ? " victory point)" : " victory points)"));
+                  o.isAbility()
+                      ? nation.getName()
+                          + (now ? " may use" : " may no longer use")
+                          + " its special ability "
+                          + o.name()
+                      : nation.getName()
+                          + (now ? " completes" : " no longer holds")
+                          + " its strategic objective "
+                          + o.name()
+                          + " ("
+                          + o.points()
+                          + (o.points() == 1 ? " victory point)" : " victory points)"));
         }
         // a permanent bonus ({@link ObjectiveBonuses}: the air path) stays once completed
         final String permanent = ObjectiveBonuses.permanentRecord(o);
@@ -391,7 +411,11 @@ public final class Objectives {
                 .filter(p -> !p.equals(nation) && !p.equals(winner) && isMajorPower(p))
                 .noneMatch(p -> isAligned(data, winner, p));
       }
-      case "at_war" -> isMajorPower(nation) && atWarWithMajorOf(data, nation, o.get("alliance"));
+      case "at_war" ->
+          isMajorPower(nation)
+              && (atWarWithMajorOf(data, nation, o.get("alliance"))
+                  || players(data, o.list("atWarAlso")).stream()
+                      .anyMatch(p -> atWarWithMajorOf(data, p, o.get("alliance"))));
       case "evolved" -> {
         final PlayerAttachment pa = attachment(nation);
         yield pa != null && pa.getEvolvesAt() > 0 && pa.isMajorPower();

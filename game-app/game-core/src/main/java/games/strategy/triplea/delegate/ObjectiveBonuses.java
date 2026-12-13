@@ -177,7 +177,7 @@ public final class ObjectiveBonuses {
                 ? 0
                 : remote.chooseObjectiveTechnology(
                     player,
-                    "Strategic objective "
+                    (o.isAbility() ? "Special ability " : "Strategic objective ")
                         + o.name()
                         + ": which technology does "
                         + player.getName()
@@ -193,7 +193,9 @@ public final class ObjectiveBonuses {
                 player.getName()
                     + " moves "
                     + chosen.getName()
-                    + " up one stage from its strategic objective "
+                    + " up one stage from its "
+                    + o.what()
+                    + " "
                     + o.name()
                     + ": gains "
                     + chosen.next().getName());

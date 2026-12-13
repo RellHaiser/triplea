@@ -236,7 +236,10 @@ public final class SupplyPaths {
     final PlayerAttachment recipientAttachment = PlayerAttachment.get(recipient);
     final Set<Territory> destinations = new LinkedHashSet<>();
     if (recipientAttachment != null) {
-      for (final Territory t : recipientAttachment.getHomeCountry()) {
+      final Set<Territory> zones = new LinkedHashSet<>(recipientAttachment.getHomeCountry());
+      // e.g. Global War 1936 rule 15.5 (Canadian Industrial Capacity)
+      zones.addAll(HomeCountryAlso.lendLeaseZones(data, sender, recipient));
+      for (final Territory t : zones) {
         if (!t.isWater() && t.isOwnedBy(recipient) && !impassable(t) && !tracker.wasConquered(t)) {
           destinations.add(t);
         }
