@@ -7,11 +7,13 @@ import games.strategy.engine.data.GameData;
 import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.MutableProperty;
 import games.strategy.engine.data.TerritoryEffect;
+import games.strategy.engine.data.Unit;
 import games.strategy.engine.data.UnitType;
 import games.strategy.engine.data.gameparser.GameParseException;
 import games.strategy.triplea.Constants;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -56,6 +58,12 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
   // 1936 cities, rule 1.7.7): every land neighbour is held by an enemy of the owner, and no unit
   // that prevents surrounding (UnitAttachment preventsSurrounding) stands there undamaged
   private @Nullable TerritoryEffect whenSurrounded = null;
+  // A nation's defense bonus here (e.g. Global War 1936 rule 15.4, Japan's Dug in Defense): its
+  // units of these types get this much more defense, outside rule 0.5's highest bonus ("nation:
+  // value:unitType:..."); the generator gives the effect to the nation's Home Country.
+  private @Nullable String homeDefenseNation = null;
+  private int homeDefense = 0;
+  private @Nullable Set<UnitType> homeDefenseUnits = null;
 
   public TerritoryEffectAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -328,6 +336,60 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
     whenSurrounded = null;
   }
 
+  private void setHomeDefense(final String value) throws GameParseException {
+    final String[] s = splitOnColon(value);
+    if (s.length < 3) {
+      throw new GameParseException(
+          "homeDefense must have a nation, a value and at least one unitType" + thisErrorMsg());
+    }
+    if (getPlayerByName(s[0]).isEmpty()) {
+      throw new GameParseException("homeDefense: no player named " + s[0] + thisErrorMsg());
+    }
+    final Set<UnitType> types = new HashSet<>();
+    for (int i = 2; i < s.length; i++) {
+      types.add(getUnitTypeOrThrow(s[i]));
+    }
+    homeDefenseNation = s[0];
+    homeDefense = getInt(s[1]);
+    homeDefenseUnits = types;
+  }
+
+  private String getHomeDefenseString() {
+    return homeDefenseNation == null
+        ? ""
+        : homeDefenseNation + ":" + homeDefense + ":" + typeNames(homeDefenseUnits);
+  }
+
+  private void resetHomeDefense() {
+    homeDefenseNation = null;
+    homeDefense = 0;
+    homeDefenseUnits = null;
+  }
+
+  /** This effect's home defense bonus for the defending {@code unit} (0 if none). */
+  public int getHomeDefense(final Unit unit) {
+    return homeDefenseNation != null
+            && homeDefenseNation.equals(unit.getOwner().getName())
+            && getSetProperty(homeDefenseUnits).contains(unit.getType())
+        ? homeDefense
+        : 0;
+  }
+
+  /**
+   * The home defense bonus of {@code effects} for the defending {@code unit}: the highest, as one
+   * zone has the effect once.
+   */
+  public static int homeDefense(final Unit unit, final Collection<TerritoryEffect> effects) {
+    int best = 0;
+    for (final TerritoryEffect effect : effects) {
+      if (effect.getAttachment(Constants.TERRITORYEFFECT_ATTACHMENT_NAME)
+          instanceof TerritoryEffectAttachment tea) {
+        best = Math.max(best, tea.getHomeDefense(unit));
+      }
+    }
+    return best;
+  }
+
   private void setDoubleCasualties(final String value) throws GameParseException {
     doubleCasualties = parseUnitTypes("doubleCasualties", value, new HashSet<>());
   }
@@ -418,6 +480,10 @@ public class TerritoryEffectAttachment extends DefaultAttachment {
                   this::setWhenSurrounded,
                   this::getWhenSurroundedString,
                   this::resetWhenSurrounded));
+      case "homeDefense" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setHomeDefense, this::getHomeDefenseString, this::resetHomeDefense));
       case "maxBattleRounds" ->
           Optional.of(
               MutableProperty.of(

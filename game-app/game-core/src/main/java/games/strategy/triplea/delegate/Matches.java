@@ -117,7 +117,8 @@ public final class Matches {
     return unit -> {
       final UnitAttachment ua = unit.getUnitAttachment();
       final int rounds = ua.getFirstStrikeRounds();
-      return ua.getIsFirstStrike() && (rounds <= 0 || battleRound <= rounds);
+      return (ua.getIsFirstStrike() && (rounds <= 0 || battleRound <= rounds))
+          || (battleRound == 1 && SurpriseAttack.firstStrike(unit));
     };
   }
 
@@ -164,7 +165,7 @@ public final class Matches {
   private static Predicate<Unit> unitIsCombatSeaTransport() {
     return unit -> {
       final UnitAttachment ua = unit.getUnitAttachment();
-      return ua.isCombatTransport() && ua.isSea();
+      return ua.isCombatTransport(unit.getOwner()) && ua.isSea();
     };
   }
 
@@ -175,14 +176,17 @@ public final class Matches {
   public static Predicate<Unit> unitIsSeaTransportButNotCombatSeaTransport() {
     return unit -> {
       final UnitAttachment ua = unit.getUnitAttachment();
-      return ua.getTransportCapacity() != -1 && ua.isSea() && !ua.isCombatTransport();
+      return ua.getTransportCapacity(unit.getOwner()) != -1
+          && ua.isSea()
+          && !ua.isCombatTransport(unit.getOwner());
     };
   }
 
   public static Predicate<Unit> unitIsNotSeaTransportButCouldBeCombatSeaTransport() {
     return unit -> {
       final UnitAttachment ua = unit.getUnitAttachment();
-      return ua.getTransportCapacity() == -1 || (ua.isCombatTransport() && ua.isSea());
+      return ua.getTransportCapacity(unit.getOwner()) == -1
+          || (ua.isCombatTransport(unit.getOwner()) && ua.isSea());
     };
   }
 
@@ -197,7 +201,7 @@ public final class Matches {
   public static Predicate<Unit> unitIsSeaTransport() {
     return unit -> {
       final UnitAttachment ua = unit.getUnitAttachment();
-      return ua.getTransportCapacity() != -1 && ua.isSea();
+      return ua.getTransportCapacity(unit.getOwner()) != -1 && ua.isSea();
     };
   }
 
@@ -208,7 +212,9 @@ public final class Matches {
   public static Predicate<Unit> unitIsSeaTransportAndNotDestroyer() {
     return unit -> {
       final UnitAttachment ua = unit.getUnitAttachment();
-      return !unitIsDestroyer().test(unit) && ua.getTransportCapacity() != -1 && ua.isSea();
+      return !unitIsDestroyer().test(unit)
+          && ua.getTransportCapacity(unit.getOwner()) != -1
+          && ua.isSea();
     };
   }
 
@@ -647,7 +653,7 @@ public final class Matches {
   }
 
   public static Predicate<Unit> unitCanTransport() {
-    return unit -> unit.getUnitAttachment().getTransportCapacity() != -1;
+    return unit -> unit.getUnitAttachment().getTransportCapacity(unit.getOwner()) != -1;
   }
 
   public static Predicate<UnitType> unitTypeCanProduceUnits() {
@@ -1166,6 +1172,12 @@ public final class Matches {
           left = left.add(BigDecimal.ONE);
         }
       }
+      // Global War 1936 rule 15.4: +1 to reach the zone of a Surprise Attack
+      left =
+          left.add(
+              BigDecimal.valueOf(
+                  SurpriseAttack.movementBonus(
+                      unit, route, () -> findPhaseStartTerritory(unit, route.getStart()))));
       if (left.compareTo(BigDecimal.ZERO) < 0) {
         return false;
       }

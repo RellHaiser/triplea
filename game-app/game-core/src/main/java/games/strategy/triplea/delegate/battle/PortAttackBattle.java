@@ -18,6 +18,7 @@ import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PortAttacks;
 import games.strategy.triplea.delegate.ShipCrews;
+import games.strategy.triplea.delegate.SurpriseAttack;
 import games.strategy.triplea.delegate.battle.BattleState.Side;
 import games.strategy.triplea.delegate.battle.casualty.CasualtySelector;
 import games.strategy.triplea.delegate.battle.casualty.CasualtySortingUtil;
@@ -350,6 +351,9 @@ public class PortAttackBattle extends AbstractBattle {
 
     /** Fighters from bases beside the sea zone, except those in the facility's land zone. */
     private void scramble(final IDelegateBridge bridge) {
+      if (SurpriseAttack.inPortAttack(gameData, battleSite, land)) {
+        return;
+      }
       final ScrambleLogic logic =
           new ScrambleLogic(gameData, attacker, Set.of(battleSite), battleTracker)
               .against(owner -> PortAttacks.mayAttack(attacker, owner));
@@ -541,7 +545,8 @@ public class PortAttackBattle extends AbstractBattle {
     @Override
     public void execute(final ExecutionStack stack, final IDelegateBridge bridge) {
       if (!Matches.unitIsAaForAnything().test(facility)
-          || Matches.unitIsAtMaxDamageOrNotCanBeDamaged(land).test(facility)) {
+          || Matches.unitIsAtMaxDamageOrNotCanBeDamaged(land).test(facility)
+          || SurpriseAttack.inPortAttack(gameData, battleSite, land)) {
         return;
       }
       if (dice == null) {

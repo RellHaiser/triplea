@@ -439,6 +439,11 @@ public class PoliticsDelegate extends BaseTripleADelegate implements IPoliticsDe
     if (!change.isEmpty()) {
       bridge.addChange(change);
     }
+    // rule 15.4: the first declaration of war on one of the Allies' Major Powers
+    final Change surprise = SurpriseAttack.afterDeclaration(bridge, player, declaredWarOn);
+    if (!surprise.isEmpty()) {
+      bridge.addChange(surprise);
+    }
     newWarDeclared |= chainAlliancesTogether(bridge);
     Alignment.update(bridge);
     SphereOfInfluence.update(bridge);

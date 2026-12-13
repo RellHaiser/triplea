@@ -19,6 +19,7 @@ import games.strategy.triplea.ai.pro.util.ProUtils;
 import games.strategy.triplea.attachments.CanalAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.BorderDefenses;
+import games.strategy.triplea.delegate.DestroyerTransports;
 import games.strategy.triplea.delegate.FacilityMovement;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
@@ -1216,8 +1217,12 @@ public class ProTerritoryManager {
                 : ProMatches.unitIsOwnedTransportableUnitAndCanBeLoaded(
                     player, transport, isCombatMove);
         // Get remaining moves
+        // a ship that transports by an ability plans with the movement it has while carrying
         int movesLeft =
-            getUnitRange(transport, transportTerritory, player, isCheckingEnemyAttacks).intValue();
+            DestroyerTransports.plannedRange(
+                transport,
+                getUnitRange(transport, transportTerritory, player, isCheckingEnemyAttacks)
+                    .intValue());
         final MoveValidator moveValidator =
             new MoveValidator(data, !isCombatMove, assumedControlledCanalTerritories);
         while (movesLeft >= 0) {
@@ -1239,7 +1244,7 @@ public class ProTerritoryManager {
               haveUnitsToTransport = true;
             } else if (Matches.territoryHasEnemySeaUnits(player).negate().test(from)
                 && (isCheckingEnemyAttacks || ProMatches.transportCanLoad().test(transport))) {
-              int capacity = transport.getUnitAttachment().getTransportCapacity();
+              int capacity = transport.getUnitAttachment().getTransportCapacity(player);
               Predicate<Unit> canFitOnTransport =
                   canBeTransported.and(u -> u.getUnitAttachment().getTransportCost() <= capacity);
               for (Territory loadTerritory : map.getNeighbors(from)) {

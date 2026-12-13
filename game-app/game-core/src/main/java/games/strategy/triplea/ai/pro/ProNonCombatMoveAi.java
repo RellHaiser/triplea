@@ -2056,7 +2056,7 @@ class ProNonCombatMoveAi {
           final Set<Territory> seaNeighbors = data.getMap().getNeighbors(t, canMoveSeaUnits);
           int transportCapacity1 = 0;
           for (Unit tr : ProTransportUtils.getTransports(player, moveMap, seaNeighbors)) {
-            transportCapacity1 += tr.getUnitAttachment().getTransportCapacity();
+            transportCapacity1 += tr.getUnitAttachment().getTransportCapacity(player);
           }
 
           // Find transport capacity of nearby (distance 2) transports
@@ -2065,7 +2065,7 @@ class ProNonCombatMoveAi {
           nearbySeaTerritories.removeAll(seaNeighbors);
           int transportCapacity2 = 0;
           for (Unit tr : ProTransportUtils.getTransports(player, moveMap, nearbySeaTerritories)) {
-            transportCapacity2 += tr.getUnitAttachment().getTransportCapacity();
+            transportCapacity2 += tr.getUnitAttachment().getTransportCapacity(player);
           }
           final List<Unit> unitsToTransport =
               CollectionUtils.getMatches(

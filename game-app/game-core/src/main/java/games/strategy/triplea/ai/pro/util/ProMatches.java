@@ -15,6 +15,7 @@ import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.Declarations;
+import games.strategy.triplea.delegate.DestroyerTransports;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PairedAttacks;
@@ -713,6 +714,7 @@ public final class ProMatches {
         (!isCombatMove
                 || (!Matches.unitCanNotMoveDuringCombatMove().test(u)
                     && u.getUnitAttachment().canInvadeFrom(transport)))
+            && DestroyerTransports.mayCarry(transport, u)
             && unitIsOwnedTransportableUnit(player)
                 .and(Matches.unitHasNotMoved())
                 .and(Matches.unitHasMovementLeft())

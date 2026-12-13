@@ -19,6 +19,7 @@ import games.strategy.engine.data.properties.GameProperties;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
+import games.strategy.triplea.delegate.DestroyerTransports;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PairedAttacks;
 import games.strategy.triplea.delegate.TechTracker;
@@ -2302,6 +2303,19 @@ public class UnitAttachment extends DefaultAttachment {
 
   int getAttack() {
     return attack;
+  }
+
+  /**
+   * {@code player}'s transport capacity for this unit type: a special ability's (e.g. Global War
+   * 1936 rule 15.4, Destroyer Transports), else the type's ({@code -1} if it cannot transport).
+   */
+  public int getTransportCapacity(final @Nullable GamePlayer player) {
+    return DestroyerTransports.capacity(player, getUnitType()).orElse(transportCapacity);
+  }
+
+  /** Whether {@code player}'s units of this type are combat transports (abilities included). */
+  public boolean isCombatTransport(final @Nullable GamePlayer player) {
+    return isCombatTransport || DestroyerTransports.capacity(player, getUnitType()).isPresent();
   }
 
   public int getAttack(final GamePlayer player) {

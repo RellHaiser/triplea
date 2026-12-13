@@ -26,6 +26,7 @@ import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.Barbarossa;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.Declarations;
+import games.strategy.triplea.delegate.DestroyerTransports;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.InPort;
@@ -168,6 +169,10 @@ public class MoveValidator {
       if (limit == null) {
         limit =
             MonroeDoctrine.aiMoveError(data, player, move.getUnits(), move.getRoute(), isNonCombat);
+      }
+      if (limit == null) {
+        // Destroyer Transports (Global War 1936 rule 15.4): movement while carrying, unloading
+        limit = DestroyerTransports.moveError(player, move.getUnits(), move.getRoute());
       }
       if (limit == null && !isNonCombat) {
         // national special abilities (chapter 15)
@@ -1643,7 +1648,7 @@ public class MoveValidator {
       for (final Unit unit : units) {
         final UnitAttachment ua = unit.getUnitAttachment();
         // make sure transports don't leave their units behind
-        if (ua.getTransportCapacity() != -1) {
+        if (ua.getTransportCapacity(unit.getOwner()) != -1) {
           final Collection<Unit> holding = unit.getTransporting();
           if (!units.containsAll(holding)) {
             result.addDisallowedUnit("Transports cannot leave their units", unit);

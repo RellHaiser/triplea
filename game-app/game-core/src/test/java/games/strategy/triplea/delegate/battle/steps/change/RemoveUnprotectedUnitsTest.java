@@ -244,7 +244,7 @@ class RemoveUnprotectedUnitsTest {
           (UnitAttachment) unit2.getType().getAttachment(UNIT_ATTACHMENT_NAME);
       when(attachment.getAttack(attacker)).thenReturn(1);
       when(attachment.getMovement(attacker)).thenReturn(1);
-      when(attachment.getTransportCapacity()).thenReturn(-1);
+      when(attachment.getTransportCapacity(defender)).thenReturn(-1);
       when(unit2.getMovementLeft()).thenReturn(BigDecimal.ZERO.subtract(BigDecimal.ONE));
       when(battleSite.getUnits()).thenReturn(List.of(unit, unit2));
 
@@ -283,7 +283,7 @@ class RemoveUnprotectedUnitsTest {
           (UnitAttachment) unit2.getType().getAttachment(UNIT_ATTACHMENT_NAME);
       when(attachment.getAttack(defender)).thenReturn(1);
       when(attachment.getMovement(defender)).thenReturn(1);
-      when(attachment.getTransportCapacity()).thenReturn(-1);
+      when(attachment.getTransportCapacity(attacker)).thenReturn(-1);
       when(unit2.getMovementLeft()).thenReturn(BigDecimal.ZERO.subtract(BigDecimal.ONE));
       when(battleSite.getUnits()).thenReturn(List.of(unit, unit2));
 

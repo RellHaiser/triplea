@@ -887,6 +887,7 @@ public class TripleAPlayer extends AbstractBasePlayer {
           case CAPITAL, CAPITAL_BACK -> "Capital";
           case PUPPET_FLEET, ACQUIRED_SHIP -> "Ships";
           case EVACUATION -> "Units Must Leave";
+          case SURPRISE_ATTACK, SURPRISE_LANDING -> "Surprise Attack";
         };
     return Interruptibles.awaitResult(
             () ->

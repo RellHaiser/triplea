@@ -24,5 +24,9 @@ public enum CivilWarChoice {
   /** Rule 4.11.2: where a ship acquired from a nation that surrendered goes. */
   ACQUIRED_SHIP,
   /** Rule 4.11.2: where units leave a surrendered nation's land zone for. */
-  EVACUATION
+  EVACUATION,
+  /** Rule 15.4: the zone of Japan's Surprise Attack; none: no Surprise Attack. */
+  SURPRISE_ATTACK,
+  /** Rule 15.4: the land zone of the amphibious assault after a Surprise Attack at sea; none. */
+  SURPRISE_LANDING
 }

@@ -63,6 +63,8 @@ public class MainDiceRoller
         .gameDiceSides(step.getBattleState().getGameData().getDiceSides())
         .territoryEffects(step.getBattleState().getTerritoryEffects())
         .attackerBorderEffects(step.getBattleState().getRoundBorderEffects())
+        .battleSite(step.getBattleState().getBattleSite())
+        .battleRound(step.getBattleState().getStatus().getRound())
         .build();
   }
 }

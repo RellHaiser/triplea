@@ -892,6 +892,13 @@ public class MoveDelegate extends AbstractMoveDelegate {
       bridge.addChange(war);
       currentMove.addChange(war);
       currentMove.addDeclaredWarOn(WarByMove.newEnemies(player, wars));
+      // rule 15.4: undone with the move
+      final Change surprise =
+          SurpriseAttack.afterDeclaration(bridge, player, WarByMove.newEnemies(player, wars));
+      if (!surprise.isEmpty()) {
+        bridge.addChange(surprise);
+        currentMove.addChange(surprise);
+      }
     }
     movesToUndo.stream().filter(currentMove::needsWarOf).forEach(currentMove::addDependency);
     PairedAttacks.addDependencies(player, currentMove, movesToUndo);

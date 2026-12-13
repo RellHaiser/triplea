@@ -42,6 +42,7 @@ import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.Eliminations;
 import games.strategy.triplea.delegate.Evolution;
 import games.strategy.triplea.delegate.InPort;
+import games.strategy.triplea.delegate.Kamikaze;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.MinorAlignments;
 import games.strategy.triplea.delegate.NationFall;
@@ -50,6 +51,7 @@ import games.strategy.triplea.delegate.RocketsFireHelper;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipCrews;
 import games.strategy.triplea.delegate.SphereOfInfluence;
+import games.strategy.triplea.delegate.SurpriseAttack;
 import games.strategy.triplea.delegate.Surrender;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TransportTracker;
@@ -125,6 +127,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     }
     if (needToKamikazeSuicideAttacks) {
       doKamikazeSuicideAttacks();
+      // Global War 1936 rule 15.4: Japan's kamikazes, before any battle (first strike)
+      Kamikaze.atBattleStart(bridge, battleTracker);
       needToKamikazeSuicideAttacks = false;
     }
     if (needToClearEmptyAirBattleAttacks) {
@@ -959,11 +963,13 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     return !attackingUnits.isEmpty();
   }
 
-  private void doScrambling(final Predicate<Territory> into) {
+  private void doScrambling(final Predicate<Territory> wanted) {
     final GameData data = getData();
     if (!ScrambleLogic.inEffect(data)) {
       return;
     }
+    // rule 15.4: no scrambling into the zone of a Surprise Attack
+    final Predicate<Territory> into = wanted.and(t -> !SurpriseAttack.noScramble(data, t));
     final BattleListing pendingBattleSites = battleTracker.getBattleListingFromPendingBattles();
     final Set<Territory> territoriesWithBattles =
         pendingBattleSites.getNormalBattlesIncludingAirBattles();

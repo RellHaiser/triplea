@@ -2753,7 +2753,8 @@ class ProPurchaseAi {
           if (!transportsThatNeedUnits.isEmpty()) {
             // Get next empty transport and find its capacity
             final Unit transport = transportsThatNeedUnits.getFirst();
-            int transportCapacity = transport.getUnitAttachment().getTransportCapacity();
+            int transportCapacity =
+                transport.getUnitAttachment().getTransportCapacity(transport.getOwner());
 
             // Find any existing units that can be transported
             final List<Unit> selectedUnits =

@@ -1,5 +1,7 @@
 package games.strategy.triplea.delegate;
 
+import games.strategy.engine.data.Change;
+import games.strategy.engine.data.CompositeChange;
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameState;
 import games.strategy.engine.data.changefactory.ChangeFactory;
@@ -25,7 +27,14 @@ import lombok.experimental.UtilityClass;
  *   <li>"pairedAttack" ({@link PairedAttacks}): units that may attack only paired 1:1 with other
  *       land units in the nation's Home Country (rule 15.3, For the Motherland).
  *   <li>"slowMobilization" ({@link SlowMobilization}): France's Slow Mobilization (rule 15.6).
+ *   <li>"shipTransport" ({@link DestroyerTransports}): ships that carry some units (rule 15.4,
+ *       Destroyer Transports).
+ *   <li>"kamikaze" ({@link Kamikaze}): Japan's kamikaze attacks (rule 15.4).
+ *   <li>"surpriseAttack" ({@link SurpriseAttack}): Japan's Surprise Attack (rule 15.4).
  * </ul>
+ *
+ * <p>Japan's Dug in Defense (rule 15.4) is a territory effect (TerritoryEffectAttachment
+ * homeDefense), not an entry here.
  *
  * <p>What they have done is recorded in PlayerAttachment abilitiesUsed as "key=value" entries,
  * keyed by the ability's name ("name" or "name#what").
@@ -34,7 +43,14 @@ import lombok.experimental.UtilityClass;
 public final class Abilities {
 
   static final Set<String> KINDS =
-      Set.of("barbarossa", "warDiscount", "pairedAttack", "slowMobilization");
+      Set.of(
+          "barbarossa",
+          "warDiscount",
+          "pairedAttack",
+          "slowMobilization",
+          "shipTransport",
+          "kamikaze",
+          "surpriseAttack");
 
   /** One special ability of a nation. */
   public record Ability(GamePlayer nation, Map<String, String> fields) {
@@ -129,9 +145,18 @@ public final class Abilities {
       final GamePlayer nation,
       final String key,
       final @Nullable String value) {
+    final Change change = recordChange(nation, key, value);
+    if (!change.isEmpty()) {
+      bridge.addChange(change);
+    }
+  }
+
+  /** The change that records {@code value} under {@code key} for {@code nation}. */
+  public static Change recordChange(
+      final GamePlayer nation, final String key, final @Nullable String value) {
     final PlayerAttachment pa = PlayerAttachment.get(nation);
     if (pa == null) {
-      return;
+      return new CompositeChange();
     }
     final String prefix = key + "=";
     final List<String> entries = new ArrayList<>();
@@ -139,9 +164,9 @@ public final class Abilities {
     if (value != null) {
       entries.add(prefix + value);
     }
-    if (!entries.equals(pa.getAbilitiesUsed())) {
-      bridge.addChange(ChangeFactory.attachmentPropertyChange(pa, entries, "abilitiesUsed"));
-    }
+    return entries.equals(pa.getAbilitiesUsed())
+        ? new CompositeChange()
+        : ChangeFactory.attachmentPropertyChange(pa, entries, "abilitiesUsed");
   }
 
   /** The beginning of every step. */
@@ -151,5 +176,6 @@ public final class Abilities {
     }
     SlowMobilization.atStepStart(bridge);
     Barbarossa.atStepStart(bridge);
+    Kamikaze.atStepStart(bridge);
   }
 }

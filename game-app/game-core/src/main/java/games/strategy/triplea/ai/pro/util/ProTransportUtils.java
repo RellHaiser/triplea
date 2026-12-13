@@ -14,6 +14,7 @@ import games.strategy.triplea.ai.pro.data.ProTerritory;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.attachments.UnitSupportAttachment;
+import games.strategy.triplea.delegate.DestroyerTransports;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.move.validation.AirMovementValidator;
 import java.util.ArrayList;
@@ -130,8 +131,20 @@ public final class ProTransportUtils {
   public static List<Unit> selectUnitsToTransportFromList(
       final Unit transport, final List<Unit> units) {
     final List<Unit> selectedUnits = new ArrayList<>();
-    final int capacity = transport.getUnitAttachment().getTransportCapacity();
+    final int capacity = transport.getUnitAttachment().getTransportCapacity(transport.getOwner());
     int capacityCount = 0;
+
+    // a ship that transports by an ability (Destroyer Transports) takes only its units
+    if (DestroyerTransports.isTransport(transport)) {
+      for (final Unit unit : units) {
+        final int cost = unit.getUnitAttachment().getTransportCost();
+        if (DestroyerTransports.mayCarry(transport, unit) && cost <= capacity - capacityCount) {
+          selectedUnits.add(unit);
+          capacityCount += cost;
+        }
+      }
+      return selectedUnits;
+    }
 
     // Load as many units as possible
     for (final Unit unit : units) {

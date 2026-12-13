@@ -41,7 +41,7 @@ public class TransportTracker {
    * @param unit unit to be checked
    */
   private static void assertTransport(final Unit unit) {
-    if (unit.getUnitAttachment().getTransportCapacity() == -1) {
+    if (unit.getUnitAttachment().getTransportCapacity(unit.getOwner()) == -1) {
       throw new IllegalStateException(
           "Not a (land/air/sea) transport (based on TransportCapacity): " + unit);
     }
@@ -228,13 +228,13 @@ public class TransportTracker {
   public static int getAvailableCapacity(final Unit unit) {
     final UnitAttachment ua = unit.getUnitAttachment();
     // Check if there are transports available, also check for destroyer capacity (Tokyo Express)
-    if (ua.getTransportCapacity() == -1
+    if (ua.getTransportCapacity(unit.getOwner()) == -1
         || (Properties.getPacificTheater(unit.getData().getProperties())
             && ua.isDestroyer()
             && !unit.getOwner().getName().equals(Constants.PLAYER_NAME_JAPANESE))) {
       return 0;
     }
-    final int capacity = ua.getTransportCapacity();
+    final int capacity = ua.getTransportCapacity(unit.getOwner());
     final int used = TransportUtils.getTransportCost(unit.getTransporting());
     final int unloaded = TransportUtils.getTransportCost(unit.getUnloaded());
     return capacity - used - unloaded;

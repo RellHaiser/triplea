@@ -2,12 +2,15 @@ package games.strategy.triplea.delegate.power.calculator;
 
 import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.GameSequence;
+import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.TerritoryEffect;
 import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.RulesAttachment;
+import games.strategy.triplea.attachments.TerritoryEffectAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.Barbarossa;
+import games.strategy.triplea.delegate.SurpriseAttack;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.battle.BattleState;
 import java.util.ArrayList;
@@ -15,6 +18,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -52,6 +56,11 @@ class MainDefenseCombatValue implements CombatValue {
    */
   @Nonnull @Builder.Default Map<Unit, List<TerritoryEffect>> attackerBorderEffects = Map.of();
 
+  /** The battle's site and round (a Surprise Attack's first round penalty); none if null. */
+  @Nullable @Builder.Default Territory battleSite = null;
+
+  @Nonnull @Builder.Default Integer battleRound = 0;
+
   @Getter(onMethod_ = @Override)
   @Nonnull
   @Builder.Default
@@ -76,7 +85,9 @@ class MainDefenseCombatValue implements CombatValue {
         strengthSupportFromFriends.copy(),
         strengthSupportFromEnemies.copy(),
         CombatModifiers.onlyHighest(gameSequence),
-        enemyUnits);
+        enemyUnits,
+        battleSite,
+        battleRound);
   }
 
   @Override
@@ -108,6 +119,8 @@ class MainDefenseCombatValue implements CombatValue {
         .enemyUnits(List.of())
         .territoryEffects(territoryEffects)
         .attackerBorderEffects(attackerBorderEffects)
+        .battleSite(battleSite)
+        .battleRound(battleRound)
         .build();
   }
 
@@ -158,6 +171,8 @@ class MainDefenseCombatValue implements CombatValue {
     AvailableSupports supportFromEnemies;
     boolean onlyHighestModifiers;
     Collection<Unit> enemyUnits;
+    @Nullable Territory battleSite;
+    int battleRound;
 
     MainDefenseStrength(
         final GameSequence gameSequence,
@@ -172,7 +187,9 @@ class MainDefenseCombatValue implements CombatValue {
           supportFromFriends,
           supportFromEnemies,
           false,
-          List.of());
+          List.of(),
+          null,
+          0);
     }
 
     /** The unit's defense; naval transports may have more against submarines (technology). */
@@ -211,12 +228,11 @@ class MainDefenseCombatValue implements CombatValue {
         return StrengthValue.of(
             gameDiceSides,
             CombatModifiers.outside(
-                strength,
-                CombatModifiers.apply(strength, modifiers),
-                -Barbarossa.defensePenalty(unit, enemyUnits)));
+                strength, CombatModifiers.apply(strength, modifiers), outsideModifier(unit)));
       }
       StrengthValue strengthValue =
-          StrengthValue.of(gameDiceSides, strength - Barbarossa.defensePenalty(unit, enemyUnits))
+          StrengthValue.of(
+                  gameDiceSides, strength == 0 ? 0 : Math.max(1, strength + outsideModifier(unit)))
               .add(
                   TerritoryEffectHelper.getTerritoryCombatBonus(
                       unit.getType(), territoryEffects, true));
@@ -226,6 +242,17 @@ class MainDefenseCombatValue implements CombatValue {
       }
       strengthValue = strengthValue.add(supportFromEnemies.giveSupportToUnit(unit));
       return strengthValue;
+    }
+
+    /**
+     * The modifiers outside rule 0.5's highest bonus and penalty (Global War 1936): Operation
+     * Barbarossa's -1, a home defense bonus (Dug in Defense) of the zone's territory effects and a
+     * Surprise Attack's -1 on the first round.
+     */
+    private int outsideModifier(final Unit unit) {
+      return TerritoryEffectAttachment.homeDefense(unit, territoryEffects)
+          - Barbarossa.defensePenalty(unit, enemyUnits)
+          - SurpriseAttack.defensePenalty(unit, battleSite, battleRound);
     }
 
     private boolean isFirstTurnLimitedRoll(final GamePlayer player) {

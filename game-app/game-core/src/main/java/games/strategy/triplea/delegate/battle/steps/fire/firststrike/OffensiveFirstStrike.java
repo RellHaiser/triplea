@@ -8,6 +8,7 @@ import games.strategy.engine.delegate.IDelegateBridge;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.delegate.ExecutionStack;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.SurpriseAttack;
 import games.strategy.triplea.delegate.battle.BattleActions;
 import games.strategy.triplea.delegate.battle.BattleState;
 import games.strategy.triplea.delegate.battle.MustFightBattle.ReturnFire;
@@ -71,9 +72,14 @@ public class OffensiveFirstStrike implements BattleStep {
       return State.FIRST_STRIKE;
     }
 
+    // rule 15.4: a Surprise Attack's aircraft have first strike whether or not there are
+    // Destroyers (which cancel only Submarines' first strike)
     final boolean canSneakAttack =
         battleState.filterUnits(ALIVE, side.getOpposite()).stream()
-            .noneMatch(Matches.unitIsDestroyer());
+                .noneMatch(Matches.unitIsDestroyer())
+            || (battleState.getStatus().getRound() == 1
+                && battleState.filterUnits(ALIVE, side).stream()
+                    .anyMatch(SurpriseAttack::firstStrike));
     if (canSneakAttack) {
       return State.FIRST_STRIKE;
     }

@@ -1,6 +1,7 @@
 package games.strategy.triplea.delegate.power.calculator;
 
 import games.strategy.engine.data.GameSequence;
+import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.TerritoryEffect;
 import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.UnitSupportAttachment;
@@ -25,7 +26,9 @@ public class CombatValueBuilder {
       final boolean lhtrHeavyBombers,
       final int gameDiceSides,
       final Collection<TerritoryEffect> territoryEffects,
-      final @Nullable Map<Unit, List<TerritoryEffect>> attackerBorderEffects) {
+      final @Nullable Map<Unit, List<TerritoryEffect>> attackerBorderEffects,
+      final @Nullable Territory battleSite,
+      final @Nullable Integer battleRound) {
 
     // Get all friendly supports
     final AvailableSupports supportFromFriends =
@@ -54,6 +57,8 @@ public class CombatValueBuilder {
             .enemyUnits(enemyUnits)
             .territoryEffects(territoryEffects)
             .attackerBorderEffects(borderEffects)
+            .battleSite(battleSite)
+            .battleRound(battleRound == null ? 0 : battleRound)
             .build()
         : MainOffenseCombatValue.builder()
             .gameSequence(gameSequence)

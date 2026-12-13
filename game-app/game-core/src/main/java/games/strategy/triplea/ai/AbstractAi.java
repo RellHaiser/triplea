@@ -23,6 +23,7 @@ import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
+import games.strategy.triplea.delegate.Kamikaze;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.PortAttacks;
@@ -475,6 +476,11 @@ public abstract class AbstractAi extends AbstractBasePlayer {
   public @Nullable Map<Territory, Map<Unit, IntegerMap<Resource>>> selectKamikazeSuicideAttacks(
       final Map<Territory, Collection<Unit>> possibleUnitsToAttack) {
     final GamePlayer gamePlayer = this.getGamePlayer();
+    // Global War 1936 rule 15.4: Japan's kamikazes
+    final var kamikazes = Kamikaze.aiChoose(gamePlayer, possibleUnitsToAttack);
+    if (kamikazes.isPresent()) {
+      return kamikazes.get();
+    }
     // we are going to just assign random attacks to each unit randomly, til we run out of tokens to
     // attack with.
     final PlayerAttachment pa = PlayerAttachment.get(gamePlayer);

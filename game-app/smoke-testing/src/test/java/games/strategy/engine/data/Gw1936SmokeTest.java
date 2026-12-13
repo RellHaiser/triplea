@@ -64,6 +64,7 @@ import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.attachments.TerritoryEffectAttachment;
 import games.strategy.triplea.attachments.TriggerAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.Abilities;
@@ -83,6 +84,7 @@ import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.ConvoyLines;
 import games.strategy.triplea.delegate.ConvoyRaids;
 import games.strategy.triplea.delegate.Declarations;
+import games.strategy.triplea.delegate.DestroyerTransports;
 import games.strategy.triplea.delegate.Diplomacy;
 import games.strategy.triplea.delegate.DiplomacyDelegate;
 import games.strategy.triplea.delegate.Eliminations;
@@ -93,6 +95,7 @@ import games.strategy.triplea.delegate.Evolution;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Influence;
 import games.strategy.triplea.delegate.Interdiction;
+import games.strategy.triplea.delegate.Kamikaze;
 import games.strategy.triplea.delegate.LendLease;
 import games.strategy.triplea.delegate.LowMorale;
 import games.strategy.triplea.delegate.Matches;
@@ -124,6 +127,7 @@ import games.strategy.triplea.delegate.StagedTechnology;
 import games.strategy.triplea.delegate.StrategicNaval;
 import games.strategy.triplea.delegate.StrategicRail;
 import games.strategy.triplea.delegate.SupplyPaths;
+import games.strategy.triplea.delegate.SurpriseAttack;
 import games.strategy.triplea.delegate.Surrender;
 import games.strategy.triplea.delegate.TechAdvance;
 import games.strategy.triplea.delegate.TechTracker;
@@ -375,15 +379,24 @@ class Gw1936SmokeTest {
         events(data, ", at a factory of "));
     log.info(
         "GW1936 summary: special abilities: {} Operation Barbarossa, {} attack limits, {} For the"
-            + " Motherland discounts, {} Slow Mobilization ended; records {}",
+            + " Motherland discounts, {} Slow Mobilization ended, {} kamikaze attacks; records {}",
         events(data, " uses Operation Barbarossa: "),
         events(data, "-possessed land zone this Player Turn ("),
         events(data, " uses For the Motherland: "),
         events(data, " has been at war for one Player Turn: "),
+        events(data, " Kamikaze attack in "),
         data.getPlayerList().getPlayers().stream()
             .map(PlayerAttachment::get)
             .filter(pa -> pa != null && !pa.getAbilitiesUsed().isEmpty())
             .map(pa -> pa.getAbilitiesUsed().toString())
+            .toList());
+    log.info(
+        "GW1936 summary: surprise attacks: {}",
+        Collections.list(
+                ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+            .stream()
+            .map(Object::toString)
+            .filter(s -> s.contains("Surprise Attack"))
             .toList());
   }
 
@@ -8950,6 +8963,463 @@ class Gw1936SmokeTest {
     assertThat(Abilities.recorded(france, "Slow Mobilization")).contains("mobilized");
     assertThat(SlowMobilization.closed(france, border)).isFalse();
     assertThat(SlowMobilization.moveError(france, poilus, over)).isNull();
+  }
+
+  /**
+   * Milestone 7 step 8b: Japan's Dug in Defense, Destroyer Transports, Kamikaze and Surprise Attack
+   * (rule 15.4).
+   */
+  @Test
+  void combatAbilitiesOfJapan() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Abilities.inUse(data), "the full map only");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer usa = player(japan, "USA");
+    final GamePlayer britain = player(japan, "Great_Britain");
+    final GamePlayer ussr = player(japan, "USSR");
+
+    // Dug in Defense: +1 for Japanese infantry-class units defending in Home Country, on top of
+    // a city's +1 (outside rule 0.5)
+    final Territory home =
+        PlayerAttachment.get(japan).getHomeCountry().stream()
+            .filter(t -> !t.isWater())
+            .filter(
+                t ->
+                    TerritoryEffectHelper.getEffects(t).stream()
+                        .anyMatch(e -> e.getName().equals("Dug in Defense")))
+            .filter(
+                t ->
+                    TerritoryEffectHelper.getEffects(t).stream()
+                        .anyMatch(e -> e.getName().equals("city")))
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    final List<TerritoryEffect> withDugIn = new ArrayList<>(TerritoryEffectHelper.getEffects(home));
+    final List<TerritoryEffect> without =
+        withDugIn.stream().filter(e -> !e.getName().equals("Dug in Defense")).toList();
+    final Unit japaneseInfantry =
+        data.getUnitTypeList().getUnitTypeOrThrow("infantry").createTemp(1, japan).get(0);
+    final Unit japaneseFighter =
+        data.getUnitTypeList().getUnitTypeOrThrow("fighter").createTemp(1, japan).get(0);
+    final Unit sovietInfantry =
+        data.getUnitTypeList().getUnitTypeOrThrow("infantry").createTemp(1, ussr).get(0);
+    for (final Unit u : List.of(japaneseInfantry, japaneseFighter, sovietInfantry)) {
+      final int bonus =
+          defenseIn(data, List.of(u), home, withDugIn, 0, u)
+              - defenseIn(data, List.of(u), home, without, 0, u);
+      assertThat(bonus).as(u.toString()).isEqualTo(u == japaneseInfantry ? 1 : 0);
+    }
+    assertThat(
+            TerritoryEffectHelper.getEffects(home).size() > 1
+                && defenseIn(data, List.of(japaneseInfantry), home, without, 0, japaneseInfantry)
+                    > defenseIn(
+                        data, List.of(japaneseInfantry), home, List.of(), 0, japaneseInfantry))
+        .as("the city gives its own bonus too (" + home.getName() + ")")
+        .isTrue();
+
+    // Destroyer Transports: a Japanese Destroyer carries one Marine, with 1 movement less
+    final UnitType destroyerType = data.getUnitTypeList().getUnitTypeOrThrow("destroyer");
+    final UnitType marinesType = data.getUnitTypeList().getUnitTypeOrThrow("marines");
+    assertThat(destroyerType.getUnitAttachment().getTransportCapacity(japan))
+        .isEqualTo(marinesType.getUnitAttachment().getTransportCost());
+    assertThat(destroyerType.getUnitAttachment().getTransportCapacity(britain)).isLessThan(1);
+    final Territory sea =
+        data.getMap().getNeighbors(home).stream()
+            .filter(Territory::isWater)
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    final Unit destroyer = create(data, sea, japan, "destroyer", 1).get(0);
+    final Unit marine = create(data, sea, japan, "marines", 1).get(0);
+    final Unit infantry = create(data, sea, japan, "infantry", 1).get(0);
+    final Unit britishDestroyer = create(data, sea, britain, "destroyer", 1).get(0);
+    assertThat(DestroyerTransports.mayCarry(destroyer, marine)).isTrue();
+    assertThat(DestroyerTransports.mayCarry(destroyer, infantry)).isFalse();
+    assertThat(DestroyerTransports.isTransport(destroyer)).isTrue();
+    assertThat(DestroyerTransports.isTransport(britishDestroyer)).isFalse();
+    assertThat(Matches.unitIsSeaTransport().test(destroyer)).isTrue();
+    assertThat(Matches.unitIsSeaTransport().test(britishDestroyer)).isFalse();
+    final int movement = destroyerType.getUnitAttachment().getMovement(japan);
+    final Function<Integer, Route> seaRoute =
+        length ->
+            data.getMap().getTerritories().stream()
+                .filter(Territory::isWater)
+                .filter(
+                    t -> data.getMap().getDistance(sea, t, Matches.territoryIsWater()) == length)
+                .min(Comparator.comparing(Territory::getName))
+                .flatMap(t -> data.getMap().getRoute(sea, t, Matches.territoryIsWater()))
+                .orElseThrow();
+    data.getSequence().setRoundAndStep(1, "Combat Move", japan);
+    assertThat(DestroyerTransports.moveError(japan, List.of(destroyer), seaRoute.apply(movement)))
+        .as("empty")
+        .isNull();
+    data.performChange(
+        ChangeFactory.unitPropertyChange(marine, destroyer, Unit.PropertyName.TRANSPORTED_BY));
+    assertThat(DestroyerTransports.movementPenalty(destroyer)).isOne();
+    assertThat(
+            DestroyerTransports.moveError(
+                japan, List.of(destroyer, marine), seaRoute.apply(movement)))
+        .contains("Destroyer Transports");
+    assertThat(
+            DestroyerTransports.moveError(
+                japan, List.of(destroyer, marine), seaRoute.apply(movement - 1)))
+        .isNull();
+    data.performChange(
+        ChangeFactory.unitPropertyChange(marine, null, Unit.PropertyName.TRANSPORTED_BY));
+    data.performChange(
+        ChangeFactory.unitPropertyChange(
+            destroyer, new ArrayList<>(List.of(marine)), Unit.PropertyName.UNLOADED));
+    assertThat(DestroyerTransports.moveError(japan, List.of(destroyer), seaRoute.apply(1)))
+        .contains("after unloading");
+
+    kamikazes(GameParser.parse(xml, false).orElseThrow());
+    surpriseAttacks();
+  }
+
+  /** Rule 15.4 Kamikaze: availability, targets, hits, both sides and the AI. */
+  private void kamikazes(final GameData data) {
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer usa = player(japan, "USA");
+    final GamePlayer britain = player(japan, "Great_Britain");
+    final Resource kamikaze = data.getResourceList().getResourceOrThrow("Kamikaze");
+    final Abilities.Ability ability = Abilities.of(japan, "kamikaze").get(0);
+    final List<String> zones = ability.list("zones");
+    assertThat(zones).hasSize(36).contains("P7", "P15", "P16");
+    assertThat(ability.list("defend")).containsExactly("P7", "P15", "P16");
+    final Territory p16 = territory(data, "P16");
+    final Territory far =
+        data.getMap().getTerritories().stream()
+            .filter(Territory::isWater)
+            .filter(t -> !zones.contains(t.getName()))
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    declareWar(data, japan, usa);
+    final List<Unit> before = new ArrayList<>(p16.getUnits());
+    final Unit battleship = create(data, p16, usa, "battleship", 1).get(0);
+    final Unit usDestroyer = create(data, p16, usa, "destroyer", 1).get(0);
+    final Unit submarine = create(data, p16, usa, "submarine", 1).get(0);
+    final Unit farShip = create(data, far, usa, "battleship", 1).get(0);
+    final IDelegateBridge bridge = bridge(data, japan, 0);
+    final Player remote = remote(bridge);
+    final List<Map<Territory, Collection<Unit>>> offered = new ArrayList<>();
+    final List<Unit> chosen = new ArrayList<>(List.of(battleship));
+    when(remote.selectKamikazeSuicideAttacks(any()))
+        .thenAnswer(
+            i -> {
+              offered.add(i.getArgument(0));
+              final IntegerMap<Resource> one = new IntegerMap<>();
+              one.put(kamikaze, 1);
+              final Map<Territory, Map<Unit, IntegerMap<Resource>>> out = new HashMap<>();
+              out.put(p16, Map.of(chosen.get(0), one));
+              return out;
+            });
+    data.getSequence().setRoundAndStep(1, "Combat", japan);
+    Abilities.atStepStart(bridge);
+    assertThat(japan.getResources().getQuantity(kamikaze))
+        .as("not before the USA has reached Wartime Income")
+        .isZero();
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(usa), true, "wartimeIncomeReached"));
+    Abilities.atStepStart(bridge);
+    assertThat(japan.getResources().getQuantity(kamikaze)).isEqualTo(2);
+
+    // Japan's turn, a roll of 1: the ship Japan chose is hit (a Capital Ship is damaged)
+    Kamikaze.atBattleStart(bridge, new BattleTracker());
+    assertThat(offered).hasSize(1);
+    assertThat(offered.get(0)).containsKey(p16).doesNotContainKey(far);
+    assertThat(offered.get(0).get(p16))
+        .contains(battleship, usDestroyer)
+        .doesNotContain(submarine, farShip);
+    assertThat(
+            p16.getUnits().stream()
+                .filter(Matches.unitIsOwnedBy(usa))
+                .anyMatch(
+                    u -> u.getHits() == 1 || u.getType().getName().equals("battleship_damaged")))
+        .isTrue();
+    assertThat(japan.getResources().getQuantity(kamikaze)).isOne();
+    assertThat(Abilities.recorded(japan, "Kamikaze")).contains("1");
+    assertThat(Abilities.recorded(japan, "Kamikaze#round")).contains("1:1");
+
+    // a roll of 10 misses (the damaged battleship is a new unit)
+    assertThat(p16.getUnitCollection().contains(battleship)).isFalse();
+    chosen.set(0, usDestroyer);
+    final List<String> fleet = fleet(p16, usa);
+    final IDelegateBridge ten = bridge(data, japan, 9);
+    final Player tenRemote = remote(ten);
+    when(tenRemote.selectKamikazeSuicideAttacks(any()))
+        .thenAnswer(i -> remote.selectKamikazeSuicideAttacks(i.getArgument(0)));
+    Kamikaze.atBattleStart(ten, new BattleTracker());
+    assertThat(fleet(p16, usa)).isEqualTo(fleet);
+    assertThat(japan.getResources().getQuantity(kamikaze)).isZero();
+    Abilities.atStepStart(bridge);
+    assertThat(japan.getResources().getQuantity(kamikaze)).as("2 a Calendar Turn").isZero();
+
+    // round 2, a roll of 5: the owner chooses the ship hit
+    data.getSequence().setRoundAndStep(2, "Combat", japan);
+    Abilities.atStepStart(bridge);
+    assertThat(japan.getResources().getQuantity(kamikaze)).isEqualTo(2);
+    final IDelegateBridge five = bridge(data, japan, 4);
+    final Player fiveRemote = remote(five);
+    when(fiveRemote.selectKamikazeSuicideAttacks(any()))
+        .thenAnswer(i -> remote.selectKamikazeSuicideAttacks(i.getArgument(0)));
+    Kamikaze.atBattleStart(five, new BattleTracker());
+    assertThat(fleet(p16, usa)).isNotEqualTo(fleet);
+    assertThat(Abilities.recorded(japan, "Kamikaze")).contains("3");
+
+    // the AI: its own turn, the valuable ships
+    final Map<Territory, Collection<Unit>> possible =
+        Map.of(p16, p16.getMatches(Matches.unitIsOwnedBy(usa).and(Matches.unitIsSea())));
+    assertThat(Kamikaze.aiChoose(japan, possible)).isPresent();
+    assertThat(Kamikaze.aiChoose(britain, possible)).isEmpty();
+
+    // the total: 6
+    data.performChange(Abilities.recordChange(japan, "Kamikaze", "6"));
+    data.getSequence().setRoundAndStep(3, "Combat", japan);
+    Abilities.atStepStart(bridge);
+    assertThat(japan.getResources().getQuantity(kamikaze)).isZero();
+    data.performChange(Abilities.recordChange(japan, "Kamikaze", "3"));
+    Abilities.atStepStart(bridge);
+    assertThat(japan.getResources().getQuantity(kamikaze)).isEqualTo(2);
+
+    // defending: an American attack on Japanese ships next to Japan's Home Country
+    final Territory from =
+        data.getMap().getNeighbors(p16).stream()
+            .filter(Territory::isWater)
+            .filter(t -> !t.anyUnitsMatch(Matches.unitIsOwnedBy(japan)))
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    final List<Unit> attackers = create(data, from, usa, "battleship", 1);
+    if (before.stream().noneMatch(Matches.unitIsOwnedBy(japan))) {
+      create(data, p16, japan, "destroyer", 1);
+    }
+    final IDelegateBridge usBridge = bridge(data, usa, 0);
+    final Player usRemote = remote(usBridge);
+    offered.clear();
+    when(usRemote.selectKamikazeSuicideAttacks(any()))
+        .thenAnswer(i -> remote.selectKamikazeSuicideAttacks(i.getArgument(0)));
+    chosen.set(0, attackers.get(0));
+    final MoveDelegate moves = combatMove(data, usBridge, usa);
+    assertThat(moves.performMove(new MoveDescription(attackers, new Route(from, p16)))).isEmpty();
+    data.getSequence().setRoundAndStep(3, "Combat", usa);
+    Kamikaze.atBattleStart(usBridge, data.getBattleDelegate().getBattleTracker());
+    assertThat(offered).hasSize(1);
+    assertThat(offered.get(0).get(p16)).contains(attackers.get(0)).doesNotContain(battleship);
+  }
+
+  private static List<String> fleet(final Territory t, final GamePlayer owner) {
+    return t.getMatches(Matches.unitIsOwnedBy(owner)).stream()
+        .map(u -> u.getType().getName() + ":" + u.getHits())
+        .sorted()
+        .toList();
+  }
+
+  /** Japan's declaration of war on {@code on}. */
+  private static PoliticalActionAttachment warOn(final GamePlayer japan, final GamePlayer on) {
+    return PoliticalActionAttachment.getPoliticalActionAttachments(japan).stream()
+        .filter(
+            a ->
+                a.getRelationshipChanges().stream()
+                    .anyMatch(
+                        c ->
+                            Set.of(c.player1, c.player2).equals(Set.of(japan, on))
+                                && Matches.relationshipTypeIsAtWar().test(c.relationshipType)))
+        .min(Comparator.comparing(PoliticalActionAttachment::getName))
+        .orElseThrow();
+  }
+
+  /** Rule 15.4 Surprise Attack. */
+  private void surpriseAttacks() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer usa = player(japan, "USA");
+    final GamePlayer britain = player(japan, "Great_Britain");
+    assertThat(japan.isAtWar(usa)).isFalse();
+    // a sea zone beside an American land zone, a city if there is one
+    Territory land = null;
+    Territory sea = null;
+    for (final Territory t :
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.isOwnedBy(usa))
+            .sorted(
+                Comparator.comparing(
+                        (Territory t) ->
+                            TerritoryEffectHelper.getEffects(t).stream()
+                                .noneMatch(
+                                    e -> TerritoryEffectAttachment.get(e).getMaxBattleRounds() > 0))
+                    .thenComparing(Territory::getName))
+            .toList()) {
+      final Optional<Territory> water =
+          data.getMap().getNeighbors(t).stream()
+              .filter(Territory::isWater)
+              .min(Comparator.comparing(Territory::getName));
+      if (water.isPresent()) {
+        land = t;
+        sea = water.get();
+        break;
+      }
+    }
+    assertThat(sea).isNotNull();
+    final Territory zone = sea;
+    final Territory landing = land;
+    final List<Unit> american = new ArrayList<>(create(data, zone, usa, "destroyer", 1));
+    american.addAll(create(data, zone, usa, "battleship", 1));
+    final Unit fighter = create(data, zone, japan, "fighter", 1).get(0);
+    final Territory other =
+        data.getMap().getTerritories().stream()
+            .filter(Territory::isWater)
+            .filter(t -> !t.equals(zone))
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    final Unit elsewhere = create(data, other, japan, "fighter", 1).get(0);
+    final IDelegateBridge bridge = bridge(data, japan, 0);
+    final Player remote = remote(bridge);
+    when(remote.chooseCivilWarZone(
+            eq(japan), eq(CivilWarChoice.SURPRISE_ATTACK), anyString(), any()))
+        .thenAnswer(
+            i -> {
+              assertThat(i.getArgument(3, List.class)).contains(zone, landing);
+              return zone;
+            });
+    when(remote.chooseCivilWarZone(
+            eq(japan), eq(CivilWarChoice.SURPRISE_LANDING), anyString(), any()))
+        .thenReturn(landing);
+    data.getSequence().setRoundAndStep(1, "Combat Move", japan);
+    Declarations.declare(bridge, japan, warOn(japan, usa));
+    assertThat(japan.isAtWar(usa)).isTrue();
+    assertThat(Abilities.recorded(japan, "Surprise Attack"))
+        .contains("1|" + zone.getName() + "|" + landing.getName());
+
+    // first strike for its aircraft there, on the first round
+    assertThat(Matches.unitIsFirstStrike(1).test(fighter)).isTrue();
+    assertThat(Matches.unitIsFirstStrike(2).test(fighter)).isFalse();
+    assertThat(Matches.unitIsFirstStrike(1).test(elsewhere)).isFalse();
+    // Enemy units -1 on the first round
+    final Unit usDestroyer = american.get(0);
+    final List<TerritoryEffect> effects = new ArrayList<>(TerritoryEffectHelper.getEffects(zone));
+    assertThat(
+            defenseIn(data, american, zone, effects, 2, usDestroyer)
+                - defenseIn(data, american, zone, effects, 1, usDestroyer))
+        .isOne();
+    assertThat(
+            defenseIn(data, american, other, effects, 2, usDestroyer)
+                - defenseIn(data, american, other, effects, 1, usDestroyer))
+        .isZero();
+    // no scrambling, no facility anti-aircraft fire, no round limit
+    assertThat(SurpriseAttack.noScramble(data, zone)).isTrue();
+    assertThat(SurpriseAttack.noScramble(data, landing)).isTrue();
+    assertThat(SurpriseAttack.noScramble(data, other)).isFalse();
+    assertThat(SurpriseAttack.inPortAttack(data, zone, landing)).isTrue();
+    assertThat(SurpriseAttack.noRoundLimit(data, landing, japan)).isTrue();
+    if (TerritoryEffectHelper.getEffects(landing).stream()
+        .anyMatch(e -> TerritoryEffectAttachment.get(e).getMaxBattleRounds() > 0)) {
+      assertThat(
+              new MustFightBattle(landing, japan, data, new BattleTracker()).isRoundLimitRetreat())
+          .isFalse();
+    }
+    // +1 movement for its ships (and aircraft from Carriers) to reach the zone
+    final UnitType destroyerType = data.getUnitTypeList().getUnitTypeOrThrow("destroyer");
+    final Unit destroyer = destroyerType.createTemp(1, japan).get(0);
+    final int movement = destroyerType.getUnitAttachment().getMovement(japan);
+    final Optional<Route> longer =
+        data.getMap().getTerritories().stream()
+            .filter(Territory::isWater)
+            .filter(
+                t -> data.getMap().getDistance(t, zone, Matches.territoryIsWater()) == movement + 1)
+            .min(Comparator.comparing(Territory::getName))
+            .flatMap(t -> data.getMap().getRoute(t, zone, Matches.territoryIsWater()));
+    if (longer.isPresent()) {
+      assertThat(Matches.unitHasEnoughMovementForRoute(longer.get()).test(destroyer)).isTrue();
+      data.getSequence().setRoundAndStep(1, "Combat Move", usa);
+      assertThat(Matches.unitHasEnoughMovementForRoute(longer.get()).test(destroyer)).isFalse();
+      data.getSequence().setRoundAndStep(1, "Combat Move", japan);
+    }
+    final Route oneStep =
+        new Route(
+            data.getMap().getNeighbors(zone).stream()
+                .filter(Territory::isWater)
+                .min(Comparator.comparing(Territory::getName))
+                .orElseThrow(),
+            zone);
+    assertThat(SurpriseAttack.movementBonus(destroyer, oneStep, oneStep::getStart)).isOne();
+    assertThat(SurpriseAttack.movementBonus(fighter, oneStep, () -> landing)).isZero();
+    assertThat(SurpriseAttack.movementBonus(fighter, oneStep, oneStep::getStart)).isOne();
+    // the AI: the valuable Enemy units near its ships and aircraft
+    final Territory capital =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.isOwnedBy(usa) && !t.equals(landing))
+            .filter(
+                t ->
+                    data.getMap().getNeighbors(t, 2).stream()
+                        .noneMatch(n -> n.anyUnitsMatch(Matches.unitIsOwnedBy(japan))))
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    assertThat(SurpriseAttack.aiZone(data, japan, List.of(capital, zone))).isEqualTo(zone);
+    // that Player Turn only, and only the first declaration
+    data.getSequence().setRoundAndStep(1, "Combat Move", usa);
+    assertThat(SurpriseAttack.noScramble(data, zone)).isFalse();
+    data.getSequence().setRoundAndStep(2, "Combat Move", japan);
+    assertThat(SurpriseAttack.noScramble(data, zone)).isFalse();
+    Declarations.declare(bridge, japan, warOn(japan, britain));
+    verify(remote, times(1))
+        .chooseCivilWarZone(eq(japan), eq(CivilWarChoice.SURPRISE_ATTACK), anyString(), any());
+
+    // declined: none, and no other chance
+    final GameData declined = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer japan2 = declined.getPlayerList().getPlayerId("Japan");
+    final IDelegateBridge bridge2 = bridge(declined, japan2, 0);
+    final Player remote2 = remote(bridge2);
+    declined.getSequence().setRoundAndStep(1, "Combat Move", japan2);
+    Declarations.declare(bridge2, japan2, warOn(japan2, player(japan2, "USA")));
+    assertThat(Abilities.recorded(japan2, "Surprise Attack")).contains("none");
+    Declarations.declare(bridge2, japan2, warOn(japan2, player(japan2, "Great_Britain")));
+    verify(remote2, times(1))
+        .chooseCivilWarZone(eq(japan2), eq(CivilWarChoice.SURPRISE_ATTACK), anyString(), any());
+
+    // declared outside its Player Turn: none, without asking
+    final GameData outside = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer japan3 = outside.getPlayerList().getPlayerId("Japan");
+    final IDelegateBridge bridge3 = bridge(outside, japan3, 0);
+    final Player remote3 = remote(bridge3);
+    outside.getSequence().setRoundAndStep(1, "Combat Move", player(japan3, "USA"));
+    Declarations.declare(bridge3, japan3, warOn(japan3, player(japan3, "USA")));
+    assertThat(Abilities.recorded(japan3, "Surprise Attack")).contains("none");
+    verify(remote3, never())
+        .chooseCivilWarZone(eq(japan3), eq(CivilWarChoice.SURPRISE_ATTACK), anyString(), any());
+
+    // declared in its own non-combat movement: none, without asking
+    final GameData late = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer japan4 = late.getPlayerList().getPlayerId("Japan");
+    final IDelegateBridge bridge4 = bridge(late, japan4, 0);
+    final Player remote4 = remote(bridge4);
+    late.getSequence().setRoundAndStep(1, "Non Combat Move", japan4);
+    assertThat(late.getSequence().getStep().isNonCombat()).isTrue();
+    Declarations.declare(bridge4, japan4, warOn(japan4, player(japan4, "USA")));
+    assertThat(Abilities.recorded(japan4, "Surprise Attack")).contains("none");
+    verify(remote4, never())
+        .chooseCivilWarZone(eq(japan4), eq(CivilWarChoice.SURPRISE_ATTACK), anyString(), any());
+  }
+
+  /** {@code unit}'s defense in {@code site} with {@code effects}, in battle round {@code round}. */
+  private static int defenseIn(
+      final GameData data,
+      final List<Unit> units,
+      final Territory site,
+      final Collection<TerritoryEffect> effects,
+      final int round,
+      final Unit unit) {
+    return CombatValueBuilder.mainCombatValue()
+        .enemyUnits(List.of())
+        .friendlyUnits(units)
+        .side(BattleState.Side.DEFENSE)
+        .gameSequence(data.getSequence())
+        .supportAttachments(data.getUnitTypeList().getSupportRules())
+        .lhtrHeavyBombers(false)
+        .gameDiceSides(data.getDiceSides())
+        .territoryEffects(effects)
+        .battleSite(round == 0 ? null : site)
+        .battleRound(round)
+        .build()
+        .getPower()
+        .getValue(unit);
   }
 
   private static int strengthAgainst(

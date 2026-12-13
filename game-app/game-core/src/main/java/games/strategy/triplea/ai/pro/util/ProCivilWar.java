@@ -6,6 +6,7 @@ import games.strategy.engine.data.Territory;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.Evolution;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.SurpriseAttack;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
 import java.util.Comparator;
 import java.util.List;
@@ -81,6 +82,9 @@ public final class ProCivilWar {
                       .thenComparing(t -> t.equals(options.get(0)))
                       .thenComparing(Territory::getName))
               .orElseThrow();
+      case SURPRISE_ATTACK -> SurpriseAttack.aiZone(data, player, options);
+      // the AI's combat moves are not planned around a landing with it
+      case SURPRISE_LANDING -> null;
       // its own land zones, then its friends', then transports; the most threatened first
       case EVACUATION ->
           options.stream()

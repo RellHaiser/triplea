@@ -214,7 +214,7 @@ public class ProClockUtils {
         }
         int capacity = 0;
         for (final Unit tr : transports) {
-          capacity += Math.max(0, tr.getUnitAttachment().getTransportCapacity());
+          capacity += Math.max(0, tr.getUnitAttachment().getTransportCapacity(tr.getOwner()));
         }
         final Map<Territory, Integer> sea = bfs(map, z, Territory::isWater);
         int arrival = NONE;

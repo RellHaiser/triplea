@@ -37,6 +37,7 @@ import games.strategy.triplea.delegate.ExecutionStack;
 import games.strategy.triplea.delegate.IExecutable;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.Screening;
+import games.strategy.triplea.delegate.SurpriseAttack;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.battle.casualty.CasualtySortingUtil;
@@ -196,7 +197,7 @@ public class MustFightBattle extends DependentBattle
             ? Properties.getSeaBattleRounds(data.getProperties())
             : Properties.getLandBattleRounds(data.getProperties());
     final int terrainRounds =
-        battleSite.isWater()
+        battleSite.isWater() || SurpriseAttack.noRoundLimit(data, battleSite, attacker)
             ? 0
             : TerritoryEffectHelper.getEffects(battleSite).stream()
                 .mapToInt(effect -> TerritoryEffectAttachment.get(effect).getMaxBattleRounds())
