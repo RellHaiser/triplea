@@ -126,6 +126,11 @@ public class PurchaseDelegate extends BaseTripleADelegate
       if (CivilWar.inUse(data)) {
         CivilWar.offerCondorLegion(bridge, player);
       }
+      // e.g. Global War 1936 rule 15.1: the DAK is created, or replenished, in the Production
+      // Phase
+      if (Abilities.inUse(data)) {
+        Dak.atPurchaseStart(bridge, player);
+      }
       needToInitialize = false;
     }
   }

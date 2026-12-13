@@ -12,6 +12,7 @@ import games.strategy.engine.data.Route;
 import games.strategy.engine.data.TechnologyFrontier;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
+import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
@@ -28,6 +29,7 @@ import games.strategy.triplea.delegate.data.BattleListing;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
+import games.strategy.triplea.delegate.data.DakChoice;
 import games.strategy.triplea.delegate.data.FactoryMoveOption;
 import games.strategy.triplea.delegate.data.FightBattleDetails;
 import games.strategy.triplea.delegate.data.InfluenceOption;
@@ -889,6 +891,7 @@ public class TripleAPlayer extends AbstractBasePlayer {
           case PUPPET_FLEET, ACQUIRED_SHIP -> "Ships";
           case EVACUATION -> "Units Must Leave";
           case SURPRISE_ATTACK, SURPRISE_LANDING -> "Surprise Attack";
+          case DAK, DAK_RECALL -> "Deutsches Afrika Korps";
         };
     return Interruptibles.awaitResult(
             () ->
@@ -1103,10 +1106,69 @@ public class TripleAPlayer extends AbstractBasePlayer {
   @Override
   public Collection<Unit> chooseFacilitiesToDestroy(
       final GamePlayer nation, final String question, final Map<Territory, List<Unit>> facilities) {
+    return chooseUnitsInZones(
+        "Special ability: " + nation.getName().replace('_', ' '), question, facilities);
+  }
+
+  @Override
+  public Collection<Unit> chooseDakUnits(
+      final GamePlayer player,
+      final DakChoice choice,
+      final String question,
+      final Map<Territory, List<Unit>> units) {
+    return chooseUnitsInZones("Deutsches Afrika Korps", question, units);
+  }
+
+  @Override
+  public IntegerMap<UnitType> chooseDakReplacements(
+      final GamePlayer player, final String question, final IntegerMap<UnitType> missing) {
+    if (missing.isEmpty() || getPlayerBridge().isGameOver()) {
+      return new IntegerMap<>();
+    }
+    return Interruptibles.awaitResult(
+            () ->
+                SwingAction.invokeAndWaitResult(
+                    () -> {
+                      final JPanel panel = new JPanel();
+                      panel.setLayout(
+                          new javax.swing.BoxLayout(panel, javax.swing.BoxLayout.Y_AXIS));
+                      panel.add(new JLabel(question));
+                      final Map<JCheckBox, UnitType> boxes = new LinkedHashMap<>();
+                      for (final UnitType type : missing.keySet()) {
+                        for (int i = 0; i < missing.getInt(type); i++) {
+                          final JCheckBox box = new JCheckBox(type.getName().replace('_', ' '));
+                          boxes.put(box, type);
+                          panel.add(box);
+                        }
+                      }
+                      final int answer =
+                          JOptionPane.showConfirmDialog(
+                              ui,
+                              new javax.swing.JScrollPane(panel),
+                              "Deutsches Afrika Korps",
+                              JOptionPane.OK_CANCEL_OPTION,
+                              JOptionPane.QUESTION_MESSAGE);
+                      final IntegerMap<UnitType> out = new IntegerMap<>();
+                      if (answer == JOptionPane.OK_OPTION) {
+                        boxes.forEach(
+                            (box, type) -> {
+                              if (box.isSelected()) {
+                                out.add(type, 1);
+                              }
+                            });
+                      }
+                      return out;
+                    }))
+        .result
+        .orElse(new IntegerMap<>());
+  }
+
+  /** A checkbox for each of {@code units}, by land zone; the ones ticked, in order. */
+  private Collection<Unit> chooseUnitsInZones(
+      final String title, final String question, final Map<Territory, List<Unit>> facilities) {
     if (facilities.isEmpty() || getPlayerBridge().isGameOver()) {
       return List.of();
     }
-    final String title = "Special ability: " + nation.getName().replace('_', ' ');
     return Interruptibles.awaitResult(
             () ->
                 SwingAction.invokeAndWaitResult(

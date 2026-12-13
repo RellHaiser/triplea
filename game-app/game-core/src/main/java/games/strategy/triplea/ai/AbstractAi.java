@@ -7,11 +7,13 @@ import games.strategy.engine.data.GameStep;
 import games.strategy.engine.data.Resource;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
+import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.pro.util.ProAbilities;
 import games.strategy.triplea.ai.pro.util.ProCivilWar;
+import games.strategy.triplea.ai.pro.util.ProDak;
 import games.strategy.triplea.ai.pro.util.ProFactoryMoves;
 import games.strategy.triplea.ai.pro.util.ProFall;
 import games.strategy.triplea.ai.pro.util.ProInfluence;
@@ -39,6 +41,7 @@ import games.strategy.triplea.delegate.data.BattleListing;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
+import games.strategy.triplea.delegate.data.DakChoice;
 import games.strategy.triplea.delegate.data.FactoryMoveOption;
 import games.strategy.triplea.delegate.data.InfluenceOption;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
@@ -472,6 +475,23 @@ public abstract class AbstractAi extends AbstractBasePlayer {
   public Collection<Unit> chooseFacilitiesToDestroy(
       final GamePlayer nation, final String question, final Map<Territory, List<Unit>> facilities) {
     return ProFactoryMoves.chooseFacilitiesToDestroy(nation, facilities);
+  }
+
+  /** Rule 15.1 (Deutsches Afrika Korps): see {@link ProDak}. */
+  @Override
+  public Collection<Unit> chooseDakUnits(
+      final GamePlayer player,
+      final DakChoice choice,
+      final String question,
+      final Map<Territory, List<Unit>> units) {
+    return ProDak.chooseUnits(player, choice, units);
+  }
+
+  /** Rule 15.1: see {@link ProDak}. */
+  @Override
+  public IntegerMap<UnitType> chooseDakReplacements(
+      final GamePlayer player, final String question, final IntegerMap<UnitType> missing) {
+    return ProDak.chooseReplacements(missing);
   }
 
   /** Rules 15.2, 15.4: see {@link ProInfluence}. */

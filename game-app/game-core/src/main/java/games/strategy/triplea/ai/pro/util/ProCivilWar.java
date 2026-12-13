@@ -83,6 +83,8 @@ public final class ProCivilWar {
                       .thenComparing(Territory::getName))
               .orElseThrow();
       case SURPRISE_ATTACK -> SurpriseAttack.aiZone(data, player, options);
+      // rule 15.1: see ProDak
+      case DAK, DAK_RECALL -> ProDak.chooseZone(player, options);
       // the AI's combat moves are not planned around a landing with it
       case SURPRISE_LANDING -> null;
       // its own land zones, then its friends', then transports; the most threatened first

@@ -36,6 +36,7 @@ import games.strategy.triplea.ai.pro.util.ProAbilities;
 import games.strategy.triplea.ai.pro.util.ProAirPatrol;
 import games.strategy.triplea.ai.pro.util.ProCivilWar;
 import games.strategy.triplea.ai.pro.util.ProConvoyRaids;
+import games.strategy.triplea.ai.pro.util.ProDak;
 import games.strategy.triplea.ai.pro.util.ProDeclarations;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProEscorts;
@@ -87,6 +88,7 @@ import games.strategy.triplea.delegate.CivilWar;
 import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.ConvoyLines;
 import games.strategy.triplea.delegate.ConvoyRaids;
+import games.strategy.triplea.delegate.Dak;
 import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.DestroyerTransports;
 import games.strategy.triplea.delegate.Diplomacy;
@@ -162,6 +164,7 @@ import games.strategy.triplea.delegate.battle.steps.fire.general.FiringGroupSpli
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
+import games.strategy.triplea.delegate.data.DakChoice;
 import games.strategy.triplea.delegate.data.FactoryMoveOption;
 import games.strategy.triplea.delegate.data.InfluenceOption;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
@@ -426,6 +429,19 @@ class Gw1936SmokeTest {
             .count(),
         lines.stream().filter(s -> s.contains(" IPP of its value to strategic bombing")).toList(),
         lines.stream().filter(s -> s.contains(" destroys the city of ")).toList());
+    // milestone 7 step 10c: the Deutsches Afrika Korps (history lines) and the DAK units at the end
+    log.info(
+        "GW1936 summary: step 10c: {}; DAK units at the end: {}",
+        lines.stream()
+            .filter(s -> s.contains("Afrika Korps") || s.contains("by interdiction"))
+            .toList(),
+        data.getMap().getTerritories().stream()
+            .flatMap(
+                t ->
+                    t.getUnits().stream()
+                        .filter(Dak::isDak)
+                        .map(u -> u.getType().getName() + " in " + t.getName()))
+            .toList());
     // milestone 7 step 10b: the USSR's Factory Movement and Scorched Earth (history lines), and
     // where its factories stand at the end
     log.info(
@@ -10250,6 +10266,190 @@ class Gw1936SmokeTest {
     assertThat(FactoryMoves.options(data, ussr))
         .as("once a Player Turn")
         .noneMatch(FactoryMoveOption::isAnywhere);
+  }
+
+  /**
+   * Milestone 7 step 10c: Germany's Deutsches Afrika Korps (rule 15.1). Created once, while Italy
+   * is at war with an Allies' Major Power, from German units in Supply Paths, within its limits and
+   * for at most 5 IPP; it goes to an Italian North African land zone at the end of the Place Units
+   * Phase as DAK units, which the desert does not slow or weaken; a unit eliminated is replaced in
+   * a later Production Phase for 1 IPP; an upgraded DAK Infantry stays DAK; DAK units may be
+   * recalled to Germany's Home Country. Foreign Legions get +1 in the desert.
+   */
+  @Test
+  void deutschesAfrikaKorps() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Abilities.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer italy = player(germany, "Italy");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer france = player(germany, "France");
+    final List<String> north = List.of("Tripoli", "Tripolitania", "Tobruk", "Cyrenaica");
+    data.getSequence().setRoundAndStep(2, "Purchase", germany);
+    final IDelegateBridge bridge = bridge(data, germany, data.getDiceSides() - 1);
+    final Player remote = remote(bridge);
+    final Resource pus = data.getResourceList().getResourceOrThrow(Constants.PUS);
+
+    // only while Italy is at war with an Allies' Major Power
+    assertThat(Dak.creationCandidates(data, germany)).as("at peace").isEmpty();
+    declareWar(data, italy, britain);
+    assertThat(Dak.creationCandidates(data, germany)).as("Italy not Aligned").isEmpty();
+    data.performChange(
+        ChangeFactory.relationshipChange(
+            germany,
+            italy,
+            data.getRelationshipTracker().getRelationshipType(germany, italy),
+            data.getRelationshipTypeList().getRelationshipType("Aligned")));
+    // Italy's North African zones are Friendly, but with Austria in between no Supply Path
+    // reaches them (no German port is within range)
+    assertThat(Dak.friendlyDestinations(data, germany)).isNotEmpty();
+    assertThat(Dak.creationCandidates(data, germany)).as("no Supply Path").isEmpty();
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Austria"), germany));
+    assertThat(Dak.destinations(data, germany))
+        .isNotEmpty()
+        .allMatch(t -> north.contains(t.getName()));
+    final Map<Territory, List<Unit>> candidates = Dak.creationCandidates(data, germany);
+    assertThat(candidates).isNotEmpty();
+    final Set<String> kinds =
+        Set.of(
+            "infantry",
+            "motorized_infantry",
+            "artillery",
+            "self_propelled_artillery",
+            "advanced_artillery",
+            "advanced_self_propelled_artillery",
+            "light_armor",
+            "medium_armor");
+    assertThat(candidates.values().stream().flatMap(List::stream))
+        .allMatch(u -> u.isOwnedBy(germany) && kinds.contains(u.getType().getName()));
+
+    // the AI's choice, within the limits
+    final List<Unit> all = candidates.values().stream().flatMap(List::stream).toList();
+    final long onBoard =
+        data.getMap().getTerritories().stream()
+            .mapToLong(t -> t.getUnitCollection().countMatches(u -> u.isOwnedBy(germany)))
+            .sum();
+    final Collection<Unit> chosen = ProDak.chooseUnits(germany, DakChoice.CREATE, candidates);
+    when(remote.chooseDakUnits(any(), eq(DakChoice.CREATE), anyString(), any())).thenReturn(all);
+    final int before = germany.getResources().getQuantity(pus);
+    Dak.atPurchaseStart(bridge, germany);
+    final List<Unit> box = germany.getUnitCollection().getMatches(Dak::isDak);
+    assertThat(box).isNotEmpty().allMatch(u -> u.getType().getName().startsWith("dak_"));
+    final Function<Set<String>, Long> count =
+        names ->
+            box.stream().filter(u -> names.contains(u.getType().getName().substring(4))).count();
+    assertThat(count.apply(Set.of("infantry"))).isLessThanOrEqualTo(3);
+    assertThat(count.apply(Set.of("motorized_infantry"))).isLessThanOrEqualTo(1);
+    assertThat(
+            count.apply(
+                Set.of(
+                    "artillery",
+                    "self_propelled_artillery",
+                    "advanced_artillery",
+                    "advanced_self_propelled_artillery")))
+        .isLessThanOrEqualTo(2);
+    assertThat(count.apply(Set.of("light_armor", "medium_armor"))).isLessThanOrEqualTo(2);
+    assertThat(count.apply(Set.of("medium_armor"))).isLessThanOrEqualTo(1);
+    assertThat(germany.getResources().getQuantity(pus)).isEqualTo(before - Math.min(box.size(), 5));
+    assertThat(
+            data.getMap().getTerritories().stream()
+                .mapToLong(t -> t.getUnitCollection().countMatches(u -> u.isOwnedBy(germany)))
+                .sum())
+        .isEqualTo(onBoard - box.size());
+    assertThat(chosen).as("the AI takes some").isNotEmpty();
+    // once per game; they wait, never placed
+    assertThat(Dak.creationCandidates(data, germany)).isEmpty();
+    assertThat(box).allMatch(BuildStages.unitWaitsInBuildQueue());
+
+    // the end of the Place Units Phase: by Supply Path to the zone the AI chooses
+    data.getSequence().setRoundAndStep(2, "Place Units", germany);
+    when(remote.chooseCivilWarZone(any(), eq(CivilWarChoice.DAK), anyString(), any()))
+        .thenAnswer(i -> ProDak.chooseZone(germany, i.getArgument(3)));
+    Dak.transfer(bridge, germany);
+    assertThat(germany.getUnitCollection().getMatches(Dak::isDak)).isEmpty();
+    final Territory where =
+        north.stream()
+            .map(name -> territory(data, name))
+            .filter(t -> t.getUnits().containsAll(box))
+            .findFirst()
+            .orElseThrow();
+
+    // the desert: no -1 attack and no stop for DAK units; +1 attack for Foreign Legions
+    final Territory desert =
+        data.getMap().getTerritories().stream()
+            .filter(
+                t ->
+                    TerritoryEffectHelper.getEffects(t).stream()
+                        .anyMatch(e -> e.getName().equals("desert")))
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    final Unit dakArmor = create(data, desert, germany, "dak_light_armor", 1).get(0);
+    final Unit armor = create(data, desert, germany, "light_armor", 1).get(0);
+    assertThat(strengthAgainst(data, List.of(dakArmor), List.of(), desert, true, dakArmor))
+        .isEqualTo(strengthAgainst(data, List.of(armor), List.of(), desert, true, armor) + 1);
+    assertThat(TerritoryEffectHelper.getUnitTypesThatLostBlitz(List.of(desert)))
+        .contains(armor.getType())
+        .doesNotContain(dakArmor.getType());
+    final Unit legion = create(data, desert, france, "foreign_legion", 1).get(0);
+    assertThat(strengthAgainst(data, List.of(legion), List.of(), desert, true, legion))
+        .isEqualTo(legion.getUnitAttachment().getAttack(france) + 1);
+    data.performChange(ChangeFactory.removeUnits(desert, List.of(dakArmor, armor, legion)));
+
+    // a DAK unit eliminated is replaced in a later Production Phase, for 1 IPP
+    final Unit lost = box.get(0);
+    data.performChange(ChangeFactory.removeUnits(where, List.of(lost)));
+    assertThat(Dak.missing(data, germany).getInt(lost.getType())).isEqualTo(1);
+    data.getSequence().setRoundAndStep(3, "Purchase", germany);
+    when(remote.chooseDakReplacements(any(), anyString(), any()))
+        .thenAnswer(i -> ProDak.chooseReplacements(i.getArgument(2)));
+    final int beforeReplacing = germany.getResources().getQuantity(pus);
+    Dak.atPurchaseStart(bridge, germany);
+    assertThat(germany.getUnitCollection().getMatches(Dak::isDak))
+        .extracting(Unit::getType)
+        .containsExactly(lost.getType());
+    assertThat(germany.getResources().getQuantity(pus)).isEqualTo(beforeReplacing - 1);
+    assertThat(Dak.missing(data, germany).isEmpty()).isTrue();
+    data.getSequence().setRoundAndStep(3, "Place Units", germany);
+    Dak.transfer(bridge, germany);
+    assertThat(germany.getUnitCollection().getMatches(Dak::isDak)).isEmpty();
+
+    // an upgraded DAK Infantry becomes a DAK Motorized Infantry, and the DAK counts it so
+    final UnitType motorized = data.getUnitTypeList().getUnitTypeOrThrow("motorized_infantry");
+    final Unit dakInfantry = create(data, where, germany, "dak_infantry", 1).get(0);
+    data.performChange(
+        Abilities.recordChange(
+            germany,
+            "Deutsches Afrika Korps#roster",
+            Abilities.recorded(germany, "Deutsches Afrika Korps#roster").orElseThrow()
+                + ",dak_infantry*1"));
+    final UnitType upgradedTo = Dak.upgradeTarget(data, dakInfantry, motorized);
+    assertThat(upgradedTo.getName()).isEqualTo("dak_motorized_infantry");
+    final Unit infantry = create(data, where, germany, "infantry", 1).get(0);
+    assertThat(Dak.upgradeTarget(data, infantry, motorized)).isEqualTo(motorized);
+    data.performChange(ChangeFactory.removeUnits(where, List.of(infantry)));
+    final Unit dakMotorized = create(data, where, germany, "dak_motorized_infantry", 1).get(0);
+    data.performChange(ChangeFactory.removeUnits(where, List.of(dakInfantry)));
+    data.performChange(Dak.upgraded(List.of(dakInfantry), List.of(dakMotorized)));
+    assertThat(Dak.missing(data, germany).isEmpty()).as("upgraded, not eliminated").isTrue();
+
+    // the recall: the AI recalls none while North Africa is Friendly; to the Home Country
+    data.getSequence().setRoundAndStep(3, "Non Combat Move", germany);
+    final Map<Territory, List<Unit>> recallable = Dak.recallable(data, germany);
+    assertThat(recallable).containsKey(where);
+    assertThat(ProDak.chooseUnits(germany, DakChoice.RECALL, recallable)).isEmpty();
+    final List<Unit> home = List.copyOf(recallable.get(where));
+    when(remote.chooseDakUnits(any(), eq(DakChoice.RECALL), anyString(), any())).thenReturn(home);
+    when(remote.chooseCivilWarZone(any(), eq(CivilWarChoice.DAK_RECALL), anyString(), any()))
+        .thenAnswer(i -> i.<List<Territory>>getArgument(3).get(0));
+    Dak.recall(bridge, germany);
+    assertThat(where.getUnits()).doesNotContainAnyElementsOf(home);
+    final Territory back =
+        data.getMap().getTerritories().stream()
+            .filter(t -> t.getUnits().containsAll(home))
+            .findFirst()
+            .orElseThrow();
+    assertThat(PlayerAttachment.isHomeCountry(germany, back)).isTrue();
+    assertThat(home).allMatch(Dak::isDak);
   }
 
   private static int strengthAgainst(

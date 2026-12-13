@@ -88,6 +88,10 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     if (CivilWar.inUse(getData())) {
       CivilWar.transferCondorLegion(bridge, bridge.getGamePlayer());
     }
+    // and the DAK to North Africa (e.g. Global War 1936 rule 15.1)
+    if (Abilities.inUse(getData())) {
+      Dak.transfer(bridge, bridge.getGamePlayer());
+    }
     // then its declared Lend-lease is delivered (e.g. Global War 1936 rule 12.4)
     if (LendLease.inUse(getData())) {
       LendLease.deliver(bridge, bridge.getGamePlayer());
@@ -516,6 +520,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     final List<Unit> used = new ArrayList<>();
     final List<Unit> created = new ArrayList<>();
     final Collection<Unit> upgraded = new HashSet<>();
+    final List<Unit> olds = new ArrayList<>();
     final List<String> lines = new ArrayList<>();
     for (final Unit token : tokens) {
       final Optional<Unit> source =
@@ -529,7 +534,9 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
         continue;
       }
       final Unit old = source.get();
-      final UnitType targetType = token.getUnitAttachment().getUpgradesTo();
+      // a DAK unit becomes the DAK twin of the type (e.g. Global War 1936 rule 13.1.1)
+      final UnitType targetType =
+          Dak.upgradeTarget(getData(), old, token.getUnitAttachment().getUpgradesTo());
       // the new unit belongs to the old one's owner (who may be the player its units go to)
       final Unit target = targetType.create(old.getOwner());
       change.add(ChangeFactory.addUnits(at, List.of(target)));
@@ -557,6 +564,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
       change.add(InPort.moveShips(old, target, at));
       change.add(ChangeFactory.removeUnits(at, List.of(old)));
       upgraded.add(old);
+      olds.add(old);
       used.add(token);
       created.add(target);
       lines.add(old.getType().getName() + " upgraded to " + targetType.getName());
@@ -564,6 +572,7 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     if (used.isEmpty()) {
       return;
     }
+    change.add(Dak.upgraded(olds, created));
     change.add(ChangeFactory.removeUnits(player, used));
     final UndoablePlacement placement = UndoablePlacement.upgrade(change, at, used, created);
     placements.add(placement);

@@ -38,14 +38,16 @@ public final class BuildStages {
   }
 
   /**
-   * Units that wait in the player's hand, never placed: units under construction there (ships), and
-   * Lend-lease waiting to be delivered (Unit lendLeaseTo, see LendLease).
+   * Units that wait in the player's hand, never placed: units under construction there (ships),
+   * Lend-lease waiting to be delivered (Unit lendLeaseTo, see LendLease), and a corps' units
+   * waiting to go abroad ({@link Dak}).
    */
   public static Predicate<Unit> unitWaitsInBuildQueue() {
     return u -> {
       final UnitAttachment ua = u.getUnitAttachment();
       return (ua.getNextBuildStage() != null && !ua.isInfrastructure())
-          || u.getLendLeaseTo() != null;
+          || u.getLendLeaseTo() != null
+          || Dak.isDak(u);
     };
   }
 

@@ -28,5 +28,9 @@ public enum CivilWarChoice {
   /** Rule 15.4: the zone of Japan's Surprise Attack; none: no Surprise Attack. */
   SURPRISE_ATTACK,
   /** Rule 15.4: the land zone of the amphibious assault after a Surprise Attack at sea; none. */
-  SURPRISE_LANDING
+  SURPRISE_LANDING,
+  /** Rule 15.1: where the DAK's units leaving the place units box go. */
+  DAK,
+  /** Rule 15.1: where in Home Country the DAK's units recalled go; none: no recall. */
+  DAK_RECALL
 }

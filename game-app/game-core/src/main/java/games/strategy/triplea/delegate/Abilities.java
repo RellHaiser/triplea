@@ -40,6 +40,7 @@ import lombok.experimental.UtilityClass;
  *       Industrial Capacity (rule 15.5).
  *   <li>"factoryMovement" ({@link FactoryMoves}): the USSR's Factory Movement (rule 15.3).
  *   <li>"scorchedEarth" ({@link ScorchedEarth}): the USSR's Scorched Earth (rule 15.3).
+ *   <li>"dak" ({@link Dak}): Germany's Deutsches Afrika Korps (rule 15.1).
  * </ul>
  *
  * <p>Japan's Dug in Defense (rule 15.4) is a territory effect (TerritoryEffectAttachment
@@ -66,7 +67,8 @@ public final class Abilities {
           HomeCountryAlso.LEND_LEASE,
           HomeCountryAlso.BUILD,
           FactoryMoves.KIND,
-          ScorchedEarth.KIND);
+          ScorchedEarth.KIND,
+          Dak.KIND);
 
   /** One special ability of a nation. */
   public record Ability(GamePlayer nation, Map<String, String> fields) {

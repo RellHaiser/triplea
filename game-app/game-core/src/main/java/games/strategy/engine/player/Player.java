@@ -4,6 +4,7 @@ import games.strategy.engine.data.GamePlayer;
 import games.strategy.engine.data.Resource;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
+import games.strategy.engine.data.UnitType;
 import games.strategy.engine.framework.startup.ui.PlayerTypes;
 import games.strategy.engine.message.IRemote;
 import games.strategy.engine.message.RemoteActionCode;
@@ -11,6 +12,7 @@ import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
+import games.strategy.triplea.delegate.data.DakChoice;
 import games.strategy.triplea.delegate.data.FactoryMoveOption;
 import games.strategy.triplea.delegate.data.InfluenceOption;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
@@ -308,6 +310,27 @@ public interface Player extends IRemote {
   @RemoteActionCode(42)
   Collection<Unit> chooseFacilitiesToDestroy(
       GamePlayer nation, String question, Map<Territory, List<Unit>> facilities);
+
+  /**
+   * Global War 1936 rule 15.1 (Germany's Deutsches Afrika Korps): the units on the board, of {@code
+   * units} (by land zone), that join the corps ({@link DakChoice#CREATE}; the game keeps to its
+   * limits, taking them in the order given) or that are recalled ({@link DakChoice#RECALL}).
+   *
+   * @return the chosen units; empty for none.
+   */
+  @RemoteActionCode(43)
+  Collection<Unit> chooseDakUnits(
+      GamePlayer player, DakChoice choice, String question, Map<Territory, List<Unit>> units);
+
+  /**
+   * Global War 1936 rule 15.1: how many of each type of the corps' units eliminated, at most {@code
+   * missing}, {@code player} replaces now.
+   *
+   * @return the replacements by type; empty for none.
+   */
+  @RemoteActionCode(44)
+  IntegerMap<UnitType> chooseDakReplacements(
+      GamePlayer player, String question, IntegerMap<UnitType> missing);
 
   /**
    * Global War 1936 rules 4.10, 15.1: a land zone for a civil war's volunteers or Condor Legion,

@@ -310,6 +310,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
     if (GameStepPropertiesHelper.isNonCombatMove(data, true) && CivilWar.inUse(data)) {
       CivilWar.recallCondorLegion(bridge, bridge.getGamePlayer());
     }
+    // rule 15.1: and DAK units
+    if (GameStepPropertiesHelper.isNonCombatMove(data, true) && Abilities.inUse(data)) {
+      Dak.recall(bridge, bridge.getGamePlayer());
+    }
 
     // rule 15.6: the air transports that did not move this turn may deliver International Red Aid
     if (GameStepPropertiesHelper.isNonCombatMove(data, true)) {
