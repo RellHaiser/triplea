@@ -55,6 +55,9 @@ public class TerritoryAttachment extends DefaultAttachment {
   // While "setProductionOnly" sets only production.
   @Getter private int production = 0;
   @Getter private int victoryCity = 0;
+  // the strategic bombing damage its city has taken in all (e.g. Global War 1936 rule 10.6.2, see
+  // CityBombing), repairs not subtracted
+  @Getter private int cityDamage = 0;
   private boolean isImpassable = false;
   private @Nullable GamePlayer originalOwner = null;
   private boolean convoyRoute = false;
@@ -444,6 +447,10 @@ public class TerritoryAttachment extends DefaultAttachment {
 
   private void setVictoryCity(final int value) {
     victoryCity = value;
+  }
+
+  private void setCityDamage(final int value) {
+    cityDamage = value;
   }
 
   public boolean getOriginalFactory() {
@@ -1231,6 +1238,10 @@ public class TerritoryAttachment extends DefaultAttachment {
           Optional.of(
               MutableProperty.ofMapper(
                   DefaultAttachment::getInt, this::setVictoryCity, this::getVictoryCity, () -> 0));
+      case "cityDamage" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getInt, this::setCityDamage, this::getCityDamage, () -> 0));
       case "isImpassable" ->
           Optional.of(
               MutableProperty.of(

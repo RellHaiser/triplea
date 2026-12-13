@@ -81,6 +81,9 @@ public class TechAbilityAttachment extends DefaultAttachment {
   @Getter private int stageNotBeforeRound = -1;
   // extra repair slots (UnitAttachment repairSlots) for the owner's units of a type
   private @Nullable IntegerMap<UnitType> repairSlotsBonus = null;
+  // how much less strategic bombing damage the player's units of a type take each Player Turn (e.g.
+  // Global War 1936's Improved Construction, see CityBombing.reduce)
+  private @Nullable IntegerMap<UnitType> bombingDamageReduction = null;
   // how many units the player's bases of a type scramble each turn (e.g. Global War 1936's Radar;
   // UnitAttachment scrambles), -1 without limit
   private @Nullable IntegerMap<UnitType> scrambleCount = null;
@@ -819,6 +822,21 @@ public class TechAbilityAttachment extends DefaultAttachment {
     return getIntegerMapProperty(repairSlotsBonus);
   }
 
+  private void setBombingDamageReduction(final String value) throws GameParseException {
+    if (bombingDamageReduction == null) {
+      bombingDamageReduction = new IntegerMap<>();
+    }
+    applyCheckedValue("bombingDamageReduction", value, bombingDamageReduction::put);
+  }
+
+  private void setBombingDamageReduction(final IntegerMap<UnitType> value) {
+    bombingDamageReduction = value;
+  }
+
+  public IntegerMap<UnitType> getBombingDamageReduction() {
+    return getIntegerMapProperty(bombingDamageReduction);
+  }
+
   private void setScrambleCount(final String value) throws GameParseException {
     if (scrambleCount == null) {
       scrambleCount = new IntegerMap<>();
@@ -1396,6 +1414,13 @@ public class TechAbilityAttachment extends DefaultAttachment {
                   this::setRepairSlotsBonus,
                   this::getRepairSlotsBonus,
                   () -> repairSlotsBonus = null));
+      case "bombingDamageReduction" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setBombingDamageReduction,
+                  this::setBombingDamageReduction,
+                  this::getBombingDamageReduction,
+                  () -> bombingDamageReduction = null));
       case "scrambleCount" ->
           Optional.of(
               MutableProperty.of(

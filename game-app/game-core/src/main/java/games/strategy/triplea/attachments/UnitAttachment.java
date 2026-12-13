@@ -214,6 +214,12 @@ public class UnitAttachment extends DefaultAttachment {
   // at war with the player, may destroy what that player's Supply Paths carry through its sea zone,
   // rolling at its attack value.
   @Getter private boolean canInterdict = false;
+  // a city (e.g. Global War 1936 rule 10.6.2, see CityBombing): strategic bombing damage to it
+  // permanently lowers its land zone's production; it is no facility (not repaired by recruitment,
+  // Lend-lease or a civil war)
+  @Getter private boolean isCity = false;
+  // a city: the unit type it becomes at its maximum damage (a destroyed city); null: none
+  @Getter private @Nullable String destroyedAs = null;
   // the unit can be designated as a raider (e.g. Battlecruisers, Global War 1936 rule 9.4.4, see
   // EscortsAndRaiders); surface warships can then be escorts
   @Getter private boolean canBeRaider = false;
@@ -1058,6 +1064,16 @@ public class UnitAttachment extends DefaultAttachment {
   public UnitAttachment setCanInterdict(final Boolean value) {
     canInterdict = value;
     return this;
+  }
+
+  @VisibleForTesting
+  public UnitAttachment setIsCity(final Boolean value) {
+    isCity = value;
+    return this;
+  }
+
+  private void setDestroyedAs(final @Nullable String value) {
+    destroyedAs = value == null ? null : value.intern();
   }
 
   @VisibleForTesting
@@ -4474,6 +4490,17 @@ public class UnitAttachment extends DefaultAttachment {
                   this::setCanBeRaider,
                   this::isCanBeRaider,
                   () -> canBeRaider = false));
+      case "isCity" ->
+          Optional.of(
+              MutableProperty.ofMapper(
+                  DefaultAttachment::getBool, this::setIsCity, this::isCity, () -> isCity = false));
+      case "destroyedAs" ->
+          Optional.of(
+              MutableProperty.<String>of(
+                  this::setDestroyedAs,
+                  this::setDestroyedAs,
+                  this::getDestroyedAs,
+                  () -> destroyedAs = null));
       case "convoyRaid" ->
           Optional.of(
               MutableProperty.ofMapper(

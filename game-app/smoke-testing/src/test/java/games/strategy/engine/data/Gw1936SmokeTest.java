@@ -79,6 +79,7 @@ import games.strategy.triplea.delegate.Campaign;
 import games.strategy.triplea.delegate.Capitals;
 import games.strategy.triplea.delegate.ChineseConquests;
 import games.strategy.triplea.delegate.ChineseWarlords;
+import games.strategy.triplea.delegate.CityBombing;
 import games.strategy.triplea.delegate.CivilWar;
 import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.ConvoyLines;
@@ -145,6 +146,7 @@ import games.strategy.triplea.delegate.battle.IBattle.BattleType;
 import games.strategy.triplea.delegate.battle.MustFightBattle;
 import games.strategy.triplea.delegate.battle.PeaceAttacks;
 import games.strategy.triplea.delegate.battle.ScrambleLogic;
+import games.strategy.triplea.delegate.battle.StrategicBombingRaidBattle;
 import games.strategy.triplea.delegate.battle.UnitBattleComparator;
 import games.strategy.triplea.delegate.battle.steps.fire.CoastalArtilleryFire;
 import games.strategy.triplea.delegate.battle.steps.fire.FiringGroup;
@@ -398,6 +400,24 @@ class Gw1936SmokeTest {
             .map(Object::toString)
             .filter(s -> s.contains("Surprise Attack"))
             .toList());
+    final List<String> lines =
+        Collections.list(
+                ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+            .stream()
+            .map(Object::toString)
+            .toList();
+    log.info(
+        "GW1936 summary: city bombing: {} raids on cities, {} on other facilities; {}; {}",
+        lines.stream().filter(s -> s.matches("Bombing raid in .* damage to unit: city.*")).count(),
+        lines.stream()
+            .filter(
+                s ->
+                    s.startsWith("Bombing raid in ")
+                        && s.contains(" damage to unit: ")
+                        && !s.matches(".* damage to unit: city.*"))
+            .count(),
+        lines.stream().filter(s -> s.contains(" IPP of its value to strategic bombing")).toList(),
+        lines.stream().filter(s -> s.contains(" destroys the city of ")).toList());
   }
 
   /** Stage payments made (rule 8.3): the purchase step's "... becomes ..." lines. */
@@ -9420,6 +9440,208 @@ class Gw1936SmokeTest {
         .build()
         .getPower()
         .getValue(unit);
+  }
+
+  /**
+   * Rule 10.6.2: a city in each city land zone (Major Power capitals 60 damage, others 45), bombed
+   * like a facility; every 20 damage in all lowers the zone's IPP value by 1 for good; at the
+   * maximum it is destroyed (worth no victory points, a technology of the possessor one stage down,
+   * chosen by the attacker). Improved Construction: cities and factories take less per Player Turn.
+   */
+  @Test
+  void strategicBombingOfCities() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final Territory berlin = territory(data, "Berlin");
+    final Predicate<Unit> isCity = CityBombing::isCity;
+    // one city in each of the 34 city land zones, 9 of them Major Power capitals
+    final List<Unit> cities =
+        data.getMap().getTerritories().stream()
+            .flatMap(t -> t.getMatches(isCity).stream())
+            .toList();
+    assertThat(cities).hasSize(34);
+    assertThat(cities.stream().filter(u -> isType(u, "city_capital"))).hasSize(9);
+    final Unit city = berlin.getMatches(isCity).get(0);
+    assertThat(city.getType().getName()).isEqualTo("city_capital");
+    assertThat(city.getOwner()).isEqualTo(germany);
+    assertThat(city.getUnitAttachment().getMaxDamage()).isEqualTo(60);
+    assertThat(territory(data, "Hong Kong").getMatches(isCity))
+        .singleElement()
+        .satisfies(u -> assertThat(u.getUnitAttachment().getMaxDamage()).isEqualTo(45));
+    assertThat(city.getUnitAttachment().isAaForBombingThisUnitOnly()).isTrue();
+    assertThat(Matches.unitIsInfrastructure().test(city)).isTrue();
+    final int ipp = TerritoryAttachment.getProduction(berlin);
+    assertThat(ipp).isEqualTo(8);
+
+    // a raid of 3 Strategic Bombers (2D6 each, every die a 4; the city's anti-aircraft misses)
+    declareWar(data, germany, britain);
+    final IDelegateBridge bridge = bridge(data, britain, 3);
+    final Player remote = remote(bridge);
+    data.getSequence().setRoundAndStep(2, "Combat", britain);
+    final List<Unit> bombers = create(data, berlin, britain, "strategic_bomber", 3);
+    final BattleTracker tracker = new BattleTracker();
+    final StrategicBombingRaidBattle raid =
+        new StrategicBombingRaidBattle(berlin, data, britain, tracker);
+    raid.addAttackChange(new Route(berlin), bombers, Map.of(city, new HashSet<>(bombers)));
+    tracker.getBattleRecords().addBattle(britain, raid.getBattleId(), berlin, raid.getBattleType());
+    raid.fight(bridge);
+    assertThat(city.getUnitDamage()).isEqualTo(24);
+    assertThat(TerritoryAttachment.getOrThrow(berlin).getCityDamage()).isEqualTo(24);
+    assertThat(TerritoryAttachment.getProduction(berlin)).as("20 damage: -1 IPP").isEqualTo(7);
+
+    // repaired, the city keeps its lost IPP; the damage it takes counts on from 24
+    data.performChange(
+        ChangeFactory.bombingUnitDamage(IntegerMap.of(Map.of(city, 0)), List.of(berlin)));
+    damageCity(data, bridge, berlin, city, 16, britain);
+    assertThat(TerritoryAttachment.getOrThrow(berlin).getCityDamage()).isEqualTo(40);
+    assertThat(TerritoryAttachment.getProduction(berlin)).isEqualTo(6);
+    // a city is no facility for recruitment's repairs
+    assertThat(Recruitment.options(data, germany, t -> true))
+        .noneMatch(o -> o.getKind() == RecruitmentOption.Kind.REPAIR);
+    // the AI repairs a city only near its maximum damage, enough to keep 20 from it
+    assertThat(ProFacilityRepairUtils.plan(data, germany, 100)).noneMatch(r -> r.unit() == city);
+    data.performChange(
+        ChangeFactory.bombingUnitDamage(IntegerMap.of(Map.of(city, 45)), List.of(berlin)));
+    assertThat(ProFacilityRepairUtils.plan(data, germany, 100))
+        .filteredOn(r -> r.unit() == city)
+        .singleElement()
+        .satisfies(r -> assertThat(r.points()).isEqualTo(6));
+
+    // Improved Construction: 5 less a Player Turn for cities and Major Factories, 1 for Minor
+    // Factories and for captured Major Factories (working as Minor ones)
+    final UnitType factoryMinor = data.getUnitTypeList().getUnitTypeOrThrow("factory_minor");
+    final UnitType capturedMajor =
+        data.getUnitTypeList().getUnitTypeOrThrow("factory_major_captured");
+    assertThat(CityBombing.reduce(city, 8)).isEqualTo(8);
+    final TechAdvance improved =
+        TechAdvance.getTechAdvances(data.getTechnologyFrontier()).stream()
+            .filter(a -> a.getName().equals("Improved Construction"))
+            .findFirst()
+            .orElseThrow();
+    TechTracker.addAdvance(germany, bridge(data, germany, 0), improved);
+    data.getTechTracker().clearCache();
+    assertThat(CityBombing.reduce(city, 8)).isEqualTo(3);
+    assertThat(CityBombing.reduce(city, 4)).isZero();
+    assertThat(CityBombing.reduce(factoryMinor.create(germany), 8)).isEqualTo(7);
+    assertThat(CityBombing.reduce(capturedMajor.create(germany), 8)).isEqualTo(7);
+    assertThat(
+            CityBombing.reduce(
+                data.getUnitTypeList().getUnitTypeOrThrow("factory_major").create(germany), 8))
+        .isEqualTo(3);
+    assertThat(CityBombing.reduce(city, 8)).as("not Britain's cities").isEqualTo(3);
+    assertThat(CityBombing.reduce(territory(data, "London").getMatches(isCity).get(0), 8))
+        .isEqualTo(8);
+
+    // destroyed at 60: Germany's Radar (stage 2) or Jet Fighters (stage 1) goes down, Britain
+    // choosing; Berlin is worth no victory points
+    for (final String stage : List.of("Radar Stage I", "Radar Stage II", "Jet Fighters Stage I")) {
+      TechTracker.addAdvance(
+          germany,
+          bridge(data, germany, 0),
+          TechAdvance.getTechAdvances(data.getTechnologyFrontier()).stream()
+              .filter(a -> a.getName().equals(stage))
+              .findFirst()
+              .orElseThrow());
+    }
+    final List<String> offered = new ArrayList<>();
+    when(remote.chooseObjectiveTechnology(eq(germany), anyString(), any()))
+        .thenAnswer(
+            invocation -> {
+              final List<String> names = invocation.getArgument(2);
+              offered.addAll(names);
+              return names.indexOf("Radar");
+            });
+    assertThat(TerritoryAttachment.getOrThrow(berlin).getVictoryCity()).isEqualTo(1);
+    data.performChange(
+        ChangeFactory.bombingUnitDamage(IntegerMap.of(Map.of(city, 60)), List.of(berlin)));
+    damageCity(data, bridge, berlin, city, 15, britain);
+    assertThat(berlin.getUnits()).doesNotContain(city);
+    assertThat(berlin.getMatches(isCity))
+        .singleElement()
+        .satisfies(
+            u -> {
+              assertThat(u.getType().getName()).isEqualTo("city_destroyed");
+              assertThat(u.getOwner()).isEqualTo(germany);
+              assertThat(Matches.unitCanBeDamaged().test(u)).as("no more bombing").isFalse();
+            });
+    assertThat(TerritoryAttachment.getOrThrow(berlin).getVictoryCity()).isZero();
+    assertThat(TerritoryAttachment.getProduction(berlin)).as("55 damage in all").isEqualTo(6);
+    assertThat(offered).containsExactlyInAnyOrder("Radar", "Jet Fighters");
+    assertThat(hasAdvance(germany, "Radar Stage II")).isFalse();
+    assertThat(hasAdvance(germany, "Radar Stage I")).isTrue();
+    assertThat(hasAdvance(germany, "Jet Fighters Stage I")).isTrue();
+    assertThat(TerritoryEffectHelper.getEffects(berlin))
+        .as("still a city")
+        .extracting(TerritoryEffect::getName)
+        .contains("city");
+    // no repair rule for a destroyed city
+    assertThat(germany.getRepairFrontier().getRules())
+        .noneMatch(r -> r.getAnyResultKey().getName().equals("city_destroyed"));
+    // the AI sets back the technology worth most to the possessor
+    assertThat(ProStagedTechUtils.pickFreeStage(data, germany, List.of("Jet Fighters", "Radar")))
+        .isNotNegative();
+  }
+
+  /** {@code damage} more bombing damage to {@code city} in {@code site}, as a raid does it. */
+  private static void damageCity(
+      final GameData data,
+      final IDelegateBridge bridge,
+      final Territory site,
+      final Unit city,
+      final int damage,
+      final GamePlayer attacker) {
+    data.performChange(
+        ChangeFactory.bombingUnitDamage(
+            IntegerMap.of(Map.of(city, city.getUnitDamage() + damage)), List.of(site)));
+    CityBombing.afterDamage(bridge, site, city, damage, attacker);
+  }
+
+  private static boolean hasAdvance(final GamePlayer player, final String name) {
+    return TechAdvance.getTechAdvances(player.getData().getTechnologyFrontier()).stream()
+        .filter(a -> a.getName().equals(name))
+        .anyMatch(a -> a.hasTech(player.getTechAttachment()));
+  }
+
+  /**
+   * The AI's raid target where a city stands with a factory (rule 10.6.2): the factory while it can
+   * take damage, unless the bombers may destroy the city now; the city once the factory has all the
+   * damage it can take.
+   */
+  @Test
+  void aiPicksCitiesItCanDestroyAsRaidTargets() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final Territory berlin = territory(data, "Berlin");
+    final Unit city = berlin.getMatches(CityBombing::isCity).get(0);
+    final Unit factory =
+        berlin.getMatches(Matches.unitCanProduceUnitsAndCanBeDamaged()).stream()
+            .filter(u -> !CityBombing.isCity(u))
+            .findFirst()
+            .orElseThrow();
+    final List<Unit> targets = List.of(city, factory);
+    final List<Unit> strategic = create(data, berlin, britain, "strategic_bomber", 3);
+    final List<Unit> medium = create(data, berlin, britain, "medium_bomber", 1);
+    final ProAi ai = new ProAi("Great_Britain", "AI", true);
+    assertThat(ai.whatShouldBomberBomb(berlin, targets, strategic)).isSameAs(factory);
+    // 3 Strategic Bombers may do 21 damage: a city with 15 to go is theirs; a Medium Bomber's 3 is
+    // not enough
+    data.performChange(
+        ChangeFactory.bombingUnitDamage(IntegerMap.of(Map.of(city, 45)), List.of(berlin)));
+    assertThat(ai.whatShouldBomberBomb(berlin, targets, strategic)).isSameAs(city);
+    assertThat(ai.whatShouldBomberBomb(berlin, targets, medium)).isSameAs(factory);
+    // a factory with all the damage it can take is not worth the raid
+    data.performChange(
+        ChangeFactory.bombingUnitDamage(
+            IntegerMap.of(Map.of(factory, factory.getHowMuchDamageCanThisUnitTakeTotal(berlin))),
+            List.of(berlin)));
+    assertThat(factory.getHowMuchMoreDamageCanThisUnitTake(berlin)).isZero();
+    assertThat(ai.whatShouldBomberBomb(berlin, targets, medium)).isSameAs(city);
+    // a destroyed city is no target
+    final List<Unit> ruins = create(data, berlin, germany, "city_destroyed", 1);
+    assertThat(ai.whatShouldBomberBomb(berlin, List.of(ruins.get(0), factory), strategic))
+        .isSameAs(factory);
   }
 
   private static int strengthAgainst(

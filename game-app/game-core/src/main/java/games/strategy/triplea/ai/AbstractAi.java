@@ -20,6 +20,8 @@ import games.strategy.triplea.ai.pro.util.ProStagedTechUtils;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.CityBombing;
 import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
@@ -311,19 +313,62 @@ public abstract class AbstractAi extends AbstractBasePlayer {
     }
     final Collection<Unit> factories =
         CollectionUtils.getMatches(potentialTargets, Matches.unitCanProduceUnitsAndCanBeDamaged());
-    if (factories.isEmpty()) {
-      return CollectionUtils.getAny(potentialTargets);
-    }
     if (!choosesBombingTargetsByValue()) {
-      return CollectionUtils.getAny(factories);
+      return CollectionUtils.getAny(factories.isEmpty() ? potentialTargets : factories);
+    }
+    // Global War 1936 rule 10.6.2: a city these bombers can destroy now is worth the most; its
+    // owner loses a victory point and a stage of technology.
+    final List<Unit> cities =
+        potentialTargets.stream()
+            .filter(CityBombing::isIntactCity)
+            .filter(c -> c.getHowMuchMoreDamageCanThisUnitTake(territory) > 0)
+            .sorted(
+                Comparator.<Unit>comparingInt(c -> c.getHowMuchMoreDamageCanThisUnitTake(territory))
+                    .thenComparing(c -> c.getId().toString()))
+            .toList();
+    if (!cities.isEmpty()
+        && cities.get(0).getHowMuchMoreDamageCanThisUnitTake(territory)
+            <= CityBombing.reduce(cities.get(0), expectedBombingDamage(bombers))) {
+      return cities.get(0);
     }
     // Each point of damage costs the owner a unit of production, until the factory has none left.
-    return factories.stream()
-        .min(
-            Comparator.<Unit>comparingInt(
-                    f -> -UnitUtils.getHowMuchCanUnitProduce(f, territory, true, true))
-                .thenComparing(f -> f.getId().toString()))
-        .orElseThrow();
+    // A factory with all the damage it can take is not worth a raid.
+    final Optional<Unit> factory =
+        factories.stream()
+            .filter(f -> f.getHowMuchMoreDamageCanThisUnitTake(territory) > 0)
+            .min(
+                Comparator.<Unit>comparingInt(
+                        f -> -UnitUtils.getHowMuchCanUnitProduce(f, territory, true, true))
+                    .thenComparing(f -> f.getId().toString()));
+    if (factory.isPresent()) {
+      return factory.get();
+    }
+    if (!cities.isEmpty()) {
+      return cities.get(0);
+    }
+    return CollectionUtils.getAny(factories.isEmpty() ? potentialTargets : factories);
+  }
+
+  /** The damage these bombers may be expected to do in a raid: the average of their dice. */
+  private static int expectedBombingDamage(final Collection<Unit> bombers) {
+    int damage = 0;
+    for (final Unit bomber : bombers) {
+      final UnitAttachment ua = bomber.getUnitAttachment();
+      if (!ua.isStrategicBomber()) {
+        continue;
+      }
+      final int sides =
+          ua.getBombingMaxDieSides() > 0
+              ? ua.getBombingMaxDieSides()
+              : bomber.getData().getDiceSides();
+      damage +=
+          ua.getAttackRolls(bomber.getOwner()) * (sides + 1) / 2
+              + bomber
+                  .getData()
+                  .getTechTracker()
+                  .getBombingBonus(bomber.getOwner(), bomber.getType());
+    }
+    return damage;
   }
 
   @Override

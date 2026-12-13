@@ -1005,7 +1005,7 @@ public class TripleAPlayer extends AbstractBasePlayer {
     if (technologies.isEmpty() || getPlayerBridge().isGameOver()) {
       return -1;
     }
-    final String title = "Strategic objective: " + nation.getName().replace('_', ' ');
+    final String title = "Technology: " + nation.getName().replace('_', ' ');
     return Interruptibles.awaitResult(
             () ->
                 SwingAction.invokeAndWaitResult(

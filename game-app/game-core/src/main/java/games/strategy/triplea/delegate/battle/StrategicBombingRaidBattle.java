@@ -23,6 +23,7 @@ import games.strategy.triplea.attachments.TechAbilityAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.BuildStages;
+import games.strategy.triplea.delegate.CityBombing;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.Die;
 import games.strategy.triplea.delegate.Die.DieType;
@@ -951,6 +952,13 @@ public class StrategicBombingRaidBattle extends AbstractBattle implements Battle
         }
         for (final Unit current : bombingRaidDamage.keySet()) {
           int currentUnitCost = bombingRaidDamage.getInt(current);
+          // less for its owner's technology (e.g. Global War 1936's Improved Construction)
+          final int reduced = CityBombing.reduce(current, currentUnitCost);
+          if (reduced != currentUnitCost) {
+            bombingRaidDamage.put(current, reduced);
+            cost = (cost - currentUnitCost) + reduced;
+            currentUnitCost = reduced;
+          }
           // determine the max allowed damage
           damageLimit = current.getHowMuchMoreDamageCanThisUnitTake(battleSite);
           if (bombingRaidDamage.getInt(current) > damageLimit) {
@@ -1000,6 +1008,8 @@ public class StrategicBombingRaidBattle extends AbstractBattle implements Battle
                   MessageFormat.format(
                       "Bombing raid causes {0} damage to {1}",
                       currentUnitCost, current.getType().getName()));
+          // a city's lost IPP value and its destruction (e.g. Global War 1936 rule 10.6.2)
+          CityBombing.afterDamage(bridge, battleSite, current, currentUnitCost, attacker);
         }
         // facilities under construction are pushed back (e.g. Global War 1936 rule 8.3.2)
         BuildStages.pushBack(bridge, bombingRaidDamage.keySet(), battleSite);

@@ -213,6 +213,7 @@ public final class CivilWar {
       for (final Unit u : t.getUnits()) {
         if ((u.isOwnedBy(winner) || u.isOwnedBy(loser))
             && u.getUnitAttachment().isInfrastructure()
+            && !CityBombing.isCity(u)
             && Matches.unitHasTakenSomeBombingUnitDamage().test(u)) {
           repaired.put(u, 0);
         }

@@ -271,8 +271,9 @@ public interface Player extends IRemote {
       GamePlayer nation, String question, List<RecruitmentOption> options);
 
   /**
-   * Global War 1936 rule 3.3 (Winter War): the technology a strategic objective moves up one stage,
-   * one of {@code technologies}.
+   * Global War 1936 rule 3.3 (Winter War): the technology of {@code nation} a strategic objective
+   * moves up one stage, one of {@code technologies}; rule 10.6.2: the technology of {@code nation},
+   * whose city the answering player destroyed, that goes one stage down.
    *
    * @return its index; -1 for the first
    */

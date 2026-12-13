@@ -187,7 +187,8 @@ public final class Recruitment {
                     .getMatches(
                         Matches.unitIsOwnedBy(player)
                             .and(Matches.unitCanBeDamaged())
-                            .and(Matches.unitHasTakenSomeBombingUnitDamage()))
+                            .and(Matches.unitHasTakenSomeBombingUnitDamage())
+                            .and(u -> !CityBombing.isCity(u)))
                     .stream()
                     .sorted(Comparator.comparing(u -> u.getId().toString()))
                     .forEach(u -> result.add(RecruitmentOption.repair(u, t))));

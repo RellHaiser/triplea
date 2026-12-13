@@ -117,6 +117,13 @@ public class TechTracker {
     return getCached(player, type, "getRepairSlotsBonus", getter);
   }
 
+  /** How much less strategic bombing damage the player's units of a type take a Player Turn. */
+  public int getBombingDamageReduction(GamePlayer player, UnitType type) {
+    final Supplier<Integer> getter =
+        () -> getSumOfBonuses(TechAbilityAttachment::getBombingDamageReduction, type, player);
+    return getCached(player, type, "getBombingDamageReduction", getter);
+  }
+
   /** How many units the player's bases of a type scramble, if a technology says so (-1 all). */
   public Optional<Integer> getScrambleCount(final GamePlayer player, final UnitType type) {
     return getCurrentTechAdvances(player).stream()

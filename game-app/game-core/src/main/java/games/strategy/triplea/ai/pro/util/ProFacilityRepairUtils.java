@@ -12,6 +12,7 @@ import games.strategy.engine.data.UnitType;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.attachments.UnitAttachment;
+import games.strategy.triplea.delegate.CityBombing;
 import games.strategy.triplea.delegate.Matches;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -100,6 +101,17 @@ public final class ProFacilityRepairUtils {
         Comparator.comparingInt(Unit::getUnitDamage).thenComparing(u -> u.getId().toString()));
     for (final Unit u : cheapestFirst) {
       final int damage = u.getUnitDamage();
+      if (CityBombing.isCity(u)) {
+        // a city's repair gives back no IPP (rule 10.6.2): only keep it from its maximum damage
+        final int left20 = u.getUnitAttachment().getMaxDamage() - damage;
+        final int points =
+            Math.min(damage, Math.min(CityBombing.DAMAGE_PER_IPP - left20 + 1, left / 4));
+        if (left20 <= CityBombing.DAMAGE_PER_IPP && points > 0) {
+          repairs.add(new Repair(u, rules.get(u.getType()), points));
+          left -= points;
+        }
+        continue;
+      }
       if (damage <= left / 4) {
         repairs.add(new Repair(u, rules.get(u.getType()), damage));
         left -= damage;

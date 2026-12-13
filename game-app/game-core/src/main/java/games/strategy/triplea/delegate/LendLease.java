@@ -173,7 +173,8 @@ public final class LendLease {
           if (u.isOwnedBy(recipient)
               && u.getUnitDamage() > 0
               && u.getLendLeaseRepair() == null
-              && u.getUnitAttachment().isInfrastructure()) {
+              && u.getUnitAttachment().isInfrastructure()
+              && !CityBombing.isCity(u)) {
             out.add(
                 new Choice(
                     Order.repair(recipient, u),

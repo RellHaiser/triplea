@@ -30,6 +30,7 @@ import games.strategy.triplea.ai.pro.util.ProTerritoryValueUtils;
 import games.strategy.triplea.ai.pro.util.ProTransportUtils;
 import games.strategy.triplea.ai.pro.util.ProUtils;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.delegate.CityBombing;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.battle.AirBattle;
 import games.strategy.triplea.delegate.battle.ScrambleLogic;
@@ -2089,6 +2090,7 @@ public class ProCombatMoveAi {
       final Unit bomber) {
     final Predicate<Unit> bombingTargetMatch =
         Matches.unitCanProduceUnitsAndCanBeDamaged()
+            .or(CityBombing::isIntactCity)
             .and(Matches.unitIsLegalBombingTargetBy(bomber));
     Optional<Territory> maxBombingTerritory = Optional.empty();
     int maxBombingScore = MIN_BOMBING_SCORE;
@@ -2105,7 +2107,10 @@ public class ProCombatMoveAi {
         if (Properties.getDamageFromBombingDoneToUnitsInsteadOfTerritories(data.getProperties())) {
           final Set<Unit> sameTargetBombers = new HashSet<>();
           for (final Unit target : targetUnits) {
-            neededDamageUnits += target.getHowMuchMoreDamageCanThisUnitTake(t);
+            neededDamageUnits +=
+                CityBombing.isCity(target)
+                    ? cityBombingValue(target, t)
+                    : target.getHowMuchMoreDamageCanThisUnitTake(t);
             final Predicate<Unit> canBombTarget =
                 u -> Matches.unitIsLegalBombingTargetBy(u).test(target);
             sameTargetBombers.addAll(
@@ -2131,6 +2136,18 @@ public class ProCombatMoveAi {
       sortedUnitAttackOptions.remove(bomber);
       ProLogger.debug("Add bomber (" + bomber + ") to " + t);
     }
+  }
+
+  /**
+   * What bombing a city is worth against a factory's damage (e.g. Global War 1936 rule 10.6.2): its
+   * damage costs the owner only 1 IPP of value per 20 points, but for good, and a victory city's
+   * destruction takes its victory point.
+   */
+  private static int cityBombingValue(final Unit city, final Territory t) {
+    final int left = city.getHowMuchMoreDamageCanThisUnitTake(t);
+    final boolean victoryCity =
+        TerritoryAttachment.get(t).map(ta -> ta.getVictoryCity() > 0).orElse(false);
+    return Math.min(left, victoryCity ? 12 : 4);
   }
 
   private Map<Unit, Set<Territory>> tryToAttackTerritories(
