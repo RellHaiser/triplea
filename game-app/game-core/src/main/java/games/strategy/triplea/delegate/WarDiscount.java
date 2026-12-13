@@ -29,7 +29,7 @@ public final class WarDiscount {
 
   public static final String KIND = "warDiscount";
 
-  private static boolean atWarWithMajorPower(final GameState data, final GamePlayer p) {
+  static boolean atWarWithMajorPower(final GameState data, final GamePlayer p) {
     return data.getPlayerList().getPlayers().stream()
         .anyMatch(
             q -> {

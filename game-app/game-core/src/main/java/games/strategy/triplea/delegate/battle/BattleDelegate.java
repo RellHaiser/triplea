@@ -48,6 +48,7 @@ import games.strategy.triplea.delegate.MinorAlignments;
 import games.strategy.triplea.delegate.NationFall;
 import games.strategy.triplea.delegate.PortAttacks;
 import games.strategy.triplea.delegate.RocketsFireHelper;
+import games.strategy.triplea.delegate.ScorchedEarth;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipCrews;
 import games.strategy.triplea.delegate.SphereOfInfluence;
@@ -290,6 +291,8 @@ public class BattleDelegate extends BaseTripleADelegate implements IBattleDelega
     ChineseConquests.afterCombat(bridge);
     // rule 10.10.3: a captured Capital moves
     Capitals.afterCombat(bridge);
+    // rule 15.3: the USSR's Scorched Earth, during its Combat Phase
+    ScorchedEarth.afterCombat(bridge);
     super.end();
     needToInitialize = true;
     needToScramble = true;

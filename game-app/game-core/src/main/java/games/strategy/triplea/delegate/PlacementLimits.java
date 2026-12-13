@@ -82,7 +82,9 @@ public final class PlacementLimits {
         u ->
             (u.isOwnedBy(player) || givenTo.contains(u.getOwner()))
                 && from.contains(u.getType())
-                && !Matches.unitIsBeingTransported().test(u));
+                && !Matches.unitIsBeingTransported().test(u)
+                // rule 15.3: a factory moved this Player Turn may not be upgraded
+                && !FactoryMoves.movedThisTurn(u));
   }
 
   /**

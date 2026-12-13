@@ -12,6 +12,7 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
 import games.strategy.triplea.ai.pro.util.ProAbilities;
 import games.strategy.triplea.ai.pro.util.ProCivilWar;
+import games.strategy.triplea.ai.pro.util.ProFactoryMoves;
 import games.strategy.triplea.ai.pro.util.ProFall;
 import games.strategy.triplea.ai.pro.util.ProInfluence;
 import games.strategy.triplea.ai.pro.util.ProObjectivePlacement;
@@ -38,6 +39,7 @@ import games.strategy.triplea.delegate.data.BattleListing;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
+import games.strategy.triplea.delegate.data.FactoryMoveOption;
 import games.strategy.triplea.delegate.data.InfluenceOption;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
 import games.strategy.triplea.delegate.remote.IAbstractForumPosterDelegate;
@@ -456,6 +458,20 @@ public abstract class AbstractAi extends AbstractBasePlayer {
   @Override
   public boolean useAbility(final GamePlayer nation, final String kind, final String question) {
     return ProAbilities.useAbility(nation, kind);
+  }
+
+  /** Rule 15.3 (Factory Movement): see {@link ProFactoryMoves}. */
+  @Override
+  public @Nullable FactoryMoveOption chooseFactoryMove(
+      final GamePlayer nation, final String question, final List<FactoryMoveOption> options) {
+    return ProFactoryMoves.chooseFactoryMove(nation, options);
+  }
+
+  /** Rule 15.3 (Scorched Earth): see {@link ProFactoryMoves}. */
+  @Override
+  public Collection<Unit> chooseFacilitiesToDestroy(
+      final GamePlayer nation, final String question, final Map<Territory, List<Unit>> facilities) {
+    return ProFactoryMoves.chooseFacilitiesToDestroy(nation, facilities);
   }
 
   /** Rules 15.2, 15.4: see {@link ProInfluence}. */

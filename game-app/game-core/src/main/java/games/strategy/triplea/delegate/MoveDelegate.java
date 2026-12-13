@@ -221,6 +221,10 @@ public class MoveDelegate extends AbstractMoveDelegate {
       } else if (Blitzkrieg.isSecondSequence(data) && GameStepPropertiesHelper.isCombatMove(data)) {
         Blitzkrieg.startSecondSequence(bridge, player);
       }
+      // rule 15.3: the USSR's Factory Movement, before its units move by rail
+      if (data.getSequence().getStep().isNonCombat()) {
+        FactoryMoves.atNonCombatMoveStart(bridge, player);
+      }
       needToInitialize = false;
     }
     if (needToScreen && Screening.isContinuingMove(data)) {

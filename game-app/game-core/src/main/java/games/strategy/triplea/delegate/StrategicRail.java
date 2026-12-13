@@ -122,7 +122,14 @@ public final class StrategicRail {
     final IntegerMap<String> used = used(moves);
     final Map<String, Integer> out = new LinkedHashMap<>();
     for (final String region : capacities(data).keySet()) {
-      out.put(region, Math.max(0, capacity(data, player, region) - used.getInt(region)));
+      out.put(
+          region,
+          Math.max(
+              0,
+              capacity(data, player, region)
+                  - used.getInt(region)
+                  // rule 15.3: factories moved by rail this turn (Factory Movement)
+                  - FactoryMoves.railUsed(player, region)));
     }
     return out;
   }
@@ -222,6 +229,15 @@ public final class StrategicRail {
 
   private static boolean canStep(
       final GameData data, final GamePlayer player, final Territory from, final Territory to) {
+    return canStep(data, player, from, to, false);
+  }
+
+  private static boolean canStep(
+      final GameData data,
+      final GamePlayer player,
+      final Territory from,
+      final Territory to,
+      final boolean anyGauge) {
     final TerritoryAttachment ta = TerritoryAttachment.get(from).orElse(null);
     final TerritoryAttachment next = TerritoryAttachment.get(to).orElse(null);
     if (ta == null
@@ -235,7 +251,8 @@ public final class StrategicRail {
       return true;
     }
     return ta.getRailroads().contains(to)
-        && (ta.isBroadGauge() == next.isBroadGauge()
+        && (anyGauge
+            || ta.isBroadGauge() == next.isBroadGauge()
             || data.getTechTracker().crossesRailGauges(player));
   }
 
@@ -256,6 +273,67 @@ public final class StrategicRail {
     }
     final PlayerAttachment pa = PlayerAttachment.get(owner);
     return pa != null && pa.getGiveUnitControl().contains(player);
+  }
+
+  /**
+   * The land zones {@code player} could move something to by rail from {@code start}, through zones
+   * that {@code within} accepts (it must accept {@code start}), each with the route touching fewest
+   * regions; with {@code anyGauge}, gauge changes do not stop it (e.g. rule 15.3, the USSR's
+   * Factory Movement with "Access to the Mediterranean"). Capacity is not checked.
+   */
+  public static Map<Territory, Route> routes(
+      final GameData data,
+      final GamePlayer player,
+      final Territory start,
+      final java.util.function.Predicate<Territory> within,
+      final boolean anyGauge) {
+    final Map<Territory, Cost> best = new HashMap<>();
+    final Map<Territory, Territory> previous = new HashMap<>();
+    final PriorityQueue<Map.Entry<Territory, Cost>> queue =
+        new PriorityQueue<>(Map.Entry.comparingByValue());
+    best.put(start, new Cost(1, 0));
+    queue.add(Map.entry(start, new Cost(1, 0)));
+    while (!queue.isEmpty()) {
+      final Map.Entry<Territory, Cost> entry = queue.poll();
+      final Territory t = entry.getKey();
+      if (entry.getValue().compareTo(best.get(t)) > 0) {
+        continue;
+      }
+      final TerritoryAttachment ta = TerritoryAttachment.get(t).orElse(null);
+      if (ta == null) {
+        continue;
+      }
+      final Set<Territory> next = new LinkedHashSet<>(ta.getRailroads());
+      next.addAll(ta.getRivers());
+      for (final Territory n : next) {
+        if (!within.test(n) || !canStep(data, player, t, n, anyGauge)) {
+          continue;
+        }
+        final boolean newRegion = !Objects.equals(region(t), region(n));
+        final Cost cost =
+            new Cost(
+                entry.getValue().regions() + (newRegion ? 1 : 0), entry.getValue().steps() + 1);
+        final Cost known = best.get(n);
+        if (known == null || cost.compareTo(known) < 0) {
+          best.put(n, cost);
+          previous.put(n, t);
+          queue.add(Map.entry(n, cost));
+        }
+      }
+    }
+    final Map<Territory, Route> out = new LinkedHashMap<>();
+    for (final Territory end : best.keySet()) {
+      if (end.equals(start)) {
+        continue;
+      }
+      final List<Territory> path = new ArrayList<>();
+      for (Territory t = end; t != null; t = previous.get(t)) {
+        path.add(t);
+      }
+      Collections.reverse(path);
+      out.put(end, new Route(path));
+    }
+    return out;
   }
 
   /** The rail route from {@code start} to {@code end} touching fewest regions, or null. */

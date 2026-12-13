@@ -40,6 +40,7 @@ import games.strategy.triplea.ai.pro.util.ProDeclarations;
 import games.strategy.triplea.ai.pro.util.ProDiplomacy;
 import games.strategy.triplea.ai.pro.util.ProEscorts;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
+import games.strategy.triplea.ai.pro.util.ProFactoryMoves;
 import games.strategy.triplea.ai.pro.util.ProFall;
 import games.strategy.triplea.ai.pro.util.ProInfluence;
 import games.strategy.triplea.ai.pro.util.ProLendLease;
@@ -95,6 +96,7 @@ import games.strategy.triplea.delegate.EndTurnDelegate;
 import games.strategy.triplea.delegate.EscortsAndRaiders;
 import games.strategy.triplea.delegate.EscortsAndRaiders.Role;
 import games.strategy.triplea.delegate.Evolution;
+import games.strategy.triplea.delegate.FactoryMoves;
 import games.strategy.triplea.delegate.HomeCountryAlso;
 import games.strategy.triplea.delegate.InPort;
 import games.strategy.triplea.delegate.Inefficiency;
@@ -121,6 +123,7 @@ import games.strategy.triplea.delegate.PoliticsDelegate;
 import games.strategy.triplea.delegate.PortAttacks;
 import games.strategy.triplea.delegate.PurchaseDelegate;
 import games.strategy.triplea.delegate.Recruitment;
+import games.strategy.triplea.delegate.ScorchedEarth;
 import games.strategy.triplea.delegate.Screening;
 import games.strategy.triplea.delegate.ShipCrews;
 import games.strategy.triplea.delegate.ShipLimits;
@@ -159,6 +162,7 @@ import games.strategy.triplea.delegate.battle.steps.fire.general.FiringGroupSpli
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
+import games.strategy.triplea.delegate.data.FactoryMoveOption;
 import games.strategy.triplea.delegate.data.InfluenceOption;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
 import games.strategy.triplea.delegate.move.validation.AirMovementValidator;
@@ -422,6 +426,23 @@ class Gw1936SmokeTest {
             .count(),
         lines.stream().filter(s -> s.contains(" IPP of its value to strategic bombing")).toList(),
         lines.stream().filter(s -> s.contains(" destroys the city of ")).toList());
+    // milestone 7 step 10b: the USSR's Factory Movement and Scorched Earth (history lines), and
+    // where its factories stand at the end
+    log.info(
+        "GW1936 summary: step 10b: {}; Soviet factories at the end: {}",
+        lines.stream()
+            .filter(s -> s.contains("(Factory Movement") || s.contains("(Scorched Earth)"))
+            .toList(),
+        data.getMap().getTerritories().stream()
+            .flatMap(
+                t ->
+                    t.getUnitCollection().stream()
+                        .filter(
+                            u ->
+                                u.getOwner().getName().equals("USSR")
+                                    && u.getType().getName().startsWith("factory_"))
+                        .map(u -> u.getType().getName() + " in " + t.getName()))
+            .toList());
     // milestone 7 step 10a: I Want You, Call to Arms, Inefficiency (history lines), and the
     // income the USSR's gains do not add yet; the British Home Country facilities in Canada
     log.info(
@@ -10066,6 +10087,169 @@ class Gw1936SmokeTest {
     assertThat(three.stream().filter(n -> after.get(n).equals(before.get(n))).count()).isEqualTo(1);
     ObjectiveBonuses.moveTechnologies(british, britons);
     assertThat(stages.apply(britons)).as("once").isEqualTo(after);
+  }
+
+  /**
+   * Milestone 7 step 10b: the USSR's Factory Movement, with Access to the Mediterranean, and
+   * Scorched Earth (15.3).
+   */
+  @Test
+  void factoryMovementAndScorchedEarth() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Abilities.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer ussr = player(germany, "USSR");
+    final Territory moscow = territory(data, "Moscow");
+    final Territory stalingrad = territory(data, "Stalingrad");
+    final Territory kiev = territory(data, "Kiev");
+    final Territory leningrad = territory(data, "Leningrad");
+    final Unit major = moscow.getMatches(u -> u.getType().getName().equals("factory_major")).get(0);
+    final Unit medium =
+        stalingrad.getMatches(u -> u.getType().getName().equals("factory_medium")).get(0);
+    final Unit kievMinor =
+        kiev.getMatches(u -> u.getType().getName().equals("factory_minor")).get(0);
+    final Unit leningradFactory =
+        leningrad.getMatches(u -> u.getType().getName().equals("factory_major")).get(0);
+    data.getSequence().setRoundAndStep(2, "Non Combat Move", ussr);
+    final IDelegateBridge bridge = bridge(data, ussr, 0);
+    final Player remote = remote(bridge);
+
+    // Factory Movement: only once at war with a Major Power
+    assertThat(FactoryMoves.options(data, ussr)).as("at peace").isEmpty();
+    declareWar(data, germany, ussr);
+    final List<FactoryMoveOption> options = FactoryMoves.options(data, ussr);
+    assertThat(options).isNotEmpty();
+    assertThat(options)
+        .allSatisfy(
+            o -> {
+              assertThat(PlayerAttachment.isHomeCountry(ussr, o.getTo())).as(o.toString()).isTrue();
+              assertThat(o.isAnywhere()).isFalse();
+              assertThat(o.getRailMoves())
+                  .isEqualTo(o.getFactory().getType().getName().equals("factory_major") ? 2 : 1);
+            });
+
+    // the AI moves a factory in danger out of it
+    final Territory front =
+        data.getMap().getNeighbors(leningrad, Matches.territoryIsLand()).stream()
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    assertThat(ScorchedEarth.candidates(data, ussr)).doesNotContainKey(leningrad);
+    assertThat(ProFactoryMoves.chooseFactoryMove(ussr, options)).as("none in danger").isNull();
+    data.performChange(ChangeFactory.removeUnits(front, List.copyOf(front.getUnits())));
+    final List<Unit> panzers = create(data, front, germany, "medium_armor", 6);
+    final FactoryMoveOption flight =
+        ProFactoryMoves.chooseFactoryMove(ussr, FactoryMoves.options(data, ussr));
+    assertThat(flight).isNotNull();
+    assertThat(flight.getFactory()).isEqualTo(leningradFactory);
+    assertThat(ScorchedEarth.enemyLandUnitWithin(data, ussr, flight.getTo(), 0)).isFalse();
+
+    // Scorched Earth: offered within two land zones of an Enemy land unit
+    final Map<Territory, List<Unit>> candidates = ScorchedEarth.candidates(data, ussr);
+    assertThat(candidates).containsKey(leningrad);
+    assertThat(candidates.get(leningrad))
+        .extracting(u -> u.getType().getName())
+        .contains("factory_major", "coastal_artillery", "fortification");
+    // the AI destroys what it cannot move away, in a zone in danger twice over
+    final Collection<Unit> burnt = ProFactoryMoves.chooseFacilitiesToDestroy(ussr, candidates);
+    assertThat(burnt)
+        .extracting(u -> u.getType().getName())
+        .contains("coastal_artillery", "fortification")
+        .doesNotContain("factory_major");
+    data.getSequence().setRoundAndStep(2, "Combat", ussr);
+    when(remote.chooseFacilitiesToDestroy(any(), anyString(), any())).thenReturn(burnt);
+    ScorchedEarth.afterCombat(bridge);
+    verify(remote).chooseFacilitiesToDestroy(eq(ussr), anyString(), any());
+    assertThat(leningrad.getUnits()).doesNotContainAnyElementsOf(burnt);
+    assertThat(leningrad.getUnits()).contains(leningradFactory);
+    data.performChange(ChangeFactory.removeUnits(front, panzers));
+
+    // the major factory in Moscow moves at the start of the Non-combat Movement
+    data.getSequence().setRoundAndStep(2, "Non Combat Move", ussr);
+    final FactoryMoveOption first =
+        FactoryMoves.options(data, ussr).stream()
+            .filter(o -> o.getFactory().equals(major))
+            .findFirst()
+            .orElseThrow();
+    final String region = StrategicRail.region(moscow);
+    assertThat(StrategicRail.left(data, ussr, List.of()).get(region)).isEqualTo(2);
+    final List<String> asked = new ArrayList<>();
+    when(remote.chooseFactoryMove(any(), anyString(), any()))
+        .thenAnswer(
+            invocation -> {
+              asked.add(invocation.getArgument(1, String.class));
+              return asked.size() == 1 ? first : null;
+            });
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge);
+    moves.start();
+    final Territory to = first.getTo();
+    assertThat(moscow.getUnits()).doesNotContain(major);
+    assertThat(to.getUnits()).contains(major);
+    assertThat(FactoryMoves.movedThisTurn(major)).isTrue();
+    // it produces nothing this Player Turn
+    assertThat(UnitUtils.getHowMuchCanUnitProduce(major, to, true, true)).isZero();
+    // its 2 Strategic Rail Moves were the region's whole capacity, so it was asked only once
+    assertThat(StrategicRail.left(data, ussr, List.of()).get(region)).isZero();
+    assertThat(FactoryMoves.options(data, ussr)).isEmpty();
+    assertThat(asked).hasSize(1);
+
+    // the next Player Turn: a factory moved may not be upgraded that Player Turn
+    data.getSequence().setRoundAndStep(3, "Non Combat Move", ussr);
+    assertThat(FactoryMoves.movedThisTurn(major)).isFalse();
+    final FactoryMoveOption mediumMove =
+        FactoryMoves.options(data, ussr).stream()
+            .filter(o -> o.getFactory().equals(medium))
+            .findFirst()
+            .orElseThrow();
+    assertThat(FactoryMoves.move(bridge, ussr, mediumMove)).isTrue();
+    final UnitType upgrade = data.getUnitTypeList().getUnitTypeOrThrow("upgrade_factory_major");
+    final Territory mediumAt = mediumMove.getTo();
+    assertThat(PlacementLimits.upgradeSources(upgrade, mediumAt, ussr, mediumAt.getUnits(), true))
+        .doesNotContain(medium);
+    assertThat(FactoryMoves.move(bridge, ussr, mediumMove)).as("not twice").isFalse();
+
+    // Access to the Mediterranean: one Minor Factory a Player Turn outside the Home Country
+    final Territory border =
+        data.getMap().getTerritories().stream()
+            .filter(t -> t.isOwnedBy(ussr) && PlayerAttachment.isHomeCountry(ussr, t))
+            .filter(
+                t ->
+                    TerritoryAttachment.get(t).orElseThrow().getRailroads().stream()
+                        .anyMatch(n -> !n.isWater() && !PlayerAttachment.isHomeCountry(ussr, n)))
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    final Territory outside =
+        TerritoryAttachment.get(border).orElseThrow().getRailroads().stream()
+            .filter(t -> !t.isWater() && !PlayerAttachment.isHomeCountry(ussr, t))
+            .min(Comparator.comparing(Territory::getName))
+            .orElseThrow();
+    final Unit minor =
+        border.getUnits().contains(kievMinor)
+            ? kievMinor
+            : create(data, border, ussr, "factory_minor", 1).get(0);
+    data.performChange(ChangeFactory.removeUnits(outside, List.copyOf(outside.getUnits())));
+    data.performChange(ChangeFactory.changeOwner(outside, ussr));
+    assertThat(FactoryMoves.options(data, ussr)).noneMatch(FactoryMoveOption::isAnywhere);
+    final PlayerAttachment soviets = PlayerAttachment.get(ussr);
+    final List<String> met = new ArrayList<>(soviets.getObjectivesMet());
+    met.add("Access to the Mediterranean");
+    data.performChange(ChangeFactory.attachmentPropertyChange(soviets, met, "objectivesMet"));
+    final FactoryMoveOption away =
+        FactoryMoves.options(data, ussr).stream()
+            .filter(o -> o.getFactory().equals(minor) && o.getTo().equals(outside))
+            .findFirst()
+            .orElseThrow();
+    assertThat(away.isAnywhere()).isTrue();
+    assertThat(away.getRailMoves()).isEqualTo(1);
+    assertThat(FactoryMoves.options(data, ussr))
+        .as("not for Medium or Major Factories")
+        .filteredOn(FactoryMoveOption::isAnywhere)
+        .allMatch(o -> o.getFactory().getType().getName().equals("factory_minor"));
+    assertThat(FactoryMoves.move(bridge, ussr, away)).isTrue();
+    assertThat(outside.getUnits()).contains(minor);
+    assertThat(FactoryMoves.options(data, ussr))
+        .as("once a Player Turn")
+        .noneMatch(FactoryMoveOption::isAnywhere);
   }
 
   private static int strengthAgainst(

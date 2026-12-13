@@ -11,6 +11,7 @@ import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
+import games.strategy.triplea.delegate.data.FactoryMoveOption;
 import games.strategy.triplea.delegate.data.InfluenceOption;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
 import java.util.Collection;
@@ -286,6 +287,27 @@ public interface Player extends IRemote {
    */
   @RemoteActionCode(40)
   boolean useAbility(GamePlayer nation, String kind, String question);
+
+  /**
+   * Global War 1936 rule 15.3 (the USSR's Factory Movement): the factory {@code nation} moves by
+   * rail now, and where to, one of {@code options}.
+   *
+   * @return the chosen option, or null to move none.
+   */
+  @RemoteActionCode(41)
+  @Nullable
+  FactoryMoveOption chooseFactoryMove(
+      GamePlayer nation, String question, List<FactoryMoveOption> options);
+
+  /**
+   * Global War 1936 rule 15.3 (the USSR's Scorched Earth): the facilities {@code nation} destroys
+   * now, of {@code facilities} (by land zone).
+   *
+   * @return the facilities destroyed; empty for none.
+   */
+  @RemoteActionCode(42)
+  Collection<Unit> chooseFacilitiesToDestroy(
+      GamePlayer nation, String question, Map<Territory, List<Unit>> facilities);
 
   /**
    * Global War 1936 rules 4.10, 15.1: a land zone for a civil war's volunteers or Condor Legion,

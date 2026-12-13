@@ -28,6 +28,7 @@ import games.strategy.triplea.delegate.data.BattleListing;
 import games.strategy.triplea.delegate.data.CasualtyDetails;
 import games.strategy.triplea.delegate.data.CasualtyList;
 import games.strategy.triplea.delegate.data.CivilWarChoice;
+import games.strategy.triplea.delegate.data.FactoryMoveOption;
 import games.strategy.triplea.delegate.data.FightBattleDetails;
 import games.strategy.triplea.delegate.data.InfluenceOption;
 import games.strategy.triplea.delegate.data.RecruitmentOption;
@@ -1044,6 +1045,105 @@ public class TripleAPlayer extends AbstractBasePlayer {
                             == JOptionPane.YES_OPTION))
         .result
         .orElse(false);
+  }
+
+  @Override
+  public @Nullable FactoryMoveOption chooseFactoryMove(
+      final GamePlayer nation, final String question, final List<FactoryMoveOption> options) {
+    if (options.isEmpty() || getPlayerBridge().isGameOver()) {
+      return null;
+    }
+    final String title = "Special ability: " + nation.getName().replace('_', ' ');
+    return Interruptibles.awaitResult(
+            () ->
+                SwingAction.invokeAndWaitResult(
+                    () -> {
+                      // first the factory, then where it goes
+                      final Map<String, List<FactoryMoveOption>> byFactory = new LinkedHashMap<>();
+                      for (final FactoryMoveOption o : options) {
+                        byFactory.computeIfAbsent(o.factoryLabel(), k -> new ArrayList<>()).add(o);
+                      }
+                      final String[] factories = byFactory.keySet().toArray(new String[0]);
+                      final Object factory =
+                          JOptionPane.showInputDialog(
+                              ui,
+                              question + " (Cancel: move none)",
+                              title,
+                              JOptionPane.QUESTION_MESSAGE,
+                              null,
+                              factories,
+                              factories[0]);
+                      if (!(factory instanceof String key)) {
+                        return null;
+                      }
+                      final List<FactoryMoveOption> to = byFactory.get(key);
+                      final String[] labels =
+                          to.stream()
+                              .map(FactoryMoveOption::destinationLabel)
+                              .toArray(String[]::new);
+                      final Object where =
+                          JOptionPane.showInputDialog(
+                              ui,
+                              "Where does the " + key + " go? (Cancel: move none)",
+                              title,
+                              JOptionPane.QUESTION_MESSAGE,
+                              null,
+                              labels,
+                              labels[0]);
+                      if (where == null) {
+                        return null;
+                      }
+                      final int i = List.of(labels).indexOf(where);
+                      return i < 0 ? null : to.get(i);
+                    }))
+        .result
+        .orElse(null);
+  }
+
+  @Override
+  public Collection<Unit> chooseFacilitiesToDestroy(
+      final GamePlayer nation, final String question, final Map<Territory, List<Unit>> facilities) {
+    if (facilities.isEmpty() || getPlayerBridge().isGameOver()) {
+      return List.of();
+    }
+    final String title = "Special ability: " + nation.getName().replace('_', ' ');
+    return Interruptibles.awaitResult(
+            () ->
+                SwingAction.invokeAndWaitResult(
+                    () -> {
+                      final JPanel panel = new JPanel();
+                      panel.setLayout(
+                          new javax.swing.BoxLayout(panel, javax.swing.BoxLayout.Y_AXIS));
+                      panel.add(new JLabel(question));
+                      final Map<JCheckBox, Unit> boxes = new LinkedHashMap<>();
+                      for (final Map.Entry<Territory, List<Unit>> e : facilities.entrySet()) {
+                        for (final Unit u : e.getValue()) {
+                          final JCheckBox box =
+                              new JCheckBox(
+                                  u.getType().getName().replace('_', ' ')
+                                      + " in "
+                                      + e.getKey().getName());
+                          boxes.put(box, u);
+                          panel.add(box);
+                        }
+                      }
+                      final int answer =
+                          JOptionPane.showConfirmDialog(
+                              ui,
+                              new javax.swing.JScrollPane(panel),
+                              title,
+                              JOptionPane.OK_CANCEL_OPTION,
+                              JOptionPane.QUESTION_MESSAGE);
+                      if (answer != JOptionPane.OK_OPTION) {
+                        return List.<Unit>of();
+                      }
+                      return boxes.entrySet().stream()
+                          .filter(e -> e.getKey().isSelected())
+                          .map(Map.Entry::getValue)
+                          .toList();
+                    }))
+        .result
+        .orElse(List.of());
   }
 
   /** One of {@code options}; for units, with the land zone each unit goes to. */
