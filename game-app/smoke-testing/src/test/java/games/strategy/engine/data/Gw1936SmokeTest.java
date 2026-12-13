@@ -32,6 +32,7 @@ import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.ai.pro.ProAi;
 import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
+import games.strategy.triplea.ai.pro.util.ProAbilities;
 import games.strategy.triplea.ai.pro.util.ProAirPatrol;
 import games.strategy.triplea.ai.pro.util.ProCivilWar;
 import games.strategy.triplea.ai.pro.util.ProConvoyRaids;
@@ -73,6 +74,7 @@ import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.Alignment;
 import games.strategy.triplea.delegate.Barbarossa;
+import games.strategy.triplea.delegate.Blitzkrieg;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.Campaign;
@@ -418,6 +420,24 @@ class Gw1936SmokeTest {
             .count(),
         lines.stream().filter(s -> s.contains(" IPP of its value to strategic bombing")).toList(),
         lines.stream().filter(s -> s.contains(" destroys the city of ")).toList());
+    // rule 15.1: the history nodes of Blitzkrieg (its use, the second sequence's steps), with the
+    // number of entries under each
+    log.info(
+        "GW1936 summary: blitzkrieg: {}",
+        Collections.list(
+                ((DefaultMutableTreeNode) data.getHistory().getRoot()).depthFirstEnumeration())
+            .stream()
+            .map(DefaultMutableTreeNode.class::cast)
+            .filter(n -> n.toString().contains("Blitzkrieg"))
+            .map(
+                n ->
+                    n
+                        + " ("
+                        + n.getLeafCount()
+                        + ", "
+                        + n.getPath()[Math.min(1, n.getLevel())]
+                        + ")")
+            .toList());
   }
 
   /** Stage payments made (rule 8.3): the purchase step's "... becomes ..." lines. */
@@ -9642,6 +9662,152 @@ class Gw1936SmokeTest {
     final List<Unit> ruins = create(data, berlin, germany, "city_destroyed", 1);
     assertThat(ai.whatShouldBomberBomb(berlin, List.of(ruins.get(0), factory), strategic))
         .isSameAs(factory);
+  }
+
+  /**
+   * Blitzkrieg (rule 15.1): decided at the start of Germany's first Combat Movement, before July
+   * 1941, once; a second sequence of steps after the Non-combat Movement, skipped otherwise; in it
+   * no ships, no sea routes and no passing the land zones just captured; rail only in the second
+   * Non-combat Movement, for units that moved in neither sequence; no city penalty that turn.
+   */
+  @Test
+  void blitzkriegGivesGermanyASecondSequence() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    Assumptions.assumeTrue(Abilities.inUse(data), "the full map only");
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = player(germany, "France");
+    final List<GameStep> steps = new ArrayList<>();
+    data.getSequence()
+        .forEach(
+            s -> {
+              if (germany.equals(s.getPlayerId())) {
+                steps.add(s);
+              }
+            });
+    final List<String> names = steps.stream().map(GameStep::getName).toList();
+    assertThat(
+            names.subList(names.indexOf("germanyNonCombatMove"), names.indexOf("germanyPlace") + 1))
+        .containsExactly(
+            "germanyNonCombatMove",
+            "germanyBlitzkriegCombatMove",
+            "germanyBlitzkriegBattle",
+            "germanyBlitzkriegNonCombatMove",
+            "germanyPlace");
+    final GameStep second = steps.get(names.indexOf("germanyBlitzkriegCombatMove"));
+    assertThat(Blitzkrieg.skips(data, second)).isTrue();
+    assertThat(Blitzkrieg.skips(data, steps.get(names.indexOf("germanyCombatMove")))).isFalse();
+    data.getSequence().setRoundAndStep(10, "Combat Move", germany);
+    assertThat(Blitzkrieg.available(data, germany)).isTrue();
+    data.getSequence().setRoundAndStep(11, "Combat Move", germany);
+    assertThat(Blitzkrieg.available(data, germany)).as("not from July 1941").isFalse();
+
+    // the AI uses it at war with a Major Power next to its land units
+    assertThat(ProAbilities.useAbility(germany, Blitzkrieg.KIND)).isFalse();
+    declareWar(data, germany, france);
+    assertThat(ProAbilities.useAbility(germany, Blitzkrieg.KIND)).isTrue();
+    assertThat(ProAbilities.useAbility(germany, "kamikaze")).isFalse();
+
+    final Comparator<Territory> byName = Comparator.comparing(Territory::getName);
+    final Territory from =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.getOwner().equals(germany))
+            .filter(
+                t ->
+                    data.getMap().getNeighbors(t).stream()
+                        .anyMatch(n -> !n.isWater() && n.getOwner().equals(france)))
+            .min(byName)
+            .orElseThrow();
+    final Territory target =
+        data.getMap().getNeighbors(from).stream()
+            .filter(n -> !n.isWater() && n.getOwner().equals(france))
+            .min(byName)
+            .orElseThrow();
+    final Territory beyond =
+        data.getMap().getNeighbors(target).stream()
+            .filter(n -> !n.isWater() && !n.equals(from))
+            .min(byName)
+            .orElseThrow();
+    final Territory coast =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && t.getOwner().equals(germany))
+            .filter(t -> data.getMap().getNeighbors(t).stream().anyMatch(Territory::isWater))
+            .min(byName)
+            .orElseThrow();
+    final Territory sea =
+        data.getMap().getNeighbors(coast).stream()
+            .filter(Territory::isWater)
+            .min(byName)
+            .orElseThrow();
+    data.performChange(ChangeFactory.removeUnits(target, List.copyOf(target.getUnits())));
+    final List<Unit> infantry = create(data, from, germany, "infantry", 1);
+    final List<Unit> armor = create(data, from, germany, "medium_armor", 1);
+    final List<Unit> resting = create(data, from, germany, "infantry", 1);
+    final List<Unit> coastal = create(data, coast, germany, "infantry", 1);
+    final Unit destroyer = create(data, sea, germany, "destroyer", 1).get(0);
+    final Territory paris = territory(data, "Paris");
+    final List<Unit> parisians = create(data, paris, france, "infantry", 1);
+    assertThat(TerritoryEffectHelper.getEffects(paris))
+        .extracting(TerritoryEffect::getName)
+        .contains("city");
+
+    // Germany decides at the start of its first Combat Movement
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    final Player remote = remote(bridge);
+    when(remote.useAbility(any(), anyString(), anyString())).thenReturn(true);
+    final MoveDelegate moves = (MoveDelegate) data.getMoveDelegate();
+    moves.setDelegateBridgeAndPlayer(bridge);
+    data.getSequence().setRoundAndStep(4, "Combat Move", germany);
+    moves.start();
+    verify(remote).useAbility(eq(germany), eq(Blitzkrieg.KIND), anyString());
+    assertThat(Blitzkrieg.usedThisTurn(data, germany)).isTrue();
+    assertThat(Blitzkrieg.available(data, germany)).as("once per game").isFalse();
+    assertThat(Blitzkrieg.skips(data, second)).isFalse();
+    // no city penalty for its attacking vehicles that turn
+    assertThat(strengthAgainst(data, armor, parisians, paris, true, armor.get(0))).isEqualTo(6);
+
+    // the first sequence captures the land zone next door
+    assertThat(moves.performMove(new MoveDescription(infantry, new Route(from, target)))).isEmpty();
+    assertThat(AbstractMoveDelegate.getBattleTracker(data).wasConquered(target)).isTrue();
+    moves.end();
+    data.getSequence().setRoundAndStep(4, "Non Combat Move", germany);
+    moves.start();
+    assertThat(StrategicRail.canMoveByRail(resting.get(0), germany))
+        .as("no rail in the first non-combat movement")
+        .isFalse();
+    moves.end();
+    assertThat(infantry.get(0).isMovedEarlier()).isTrue();
+    assertThat(infantry.get(0).getAlreadyMoved()).isZero();
+    assertThat(resting.get(0).isMovedEarlier()).isFalse();
+
+    // the second sequence: ships stay, land units do not go by sea or through the zone captured
+    data.getSequence().setRoundAndStep(4, "Blitzkrieg Combat Move", germany);
+    moves.start();
+    assertThat(Matches.unitHasMovementLeft().test(destroyer)).isFalse();
+    assertThat(Matches.unitHasMovementLeft().test(armor.get(0))).isTrue();
+    assertThat(Blitzkrieg.closedToLandPassage(germany, target)).isTrue();
+    assertThat(Blitzkrieg.closedToLandPassage(germany, from)).isFalse();
+    assertThat(moves.performMove(new MoveDescription(armor, new Route(from, target, beyond))))
+        .hasValueSatisfying(e -> assertThat(e).contains("just captured"));
+    assertThat(moves.performMove(new MoveDescription(coastal, new Route(coast, sea))))
+        .hasValueSatisfying(e -> assertThat(e).contains("by sea"));
+    assertThat(strengthAgainst(data, armor, parisians, paris, true, armor.get(0))).isEqualTo(6);
+    moves.end();
+    data.getSequence().setRoundAndStep(4, "Blitzkrieg Non Combat Move", germany);
+    moves.start();
+    if (StrategicRail.inUse(data)) {
+      assertThat(StrategicRail.canMoveByRail(infantry.get(0), germany))
+          .as("moved in the first sequence")
+          .isFalse();
+      assertThat(StrategicRail.canMoveByRail(resting.get(0), germany)).isTrue();
+    }
+    moves.end();
+    assertThat(infantry.get(0).isMovedEarlier()).isFalse();
+
+    // the next Player Turn: no second sequence, the city penalty again
+    data.getSequence().setRoundAndStep(5, "Combat Move", germany);
+    assertThat(Blitzkrieg.skips(data, second)).isTrue();
+    assertThat(Blitzkrieg.closedToLandPassage(germany, target)).isFalse();
+    assertThat(strengthAgainst(data, armor, parisians, paris, true, armor.get(0))).isEqualTo(4);
   }
 
   private static int strengthAgainst(

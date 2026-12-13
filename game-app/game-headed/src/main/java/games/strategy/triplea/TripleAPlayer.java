@@ -1025,6 +1025,27 @@ public class TripleAPlayer extends AbstractBasePlayer {
         .orElse(-1);
   }
 
+  @Override
+  public boolean useAbility(final GamePlayer nation, final String kind, final String question) {
+    if (getPlayerBridge().isGameOver()) {
+      return false;
+    }
+    final String title = "Special ability: " + nation.getName().replace('_', ' ');
+    return Interruptibles.awaitResult(
+            () ->
+                SwingAction.invokeAndWaitResult(
+                    () ->
+                        JOptionPane.showConfirmDialog(
+                                ui,
+                                question,
+                                title,
+                                JOptionPane.YES_NO_OPTION,
+                                JOptionPane.QUESTION_MESSAGE)
+                            == JOptionPane.YES_OPTION))
+        .result
+        .orElse(false);
+  }
+
   /** One of {@code options}; for units, with the land zone each unit goes to. */
   private @Nullable RecruitmentOption chooseUnitsOption(
       final String title, final String question, final List<RecruitmentOption> options) {

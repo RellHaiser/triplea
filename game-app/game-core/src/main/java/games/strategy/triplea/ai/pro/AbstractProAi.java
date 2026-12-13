@@ -44,6 +44,7 @@ import games.strategy.triplea.ai.pro.util.ProTransportUtils;
 import games.strategy.triplea.ai.pro.util.ProTreaties;
 import games.strategy.triplea.ai.pro.util.ProWarByMove;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
+import games.strategy.triplea.delegate.Blitzkrieg;
 import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.InPort;
@@ -374,6 +375,10 @@ public abstract class AbstractProAi extends AbstractAi {
       final int nextStepIndex = sequence.getStepIndex() + 1;
       final List<GameStep> gameSteps = getGameStepsForPlayer(dataCopy, playerCopy, nextStepIndex);
       for (final GameStep step : gameSteps) {
+        // the second sequence of a Blitzkrieg turn (decided later, at the combat move)
+        if (Blitzkrieg.skips(dataCopy, step)) {
+          continue;
+        }
         sequence.setRoundAndStep(sequence.getRound(), step.getDisplayName(), step.getPlayerId());
         final String stepName = step.getName();
         ProLogger.info("Simulating phase: " + stepName);

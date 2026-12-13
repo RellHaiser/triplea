@@ -129,12 +129,14 @@ public final class StrategicRail {
 
   /**
    * Whether a unit may move by rail now: the player's land or air unit that can move, not carried,
-   * not moved this turn.
+   * not moved this turn (in either sequence of a Blitzkrieg turn, and not in its first, rule 15.1).
    */
   public static boolean canMoveByRail(final Unit unit, final GamePlayer player) {
     return !Matches.unitIsSea().test(unit)
         && unit.getTransportedBy() == null
         && unit.getAlreadyMoved().signum() == 0
+        && !unit.isMovedEarlier()
+        && !Blitzkrieg.holdsRail(player.getData(), player)
         && NationFall.onlyInto(player.getData(), unit).isEmpty()
         && unit.getMaxMovementAllowed() > 0
         && !unit.getWasInCombat()

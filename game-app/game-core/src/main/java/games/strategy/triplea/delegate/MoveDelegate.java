@@ -78,8 +78,11 @@ public class MoveDelegate extends AbstractMoveDelegate {
     final GameData data = getData();
     if (needToInitialize) {
       // a continuing move is part of the same turn's combat
+      // and so is the second sequence of a Blitzkrieg turn
       final boolean combatMove =
-          GameStepPropertiesHelper.isCombatMove(data) && !Screening.isContinuingMove(data);
+          GameStepPropertiesHelper.isCombatMove(data)
+              && !Screening.isContinuingMove(data)
+              && !Blitzkrieg.isSecondSequence(data);
       if (combatMove) {
         // a new Player Turn
         narrowCrossingsUsed = new HashMap<>();
@@ -212,6 +215,12 @@ public class MoveDelegate extends AbstractMoveDelegate {
       if (GameStepPropertiesHelper.isResetUnitStateAtStart(data)) {
         resetUnitStateAndDelegateState();
       }
+      // rule 15.1: Blitzkrieg is decided at the start of the first Combat Movement
+      if (combatMove) {
+        Blitzkrieg.atCombatMoveStart(bridge, player);
+      } else if (Blitzkrieg.isSecondSequence(data) && GameStepPropertiesHelper.isCombatMove(data)) {
+        Blitzkrieg.startSecondSequence(bridge, player);
+      }
       needToInitialize = false;
     }
     if (needToScreen && Screening.isContinuingMove(data)) {
@@ -284,7 +293,9 @@ public class MoveDelegate extends AbstractMoveDelegate {
 
     // ships that stayed beside a dockyard or shipyard all turn are repaired, while this turn's
     // moves are still known (e.g. Global War 1936 rule 12.2)
-    if (GameStepPropertiesHelper.isNonCombatMove(data, true) && ShipRepairs.inUse(data)) {
+    if (GameStepPropertiesHelper.isNonCombatMove(data, true)
+        && ShipRepairs.inUse(data)
+        && !Blitzkrieg.isSecondSequence(data)) {
       ShipRepairs.repair(bridge, bridge.getGamePlayer());
     }
     // rule 10.10.1: units still in land zones given away leave
@@ -304,7 +315,13 @@ public class MoveDelegate extends AbstractMoveDelegate {
     // middle of the round,
     // while loading.
     if (GameStepPropertiesHelper.isResetUnitStateAtEnd(data)) {
+      // rule 15.1: the units that moved in the first sequence of a Blitzkrieg turn stay marked
+      final List<Unit> movedEarlier =
+          GameStepPropertiesHelper.isNonCombatMove(data, true)
+              ? Blitzkrieg.firstSequenceMovers(data, player)
+              : List.of();
       resetUnitStateAndDelegateState();
+      Blitzkrieg.markMovedEarlier(bridge, movedEarlier);
     } else {
 
       // Only air units can move during both CM and NCM in the same turn so moved units are set to
@@ -420,6 +437,9 @@ public class MoveDelegate extends AbstractMoveDelegate {
       }
       if (unit.getWasInCombat()) {
         change.add(ChangeFactory.unitPropertyChange(unit, false, Unit.PropertyName.WAS_IN_COMBAT));
+      }
+      if (unit.isMovedEarlier()) {
+        change.add(ChangeFactory.unitPropertyChange(unit, false, Unit.PropertyName.MOVED_EARLIER));
       }
       // with Maritime Air Patrols they surface at the end of the turn
       if (unit.getSubmerged() && !airPatrols) {

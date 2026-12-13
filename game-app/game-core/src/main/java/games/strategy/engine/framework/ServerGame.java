@@ -40,6 +40,7 @@ import games.strategy.engine.random.RandomStats;
 import games.strategy.net.INode;
 import games.strategy.net.Messengers;
 import games.strategy.net.websocket.ClientNetworkBridge;
+import games.strategy.triplea.delegate.Blitzkrieg;
 import games.strategy.triplea.delegate.Control;
 import games.strategy.triplea.delegate.DiceRoll;
 import games.strategy.triplea.delegate.EditDelegate;
@@ -445,7 +446,9 @@ public class ServerGame extends AbstractGame {
   }
 
   private void runStep(final boolean stepIsRestoredFromSavedGame) {
-    if (getCurrentStep().hasReachedMaxRunCount() || Control.skips(gameData, getCurrentStep())) {
+    if (getCurrentStep().hasReachedMaxRunCount()
+        || Control.skips(gameData, getCurrentStep())
+        || Blitzkrieg.skips(gameData, getCurrentStep())) {
       gameData.getSequence().next();
       return;
     }

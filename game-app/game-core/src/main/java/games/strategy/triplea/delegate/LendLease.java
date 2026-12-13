@@ -792,7 +792,8 @@ public final class LendLease {
       for (final Unit u : t.getUnits()) {
         if (u.isOwnedBy(player)
             && pa.getAirDeliveryUnits().contains(u.getType().getName())
-            && u.getAlreadyMoved().signum() == 0) {
+            && u.getAlreadyMoved().signum() == 0
+            && !u.isMovedEarlier()) {
           ready.add(u.getId().toString());
         }
       }

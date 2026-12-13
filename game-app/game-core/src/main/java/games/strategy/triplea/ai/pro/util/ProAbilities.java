@@ -6,8 +6,10 @@ import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
 import games.strategy.triplea.ai.pro.data.ProTerritory;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
+import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.delegate.Abilities;
 import games.strategy.triplea.delegate.Barbarossa;
+import games.strategy.triplea.delegate.Blitzkrieg;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PairedAttacks;
 import java.util.ArrayList;
@@ -22,11 +24,42 @@ import java.util.Set;
  * combat moves are made, units that attack only paired ({@link PairedAttacks}) are at most as many
  * as the other land units in each attack, and a nation limited by Operation Barbarossa ({@link
  * Barbarossa}) keeps only its most valued attacks on the limited zones. Slow Mobilization is in
- * {@link ProMatches}' land moves.
+ * {@link ProMatches}' land moves, and so is Blitzkrieg's ({@link Blitzkrieg}) closing of the land
+ * zones just captured.
  */
 public final class ProAbilities {
 
   private ProAbilities() {}
+
+  /**
+   * Whether the AI uses its special ability of {@code kind} now. Blitzkrieg (rule 15.1): when a
+   * Major Power it is at war with possesses a land zone next to one where it has land units.
+   */
+  public static boolean useAbility(final GamePlayer nation, final String kind) {
+    if (!Blitzkrieg.KIND.equals(kind)) {
+      return false;
+    }
+    final GameData data = nation.getData();
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (t.isWater()
+          || !t.anyUnitsMatch(
+              Matches.unitIsOwnedBy(nation)
+                  .and(Matches.unitIsLand())
+                  .and(Matches.unitIsNotInfrastructure()))) {
+        continue;
+      }
+      for (final Territory n : data.getMap().getNeighbors(t)) {
+        final PlayerAttachment pa = n.isWater() ? null : PlayerAttachment.get(n.getOwner());
+        if (pa != null
+            && pa.isMajorPower()
+            && data.getRelationshipTracker().isAtWar(nation, n.getOwner())) {
+          ProLogger.info(nation.getName() + " uses Blitzkrieg: an Enemy Major Power next to " + t);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   /** Trims the planned attacks; {@code prioritized} is in the AI's order of preference. */
   public static void trimAttacks(

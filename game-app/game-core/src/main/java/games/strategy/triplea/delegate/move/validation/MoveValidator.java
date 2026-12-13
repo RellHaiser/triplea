@@ -24,6 +24,7 @@ import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.Barbarossa;
+import games.strategy.triplea.delegate.Blitzkrieg;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.DestroyerTransports;
@@ -173,6 +174,10 @@ public class MoveValidator {
       if (limit == null) {
         // Destroyer Transports (Global War 1936 rule 15.4): movement while carrying, unloading
         limit = DestroyerTransports.moveError(player, move.getUnits(), move.getRoute());
+      }
+      if (limit == null) {
+        // Blitzkrieg (Global War 1936 rule 15.1): no sea routes, no passing just captured zones
+        limit = Blitzkrieg.moveError(data, player, move.getUnits(), move.getRoute());
       }
       if (limit == null && !isNonCombat) {
         // national special abilities (chapter 15)

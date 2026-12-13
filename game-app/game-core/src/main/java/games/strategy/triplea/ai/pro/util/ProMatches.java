@@ -14,6 +14,7 @@ import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.RulesAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.AirPatrol;
+import games.strategy.triplea.delegate.Blitzkrieg;
 import games.strategy.triplea.delegate.Declarations;
 import games.strategy.triplea.delegate.DestroyerTransports;
 import games.strategy.triplea.delegate.InPort;
@@ -211,12 +212,15 @@ public final class ProMatches {
         return territoryCanMoveSpecificLandUnit(player, isCombatMove, u)
             .and(alliedOrBlitzableMatch)
             .and(not(enemyTerritories::contains))
+            .and(not(z -> Blitzkrieg.closedToLandPassage(player, z)))
             .test(t);
       }
+      // Blitzkrieg (Global War 1936 rule 15.1): not through the land zones just captured
       return territoryCanMoveSpecificLandUnit(player, isCombatMove, u)
           .and(Matches.isTerritoryAllied(player))
           .and(Matches.territoryHasNoEnemyUnits(player))
           .and(not(enemyTerritories::contains))
+          .and(not(z -> Blitzkrieg.closedToLandPassage(player, z)))
           .test(t);
     };
   }

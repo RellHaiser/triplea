@@ -281,6 +281,13 @@ public interface Player extends IRemote {
   int chooseObjectiveTechnology(GamePlayer nation, String question, List<String> technologies);
 
   /**
+   * Global War 1936 chapter 15: whether {@code nation} uses its special ability of {@code kind} now
+   * (rule 15.1, "blitzkrieg").
+   */
+  @RemoteActionCode(40)
+  boolean useAbility(GamePlayer nation, String kind, String question);
+
+  /**
    * Global War 1936 rules 4.10, 15.1: a land zone for a civil war's volunteers or Condor Legion,
    * one of {@code options}.
    *

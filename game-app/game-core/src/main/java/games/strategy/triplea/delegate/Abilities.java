@@ -31,6 +31,8 @@ import lombok.experimental.UtilityClass;
  *       Destroyer Transports).
  *   <li>"kamikaze" ({@link Kamikaze}): Japan's kamikaze attacks (rule 15.4).
  *   <li>"surpriseAttack" ({@link SurpriseAttack}): Japan's Surprise Attack (rule 15.4).
+ *   <li>"blitzkrieg" ({@link Blitzkrieg}): Germany's second sequence of moves and combat (rule
+ *       15.1).
  * </ul>
  *
  * <p>Japan's Dug in Defense (rule 15.4) is a territory effect (TerritoryEffectAttachment
@@ -50,7 +52,8 @@ public final class Abilities {
           "slowMobilization",
           "shipTransport",
           "kamikaze",
-          "surpriseAttack");
+          "surpriseAttack",
+          "blitzkrieg");
 
   /** One special ability of a nation. */
   public record Ability(GamePlayer nation, Map<String, String> fields) {

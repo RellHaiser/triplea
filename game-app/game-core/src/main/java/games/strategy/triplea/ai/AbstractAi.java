@@ -10,6 +10,7 @@ import games.strategy.engine.data.Unit;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.UnitUtils;
+import games.strategy.triplea.ai.pro.util.ProAbilities;
 import games.strategy.triplea.ai.pro.util.ProCivilWar;
 import games.strategy.triplea.ai.pro.util.ProFall;
 import games.strategy.triplea.ai.pro.util.ProInfluence;
@@ -449,6 +450,12 @@ public abstract class AbstractAi extends AbstractBasePlayer {
   public int chooseObjectiveTechnology(
       final GamePlayer nation, final String question, final List<String> technologies) {
     return ProStagedTechUtils.pickFreeStage(nation.getData(), nation, technologies);
+  }
+
+  /** Chapter 15: see {@link ProAbilities#useAbility}. */
+  @Override
+  public boolean useAbility(final GamePlayer nation, final String kind, final String question) {
+    return ProAbilities.useAbility(nation, kind);
   }
 
   /** Rules 15.2, 15.4: see {@link ProInfluence}. */

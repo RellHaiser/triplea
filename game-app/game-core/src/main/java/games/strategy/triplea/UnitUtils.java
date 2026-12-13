@@ -265,6 +265,10 @@ public class UnitUtils {
           ChangeFactory.unitPropertyChange(
               receivingUnit, unitGivingAttributes.getContinuing(), Unit.PropertyName.CONTINUING));
     }
+    if (unitGivingAttributes.isMovedEarlier()) {
+      unitChange.add(
+          ChangeFactory.unitPropertyChange(receivingUnit, true, Unit.PropertyName.MOVED_EARLIER));
+    }
     if (unitGivingAttributes.getRaider() > 0) {
       unitChange.add(
           ChangeFactory.unitPropertyChange(

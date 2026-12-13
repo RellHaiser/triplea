@@ -6,6 +6,7 @@ import games.strategy.engine.data.Unit;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.delegate.AirPatrol;
 import games.strategy.triplea.delegate.Barbarossa;
+import games.strategy.triplea.delegate.Blitzkrieg;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.delegate.TransportTracker;
 import games.strategy.triplea.delegate.battle.BattleState;
@@ -208,9 +209,11 @@ class MainOffenseCombatValue implements CombatValue {
     @Override
     public StrengthValue getStrength(final Unit unit) {
       final UnitAttachment ua = unit.getUnitAttachment();
+      // Blitzkrieg (Global War 1936 rule 15.1): no city penalty for the attackers that turn
       final Collection<TerritoryEffect> territoryEffects =
           TerritoryEffectHelper.withBorderEffects(
-              this.territoryEffects, List.of(borderEffects.getOrDefault(unit, List.of())));
+              Blitzkrieg.attackEffects(unit, this.territoryEffects),
+              List.of(borderEffects.getOrDefault(unit, List.of())));
       final int patrolBonus = AirPatrol.attackBonus(unit, enemyUnits);
       final int firstWaveBonus =
           ua.getFirstWaveAttackBonus() != 0

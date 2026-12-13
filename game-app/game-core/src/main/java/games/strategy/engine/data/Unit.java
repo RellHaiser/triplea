@@ -74,6 +74,7 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
     RAIDED_CONVOY("raidedConvoy"),
     PATROL("patrol"),
     CONTINUING("continuing"),
+    MOVED_EARLIER("movedEarlier"),
     ;
 
     private final String value;
@@ -179,6 +180,8 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
   @Getter private int patrol = 0;
   // this unit is or was in a continuing force this turn (Screening), 0 if not
   @Getter private int continuing = 0;
+  // this unit moved in an earlier sequence of moves this Player Turn (Blitzkrieg)
+  @Getter private boolean movedEarlier = false;
 
   /**
    * Replaces where new units get their ids; null restores random ids. Ids decide the iteration
@@ -418,6 +421,8 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
                         case PATROL -> MutableProperty.ofSimple(this::setPatrol, this::getPatrol);
                         case CONTINUING ->
                             MutableProperty.ofSimple(this::setContinuing, this::getContinuing);
+                        case MOVED_EARLIER ->
+                            MutableProperty.ofSimple(this::setMovedEarlier, this::isMovedEarlier);
                       });
     };
   }
@@ -569,6 +574,10 @@ public class Unit extends GameDataComponent implements DynamicallyModifiable {
 
   private void setContinuing(final int value) {
     continuing = value;
+  }
+
+  private void setMovedEarlier(final boolean value) {
+    movedEarlier = value;
   }
 
   private void setProductionLimit(final int value) {
