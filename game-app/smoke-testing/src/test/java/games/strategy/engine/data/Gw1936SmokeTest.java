@@ -220,8 +220,9 @@ import org.triplea.util.Tuple;
  *   ./gradlew :smoke-testing:test --tests games.strategy.engine.data.Gw1936SmokeTest
  * </pre>
  *
- * <p>Optional {@code GW1936_ROUNDS} sets how many all-AI rounds to play (default 3); {@code
- * GW1936_AI=beta} plays them with the Hard Beta AI.
+ * <p>Optional {@code GW1936_ROUNDS} sets how many all-AI rounds to play (default 3; the game may
+ * end sooner by the game end roll); {@code GW1936_AI=beta} plays them with the Hard Beta AI; {@code
+ * GW1936_REPORT} names a file for the playtest report ({@link Gw1936Playtest}).
  */
 @Slf4j
 @EnabledIfEnvironmentVariable(named = "GW1936_XML", matches = ".+")
@@ -283,20 +284,49 @@ class Gw1936SmokeTest {
 
   @Test
   void allAiGameRunsWithoutErrors() {
+    playAllAiGame(xml, rounds, System.getenv("GW1936_REPORT"));
+  }
+
+  /**
+   * Plays an all-AI game of {@code xml} for {@code rounds} rounds, or until the game end roll ends
+   * it, logs the summary and writes the playtest report to {@code report} (if not blank). Used by
+   * {@link #allAiGameRunsWithoutErrors} and the milestone 8 playtests ({@link Gw1936Playtests}).
+   */
+  static void playAllAiGame(final Path xml, final int rounds, final String report) {
     final ServerGame game =
         GameTestUtils.setUpGameWithAis(
             xml, "beta".equals(System.getenv("GW1936_AI")) ? hardBeta() : PlayerTypes.PRO_AI);
     game.setStopGameOnDelegateExecutionStop(true);
+    // the game end roll ends the game through signalGameOver, which reads the client settings
+    ClientSetting.setPreferences(new MemoryPreferences());
+    final GameData data = game.getData();
+    final Gw1936Playtest playtest = new Gw1936Playtest(data);
     try {
-      while (!game.isGameOver() && game.getData().getSequence().getRound() <= rounds) {
+      while (!game.isGameOver()
+          && !data.getEndRoundDelegate().isGameOver()
+          && data.getSequence().getRound() <= rounds) {
+        final GameStep step = data.getSequence().getStep();
+        final int round = data.getSequence().getRound();
+        final long started = System.nanoTime();
         game.runNextStep();
+        playtest.step(step, System.nanoTime() - started, round);
       }
+      final boolean over = game.isGameOver() || data.getEndRoundDelegate().isGameOver();
       log.info(
           "GW1936 all-AI game reached round {} (game over: {})",
-          game.getData().getSequence().getRound(),
-          game.isGameOver());
-      logSummary(game.getData());
-      assertThat(game.getData().getSequence().getRound()).isGreaterThan(rounds);
+          data.getSequence().getRound(),
+          over);
+      logSummary(data);
+      playtest.write(
+          report,
+          over,
+          (over ? "The game ended by the game end roll. " : "")
+              + "Victory points: "
+              + VictoryPoints.byAlliance(data)
+              + ".");
+      if (!over) {
+        assertThat(data.getSequence().getRound()).isGreaterThan(rounds);
+      }
       assertThat(stagePayments(game.getData()))
           .as("the AIs pay for their starting build queues")
           .isPositive();

@@ -1,0 +1,270 @@
+package games.strategy.engine.data;
+
+import games.strategy.triplea.Constants;
+import games.strategy.triplea.attachments.PlayerAttachment;
+import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.delegate.Objectives;
+import games.strategy.triplea.delegate.VictoryPoints;
+import games.strategy.triplea.util.TuvCostsCalculator;
+import games.strategy.triplea.util.TuvUtils;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * The milestone 8 playtest report of an all-AI game: a row per round and nation (the nations that
+ * buy units), the wars begun and the surrenders by round, and history's dates beside the game's.
+ * {@link #step} is called around every step the game runs; {@link #report} gives the Markdown.
+ */
+@Slf4j
+final class Gw1936Playtest {
+  /** History's dates, as rounds (round 1 is July 1936, two rounds a year). */
+  private static final List<String[]> HISTORY =
+      List.of(
+          new String[] {"Japan at war with KMT", "3", "July 1937"},
+          new String[] {"Germany at war with Poland", "7", "September 1939"},
+          new String[] {"France surrenders", "8", "June 1940"},
+          new String[] {"Germany at war with USSR", "10", "June 1941"},
+          new String[] {"Japan at war with USA", "11", "December 1941"},
+          new String[] {"Germany at war with USA", "11", "December 1941"},
+          new String[] {"Italy at war with Great_Britain", "8", "June 1940"});
+
+  private final GameData data;
+  private final List<GamePlayer> nations;
+  private final Map<GamePlayer, Long> nanos = new LinkedHashMap<>();
+  // IPP left unspent after each nation's Place Units step, before income is collected
+  private final Map<GamePlayer, Integer> left = new LinkedHashMap<>();
+  private final Map<String, Integer> firstRound = new LinkedHashMap<>();
+  private final Map<Integer, List<String>> events = new TreeMap<>();
+  private final List<String> rows = new ArrayList<>();
+  private final List<String> allianceRows = new ArrayList<>();
+  private final long start = System.nanoTime();
+
+  Gw1936Playtest(final GameData data) {
+    this.data = data;
+    this.nations =
+        data.getPlayerList().getPlayers().stream()
+            .filter(
+                p ->
+                    p.getProductionFrontier() != null
+                        && !p.getProductionFrontier().getRules().isEmpty())
+            .toList();
+    // wars and surrenders already in place at the start are not "begun"
+    noteChanges(0);
+  }
+
+  /** {@code step} has run in {@code elapsed} ns; at the end of a round, a row per nation. */
+  void step(final GameStep step, final long elapsed, final int roundBefore) {
+    final GamePlayer player = step.getPlayerId();
+    if (player != null && !player.isNull()) {
+      nanos.merge(player, elapsed, Long::sum);
+      if (step.getName().endsWith("Place")) {
+        left.put(player, player.getResources().getQuantity(Constants.PUS));
+      }
+    }
+    if (data.getSequence().getRound() != roundBefore) {
+      endOfRound(roundBefore);
+    }
+  }
+
+  private void endOfRound(final int round) {
+    final var costs = new TuvCostsCalculator();
+    final StringBuilder line = new StringBuilder();
+    for (final GamePlayer p : nations) {
+      final List<Territory> land =
+          data.getMap().getTerritories().stream()
+              .filter(t -> !t.isWater() && t.isOwnedBy(p))
+              .toList();
+      final int production =
+          land.stream()
+              .map(TerritoryAttachment::get)
+              .flatMap(Optional::stream)
+              .mapToInt(TerritoryAttachment::getProduction)
+              .sum();
+      final List<Unit> units =
+          data.getMap().getTerritories().stream()
+              .flatMap(t -> t.getUnitCollection().getUnits().stream())
+              .filter(u -> u.isOwnedBy(p))
+              .toList();
+      final int tuv = TuvUtils.getTuv(units, costs.getCostsForTuv(p));
+      final String wars =
+          nations.stream()
+              .filter(o -> !o.equals(p) && p.isAtWar(o))
+              .map(Gw1936Playtest::shortName)
+              .collect(Collectors.joining(" "));
+      final long met = Objectives.of(p).stream().filter(Objectives::isMet).count();
+      final double seconds = nanos.getOrDefault(p, 0L) / 1e9;
+      rows.add(
+          String.format(
+              "| %d | %s | %s | %d | %d | %d | %s | %d | %d | %d | %d | %.0f | %s |",
+              round,
+              date(round),
+              p.getName(),
+              land.size(),
+              production,
+              p.getResources().getQuantity(Constants.PUS),
+              left.containsKey(p) ? String.valueOf(left.get(p)) : "-",
+              units.size(),
+              tuv,
+              VictoryPoints.of(data, p),
+              met,
+              seconds,
+              wars.isEmpty() ? "-" : wars));
+      line.append(
+          String.format(
+              " %s %d/%d/%d", shortName(p), land.size(), production, VictoryPoints.of(data, p)));
+    }
+    final Map<String, Integer> points = VictoryPoints.byAlliance(data);
+    allianceRows.add(
+        String.format(
+            "| %d | %s | %s |",
+            round,
+            date(round),
+            points.entrySet().stream()
+                .map(e -> e.getKey() + " " + e.getValue())
+                .collect(Collectors.joining(", "))));
+    noteChanges(round);
+    log.info(
+        "GW1936 round {} ({}): zones/production/VP{}; Alliances {}; {} min",
+        round,
+        date(round),
+        line,
+        points,
+        String.format("%.0f", (System.nanoTime() - start) / 6e10));
+    nanos.clear();
+    left.clear();
+  }
+
+  /** Wars begun and surrenders since the last call, recorded as happening in {@code round}. */
+  private void noteChanges(final int round) {
+    for (final GamePlayer p : nations) {
+      for (final GamePlayer o : data.getPlayerList().getPlayers()) {
+        // a war between two listed nations is noted once, under the first name in order
+        if (!o.equals(p)
+            && p.isAtWar(o)
+            && (!nations.contains(o) || p.getName().compareTo(o.getName()) < 0)) {
+          note(round, p.getName() + " at war with " + o.getName());
+        }
+      }
+      final PlayerAttachment pa = PlayerAttachment.get(p);
+      if (pa != null && pa.isSurrendered()) {
+        note(round, p.getName() + " surrenders");
+      }
+    }
+  }
+
+  private void note(final int round, final String event) {
+    if (firstRound.putIfAbsent(event, round) == null && round > 0) {
+      events.computeIfAbsent(round, r -> new ArrayList<>()).add(event);
+    }
+  }
+
+  private static String shortName(final GamePlayer p) {
+    final String name = p.getName();
+    return name.contains("_")
+        ? name.chars()
+            .filter(Character::isUpperCase)
+            .mapToObj(c -> String.valueOf((char) c))
+            .collect(Collectors.joining())
+        : name.length() <= 5 ? name : name.substring(0, 3);
+  }
+
+  /** Round 1 is July 1936; rounds alternate July and January. */
+  static String date(final int round) {
+    return (round % 2 == 1 ? "Jul " : "Jan ") + (1936 + round / 2);
+  }
+
+  /** The round in which {@code event} first happened, or -1. */
+  int roundOf(final String event) {
+    final String war = " at war with ";
+    if (!firstRound.containsKey(event) && event.contains(war)) {
+      final String[] sides = event.split(war);
+      return firstRound.getOrDefault(sides[1] + war + sides[0], -1);
+    }
+    return firstRound.getOrDefault(event, -1);
+  }
+
+  String report(final boolean gameOver, final String result) {
+    final StringBuilder out = new StringBuilder();
+    out.append("# GW1936 all-AI playtest\n\n");
+    out.append(
+        String.format(
+            "Ended after round %d (%s), %s, in %.0f minutes. %s%n%n",
+            data.getSequence().getRound() - (gameOver ? 0 : 1),
+            gameOver ? "game over" : "round limit",
+            date(data.getSequence().getRound() - (gameOver ? 0 : 1)),
+            (System.nanoTime() - start) / 6e10,
+            result));
+    out.append(
+"""
+## History's dates
+
+| Event | History | Game |
+|---|---|---|
+""");
+    for (final String[] h : HISTORY) {
+      final int r = roundOf(h[0]);
+      out.append(
+          String.format(
+              "| %s | round %s (%s) | %s |%n",
+              h[0],
+              h[1],
+              h[2],
+              r < 0 ? "never" : r == 0 ? "at start" : "round " + r + " (" + date(r) + ")"));
+    }
+    out.append(
+"""
+
+## Wars begun and surrenders
+
+""");
+    events.forEach(
+        (r, list) ->
+            out.append(
+                String.format("- Round %d (%s): %s%n", r, date(r), String.join("; ", list))));
+    out.append(
+"""
+
+## Victory points by Alliance
+
+| Round | Date | Points |
+|---|---|---|
+""");
+    allianceRows.forEach(r -> out.append(r).append('\n'));
+    out.append(
+"""
+
+## Nations by round
+
+Zones: land zones owned; Prod: their production; IPP: held at the end of the round, after income; Left: IPP left unspent after its Place Units step; TUV: the value of its units; VP: its victory points; Obj: strategic objectives met; Sec: seconds its AI spent in the round; Wars: the nations listed here it is at war with.
+
+| Round | Date | Nation | Zones | Prod | IPP | Left | Units | TUV | VP | Obj | Sec | Wars |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+""");
+    rows.forEach(r -> out.append(r).append('\n'));
+    return out.toString();
+  }
+
+  /** Writes the report to {@code file}, if one is given. */
+  void write(final String file, final boolean gameOver, final String result) {
+    final String report = report(gameOver, result);
+    if (file == null || file.isBlank()) {
+      return;
+    }
+    try {
+      Files.writeString(Path.of(file), report, StandardCharsets.UTF_8);
+      log.info("GW1936 playtest report written to {}", file);
+    } catch (final IOException e) {
+      log.warn("GW1936 playtest report not written to {}", file, e);
+    }
+  }
+}
