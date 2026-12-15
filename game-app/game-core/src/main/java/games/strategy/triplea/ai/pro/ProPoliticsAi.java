@@ -12,6 +12,7 @@ import games.strategy.triplea.ai.pro.data.ProTerritoryManager;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.ai.pro.util.ProUtils;
+import games.strategy.triplea.ai.pro.util.ProWarPlans;
 import games.strategy.triplea.attachments.PoliticalActionAttachment;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.PoliticsDelegate;
@@ -90,7 +91,19 @@ class ProPoliticsAi {
     ProLogger.debug("Neutral options: " + neutralMap);
     ProLogger.debug("Enemy options: " + enemyMap);
     final List<PoliticalActionAttachment> results = new ArrayList<>();
-    if (!enemyMap.isEmpty()) {
+    if (ProWarPlans.hasPlan(player)) {
+
+      // a player with a war plan declares the wars it has due, and no others
+      validWarActions.stream()
+          .filter(a -> enemyMap.containsKey(a) || neutralMap.containsKey(a))
+          .sorted(java.util.Comparator.comparing(PoliticalActionAttachment::getName))
+          .filter(a -> ProWarPlans.due(data, player, a))
+          .forEach(
+              a -> {
+                results.add(a);
+                ProLogger.info(player.getName() + " goes to war by its plan: " + a.getName());
+              });
+    } else if (!enemyMap.isEmpty()) {
 
       // Find all attack options
       territoryManager.populatePotentialAttackOptions();

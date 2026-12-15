@@ -61,6 +61,7 @@ import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProTreaties;
 import games.strategy.triplea.ai.pro.util.ProUpgradeUtils;
 import games.strategy.triplea.ai.pro.util.ProWarByMove;
+import games.strategy.triplea.ai.pro.util.ProWarPlans;
 import games.strategy.triplea.attachments.CanalAttachment;
 import games.strategy.triplea.attachments.ICondition;
 import games.strategy.triplea.attachments.PlayerAttachment;
@@ -7004,6 +7005,7 @@ class Gw1936SmokeTest {
   @Test
   void aiDeclaresWarByMovingIn() {
     final GameData data = warByMoveData();
+    withoutWarPlans(data);
     final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
     final GamePlayer britain = player(germany, "Great_Britain");
     final Territory dolnoslaske = territory(data, "Dolnoslaske");
@@ -7054,6 +7056,109 @@ class Gw1936SmokeTest {
       remote(british);
       ProWarByMove.attack(data, britain, combatMove(data, british, britain));
       assertThat(britain.isAtWar(player(britain, "Ireland"))).as("10 IPP").isFalse();
+    } finally {
+      AiRandom.setSource(null);
+    }
+  }
+
+  /**
+   * Milestone 8 step 2: the AI's war plans (data/rules/war_plans.toml): a window around history's
+   * round, conditions first, and the strength it needs.
+   */
+  @Test
+  void warPlansKeepToTheirWindowsAndConditions() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer usa = player(germany, "USA");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer ussr = player(germany, "USSR");
+    assertThat(ProWarPlans.hasPlan(germany)).isTrue();
+    assertThat(ProWarPlans.hasPlan(player(germany, "Siam"))).as("a Minor Power").isFalse();
+
+    // the USA: from December 1941 (round 11), whatever the strength
+    final PoliticalActionAttachment usaOnJapan = declaration(data, "USA", "Japan");
+    data.getSequence().setRoundAndStep(10, "Combat Move", usa);
+    assertThat(ProWarPlans.due(data, usa, usaOnJapan)).isFalse();
+    data.getSequence().setRoundAndStep(11, "Combat Move", usa);
+    assertThat(ProWarPlans.due(data, usa, usaOnJapan)).isTrue();
+
+    // Great Britain: as soon as Germany has declared war on another nation
+    final PoliticalActionAttachment britainOnGermany =
+        declaration(data, "Great_Britain", "Germany");
+    data.getSequence().setRoundAndStep(3, "Combat Move", britain);
+    assertThat(ProWarPlans.due(data, britain, britainOnGermany)).isFalse();
+    declare(data, "Germany", "France");
+    assertThat(germany.isAtWar(player(germany, "France"))).isTrue();
+    assertThat(ProWarPlans.due(data, britain, britainOnGermany)).isTrue();
+
+    // Germany on the USSR: after France's surrender, or from round 12; history's round is 10
+    final PoliticalActionAttachment barbarossa = declaration(data, "Germany", "USSR");
+    removeUnitsOf(data, ussr);
+    // German units at the border, none of the USSR's
+    create(data, territory(data, "Moscow"), germany, "infantry", 5);
+    data.getSequence().setRoundAndStep(10, "Combat Move", germany);
+    assertThat(ProWarPlans.due(data, germany, barbarossa)).as("France fights on").isFalse();
+    assertThat(ProWarPlans.wantsWarWith(data, germany, ussr)).isFalse();
+    data.getSequence().setRoundAndStep(12, "Combat Move", germany);
+    assertThat(ProWarPlans.due(data, germany, barbarossa)).as("round 12").isTrue();
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(
+            PlayerAttachment.get(player(germany, "France")), true, "surrendered"));
+    data.getSequence().setRoundAndStep(7, "Combat Move", germany);
+    assertThat(ProWarPlans.due(data, germany, barbarossa)).as("before the window").isFalse();
+    data.getSequence().setRoundAndStep(9, "Combat Move", germany);
+    assertThat(ProWarPlans.due(data, germany, barbarossa)).as("clearly stronger").isTrue();
+    // the treaty in its way is ended once the war is due
+    assertThat(ProWarPlans.wantsWarWith(data, germany, ussr)).isTrue();
+
+    // badly outmatched: no war, even late
+    removeUnitsOf(data, germany);
+    create(data, territory(data, "Moscow"), ussr, "infantry", 5);
+    data.getSequence().setRoundAndStep(14, "Combat Move", germany);
+    assertThat(ProWarPlans.due(data, germany, barbarossa)).isFalse();
+  }
+
+  /** Milestone 8 step 2: a planned war on a Minor Power is opened by moving in, in its window. */
+  @Test
+  void warPlansOpenWarsOnMinorPowersByMovingIn() {
+    final GameData data = warByMoveData();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer poland = player(germany, "Poland");
+    for (final Territory t : data.getMap().getTerritories()) {
+      data.performChange(
+          ChangeFactory.removeUnits(
+              t, t.getMatches(Matches.unitIsOwnedBy(germany).and(Matches.unitIsLand()))));
+    }
+    final IDelegateBridge bridge = bridge(data, germany, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, germany);
+    AiRandom.setSource(
+        () ->
+            new Random() {
+              @Override
+              public double nextDouble() {
+                return 0;
+              }
+            });
+    try {
+      PoliticalActionAttachment.getPoliticalActionAttachments(germany).stream()
+          .filter(a -> !a.getAnnexes().isEmpty())
+          .forEach(
+              a ->
+                  data.performChange(
+                      ChangeFactory.attachmentPropertyChange(a, 0, "attemptsLeftThisTurn")));
+      final Territory from = germanNeighbor(data, territory(data, "Dolnoslaske"));
+      create(data, from, germany, "infantry", 12);
+      data.getSequence().setRoundAndStep(4, "Combat Move", germany);
+      assertThat(ProWarByMove.attack(data, germany, moves)).as("before its window").isFalse();
+      data.getSequence().setRoundAndStep(7, "Combat Move", germany);
+      assertThat(ProWarByMove.attack(data, germany, moves)).isTrue();
+      assertThat(
+              data.getPlayerList().getPlayers().stream()
+                  .filter(p -> !p.equals(germany) && germany.isAtWar(p))
+                  .toList())
+          .as("only the war its plan has due")
+          .containsExactly(poland);
     } finally {
       AiRandom.setSource(null);
     }
@@ -12095,6 +12200,24 @@ class Gw1936SmokeTest {
     final GameData data = GameParser.parse(xml, false).orElseThrow();
     Assumptions.assumeTrue(Declarations.inUse(data), "declarations at any time only");
     return data;
+  }
+
+  /** Takes the AI's war plans away (milestone 8 step 2), for tests of the AI without them. */
+  private static void withoutWarPlans(final GameData data) {
+    for (final GamePlayer p : data.getPlayerList().getPlayers()) {
+      for (final PoliticalActionAttachment a :
+          PoliticalActionAttachment.getPoliticalActionAttachments(p)) {
+        if (a.getAiWarPlan() != null) {
+          data.performChange(ChangeFactory.attachmentPropertyReset(a, "aiWarPlan"));
+        }
+      }
+    }
+  }
+
+  private static void removeUnitsOf(final GameData data, final GamePlayer owner) {
+    for (final Territory t : data.getMap().getTerritories()) {
+      data.performChange(ChangeFactory.removeUnits(t, t.getMatches(Matches.unitIsOwnedBy(owner))));
+    }
   }
 
   private static GameData warByMoveData() {

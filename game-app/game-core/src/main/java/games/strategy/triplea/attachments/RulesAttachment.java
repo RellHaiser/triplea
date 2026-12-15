@@ -77,6 +77,8 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
   private @Nullable Set<GamePlayer> playersInGame = null;
   // all these players have had no land zones and no units at some time (Eliminations)
   private @Nullable Set<GamePlayer> eliminated = null;
+  // all these players have surrendered (PlayerAttachment surrendered)
+  private @Nullable Set<GamePlayer> surrendered = null;
   // all these players have won their civil war (PlayerAttachment civilWarWon)
   private @Nullable Set<GamePlayer> civilWarWon = null;
   // all these players are Major Powers now (PlayerAttachment majorPower; e.g. Global War 1936 rule
@@ -708,6 +710,22 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
     eliminated = null;
   }
 
+  private void setSurrendered(final String value) throws GameParseException {
+    surrendered = parsePlayers("surrendered", value);
+  }
+
+  private void setSurrendered(final Set<GamePlayer> value) {
+    surrendered = value;
+  }
+
+  public Set<GamePlayer> getSurrendered() {
+    return getSetProperty(surrendered);
+  }
+
+  private void resetSurrendered() {
+    surrendered = null;
+  }
+
   private void setCivilWarWon(final String value) throws GameParseException {
     civilWarWon = parsePlayers("civilWarWon", value);
   }
@@ -904,6 +922,7 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
             && getAtFullProduction().isEmpty()
             && getPlayersInGame().isEmpty()
             && getEliminated().isEmpty()
+            && getSurrendered().isEmpty()
             && getCivilWarWon().isEmpty()
             && getMajorPower().isEmpty()
             && getAtWarWithMajorPower().isEmpty()
@@ -1153,6 +1172,16 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
     if (objectiveMet && !getEliminated().isEmpty()) {
       objectiveMet =
           getEliminated().stream().allMatch(p -> Eliminations.hasBeenEliminated(data, p));
+    }
+    // check for players that have surrendered
+    if (objectiveMet && !getSurrendered().isEmpty()) {
+      objectiveMet =
+          getSurrendered().stream()
+              .allMatch(
+                  p -> {
+                    final PlayerAttachment pa = PlayerAttachment.get(p);
+                    return pa != null && pa.isSurrendered();
+                  });
     }
     // check for civil wars won
     if (objectiveMet && !getCivilWarWon().isEmpty()) {
@@ -1637,6 +1666,13 @@ public class RulesAttachment extends AbstractPlayerRulesAttachment {
                   this::setEliminated,
                   this::getEliminated,
                   this::resetEliminated));
+      case "surrendered" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setSurrendered,
+                  this::setSurrendered,
+                  this::getSurrendered,
+                  this::resetSurrendered));
       case "playersInGame" ->
           Optional.of(
               MutableProperty.of(

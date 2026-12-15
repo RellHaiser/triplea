@@ -62,6 +62,10 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
   private @Nullable List<String> offeredAfterWarOn = null;
   // made only in the player's own combat movement (Treaties)
   @Getter private boolean duringOwnCombatMove = false;
+  // the AI's war plan for this war (ProWarPlans): round:earliest:latest:orFrom:strength
+  @Getter private @Nullable String aiWarPlan = null;
+  // with aiWarPlan: a condition (RulesAttachment) the plan waits for, until its orFrom round
+  @Getter private @Nullable String aiWarPlanAfter = null;
 
   public PoliticalActionAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -247,6 +251,29 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
     offeredAfterWarOn = null;
   }
 
+  private void setAiWarPlan(final String value) throws GameParseException {
+    final String[] s = splitOnColon(value);
+    if (s.length != 5
+        || !s[4].matches("true|false")
+        || !java.util.Arrays.stream(s, 0, 4).allMatch(x -> x.matches("\\d+"))) {
+      throw new GameParseException(
+          "aiWarPlan must be round:earliest:latest:orFrom:strength, not " + value + thisErrorMsg());
+    }
+    aiWarPlan = value.intern();
+  }
+
+  private void resetAiWarPlan() {
+    aiWarPlan = null;
+  }
+
+  private void setAiWarPlanAfter(final String value) {
+    aiWarPlanAfter = value.intern();
+  }
+
+  private void resetAiWarPlanAfter() {
+    aiWarPlanAfter = null;
+  }
+
   private void setDuringOwnCombatMove(final Boolean value) {
     duringOwnCombatMove = value;
   }
@@ -391,6 +418,14 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
           Optional.of(
               MutableProperty.ofMapper(
                   DefaultAttachment::getBool, this::setTreaty, this::isTreaty, () -> false));
+      case "aiWarPlan" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setAiWarPlan, this::getAiWarPlan, this::resetAiWarPlan));
+      case "aiWarPlanAfter" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setAiWarPlanAfter, this::getAiWarPlanAfter, this::resetAiWarPlanAfter));
       case "offeredAfterCapturing" ->
           Optional.of(
               MutableProperty.ofString(

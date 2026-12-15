@@ -37,6 +37,16 @@ public final class ProWarByMove {
   private static final double CHANCE_PER_ROUND = .1;
   private static final double CHANCE_AT_WAR = .5;
 
+  /**
+   * A player with a war plan: the chance a turn of attacking a neutral its plan does not list (from
+   * {@link ProWarPlans#UNPLANNED_FROM}), the estimate it needs, and the least production of the
+   * land zone.
+   */
+  private static final double UNPLANNED_CHANCE = .2;
+
+  private static final double UNPLANNED_STRONG_ENOUGH = 90;
+  private static final int UNPLANNED_PRODUCTION = 2;
+
   private ProWarByMove() {}
 
   private record Attack(Territory target, List<Unit> units, double value) {}
@@ -194,9 +204,72 @@ public final class ProWarByMove {
     return out;
   }
 
-  /** Declares at most one war, by the moves that open it; returns whether it did. */
-  private static boolean declare(
+  /**
+   * A player with a war plan ({@link ProWarPlans}) opens every planned war that is due, each where
+   * the attack's estimate is good enough, and now and then, late in the game, one on a neutral its
+   * plan does not list; returns whether it moved.
+   */
+  private static boolean declarePlanned(
       final GameData data, final GamePlayer player, final IMoveDelegate moveDel) {
+    final int round = data.getSequence().getRound();
+    boolean unplanned =
+        round >= ProWarPlans.UNPLANNED_FROM && AiRandom.get().nextDouble() < UNPLANNED_CHANCE;
+    boolean moved = false;
+    // each war opened may change the next
+    for (int i = 0; i < 10; i++) {
+      final Map<PoliticalActionAttachment, Attack> best = new LinkedHashMap<>();
+      final Map<PoliticalActionAttachment, Boolean> planned = new LinkedHashMap<>();
+      for (final Map.Entry<Territory, WarByMove.Entry> e :
+          openTargets(data, player).entrySet().stream()
+              .sorted(Comparator.comparing(e -> e.getKey().getName()))
+              .toList()) {
+        final PoliticalActionAttachment action = e.getValue().action();
+        final double needed;
+        if (ProWarPlans.of(action).isPresent()) {
+          final Optional<Double> due = ProWarPlans.neededEstimate(data, player, action);
+          if (due.isEmpty()) {
+            continue;
+          }
+          needed = due.get();
+        } else if (unplanned
+            && ProUtils.isNeutralPlayer(e.getValue().target())
+            && TerritoryAttachment.getProduction(e.getKey()) >= UNPLANNED_PRODUCTION) {
+          needed = UNPLANNED_STRONG_ENOUGH;
+        } else {
+          continue;
+        }
+        planned.put(action, ProWarPlans.of(action).isPresent());
+        attackOn(data, player, Set.of(e.getValue().target()), e.getKey(), needed)
+            .ifPresent(a -> best.merge(action, a, (x, y) -> y.value() > x.value() ? y : x));
+      }
+      final Optional<Map.Entry<PoliticalActionAttachment, Attack>> chosen =
+          best.entrySet().stream()
+              .sorted(
+                  Comparator.comparing(
+                          (Map.Entry<PoliticalActionAttachment, Attack> e) ->
+                              !planned.get(e.getKey()))
+                      .thenComparingDouble(e -> -e.getValue().value())
+                      .thenComparing(e -> e.getValue().target().getName()))
+              .filter(e -> perform(e.getValue(), moveDel))
+              .findFirst();
+      if (chosen.isEmpty()) {
+        break;
+      }
+      moved = true;
+      ProLogger.info(
+          player.getName()
+              + (planned.get(chosen.get().getKey()) ? " opens its planned war: " : " attacks: ")
+              + chosen.get().getKey().getName());
+      if (!planned.get(chosen.get().getKey())) {
+        unplanned = false;
+      }
+    }
+    return moved;
+  }
+
+  /** The targets of {@link #targets} it may open a war on now. */
+  private static Map<Territory, WarByMove.Entry> openTargets(
+      final GameData data, final GamePlayer player) {
     final Map<Territory, WarByMove.Entry> targets = targets(data, player);
     // never a war on a nation it may still Annex from (in a later turn, or once a treaty is
     // signed), nor on one whose other land zones would join an enemy (a warlord attacked by CCP
@@ -209,6 +282,16 @@ public final class ProWarByMove {
                     || WarByMove.annexable(data, player, e.target())
                     || (MinorAlignments.alignsAgainst(data, e.target(), player)
                         && landZones(data, e.target()) > 1));
+    return targets;
+  }
+
+  /** Declares at most one war, by the moves that open it; returns whether it did. */
+  private static boolean declare(
+      final GameData data, final GamePlayer player, final IMoveDelegate moveDel) {
+    if (ProWarPlans.hasPlan(player)) {
+      return declarePlanned(data, player, moveDel);
+    }
+    final Map<Territory, WarByMove.Entry> targets = openTargets(data, player);
     if (targets.isEmpty()) {
       return false;
     }
@@ -232,7 +315,7 @@ public final class ProWarByMove {
         .sorted(Comparator.comparing(e -> e.getKey().getName()))
         .forEach(
             e ->
-                attackOn(data, player, Set.of(e.getValue().target()), e.getKey())
+                attackOn(data, player, Set.of(e.getValue().target()), e.getKey(), STRONG_ENOUGH)
                     .ifPresent(
                         a ->
                             best.merge(
@@ -276,7 +359,8 @@ public final class ProWarByMove {
       final GameData data,
       final GamePlayer player,
       final Set<GamePlayer> enemies,
-      final Territory target) {
+      final Territory target,
+      final double strongEnough) {
     final List<Unit> ready = ready(data, player, target);
     final List<Unit> defenders =
         target.getMatches(
@@ -285,7 +369,7 @@ public final class ProWarByMove {
     for (final Unit u : ready) {
       going.add(u);
       if (defenders.isEmpty()
-          || ProBattleUtils.estimateStrengthDifference(target, going, defenders) >= STRONG_ENOUGH) {
+          || ProBattleUtils.estimateStrengthDifference(target, going, defenders) >= strongEnough) {
         final int production = TerritoryAttachment.getProduction(target);
         // what it is worth for what it takes
         return Optional.of(new Attack(target, going, (production + .5) / (defenders.size() + 1)));

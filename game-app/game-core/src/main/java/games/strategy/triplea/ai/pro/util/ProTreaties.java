@@ -60,11 +60,13 @@ public final class ProTreaties {
         final boolean against =
             others(a, player).stream().anyMatch(o -> otherAtWarWithFriends(data, player, o));
         final boolean signs = Treaties.signs(a).isPresent();
-        if (signs
-            ? !against
-            : against
-                || (a.getCostResources().isEmpty()
-                    && AiRandom.get().nextDouble() < CHANCE_TO_END)) {
+        // with a war plan: ends one when a war it plans on the other is due
+        final boolean ends =
+            ProWarPlans.hasPlan(player)
+                ? others(a, player).stream()
+                    .anyMatch(o -> ProWarPlans.wantsWarWith(data, player, o))
+                : a.getCostResources().isEmpty() && AiRandom.get().nextDouble() < CHANCE_TO_END;
+        if (signs ? !against : against || ends) {
           chosen.add(a);
         }
       }

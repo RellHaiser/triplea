@@ -261,10 +261,15 @@ Zones: land zones owned; Prod: their production; IPP: held at the end of the rou
       return;
     }
     try {
-      Files.writeString(Path.of(file), report, StandardCharsets.UTF_8);
+      final Path path = Path.of(file);
+      if (path.getParent() != null) {
+        Files.createDirectories(path.getParent());
+      }
+      Files.writeString(path, report, StandardCharsets.UTF_8);
       log.info("GW1936 playtest report written to {}", file);
     } catch (final IOException e) {
-      log.warn("GW1936 playtest report not written to {}", file, e);
+      // keep the report in the log, so a long game is not lost
+      log.warn("GW1936 playtest report not written to {}:\n{}", file, report, e);
     }
   }
 }
