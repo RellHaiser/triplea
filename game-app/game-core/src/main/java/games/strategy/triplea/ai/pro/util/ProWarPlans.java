@@ -150,6 +150,35 @@ public final class ProWarPlans {
                     : due(data, player, a));
   }
 
+  /**
+   * The targets (aiWarPlanTargets) of {@code player}'s planned wars that are on (it is at war with
+   * a nation the declaration is on) or due by window and conditions, whatever the strength.
+   */
+  public static Set<Territory> targets(final GameData data, final GamePlayer player) {
+    final Set<Territory> out = new HashSet<>();
+    for (final PoliticalActionAttachment a :
+        PoliticalActionAttachment.getPoliticalActionAttachments(player)) {
+      if (a.getAiWarPlanTargets() == null || a.getAiWarPlan() == null) {
+        continue;
+      }
+      final boolean on =
+          a.getRelationshipChanges().stream()
+              .anyMatch(
+                  c ->
+                      (c.player1.equals(player) && player.isAtWar(c.player2))
+                          || (c.player2.equals(player) && player.isAtWar(c.player1)));
+      if (on || of(a).flatMap(plan -> neededRatio(data, player, plan)).isPresent()) {
+        for (final String name : a.getAiWarPlanTargets().split(":")) {
+          final Territory t = data.getMap().getTerritoryOrNull(name);
+          if (t != null) {
+            out.add(t);
+          }
+        }
+      }
+    }
+    return out;
+  }
+
   /** The players {@code action} would put {@code player} at war with. */
   public static List<GamePlayer> enemies(
       final GameData data, final GamePlayer player, final PoliticalActionAttachment action) {

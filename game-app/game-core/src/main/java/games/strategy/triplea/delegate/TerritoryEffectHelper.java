@@ -46,6 +46,12 @@ public final class TerritoryEffectHelper {
     return replaced;
   }
 
+  /** Whether the territory has an effect that changes when it is surrounded (e.g. a city). */
+  public static boolean canBeSurrounded(final Territory location) {
+    return getUnsurroundedEffects(location).stream()
+        .anyMatch(e -> TerritoryEffectAttachment.get(e).getWhenSurrounded().isPresent());
+  }
+
   /** The territory's own effects, as when it is not surrounded. */
   public static Collection<TerritoryEffect> getUnsurroundedEffects(final Territory location) {
     return TerritoryAttachment.get(location)

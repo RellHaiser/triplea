@@ -517,6 +517,23 @@ public final class Objectives {
     return by.isEmpty() ? Set.of(o.nation()) : players(data, by);
   }
 
+  /**
+   * The land zones {@code o} asks its nation to possess (possess), occupy (land_units) or take from
+   * another (possess_none), for the AI; empty for other conditions.
+   */
+  public static List<Territory> aimZones(final GameState data, final Objective o) {
+    return switch (o.condition()) {
+      case "possess", "land_units", "possess_none" -> zones(data, o.list("zones"));
+      default -> List.of();
+    };
+  }
+
+  /** How many of {@link #aimZones} {@code o} needs: its "count" for possess, else all. */
+  public static int aimCount(final GameState data, final Objective o) {
+    final int count = "possess".equals(o.condition()) ? o.integer("count") : 0;
+    return count > 0 ? count : aimZones(data, o).size();
+  }
+
   private static List<Territory> zones(final GameState data, final List<String> names) {
     final List<Territory> out = new ArrayList<>();
     for (final String name : names) {

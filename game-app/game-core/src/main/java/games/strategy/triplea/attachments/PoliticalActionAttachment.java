@@ -66,6 +66,8 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
   @Getter private @Nullable String aiWarPlan = null;
   // with aiWarPlan: a condition (RulesAttachment) the plan waits for, until its orFrom round
   @Getter private @Nullable String aiWarPlanAfter = null;
+  // with aiWarPlan: territories the AI values more while the war is on or due, joined by ":"
+  @Getter private @Nullable String aiWarPlanTargets = null;
 
   public PoliticalActionAttachment(
       final String name, final Attachable attachable, final GameData gameData) {
@@ -274,6 +276,20 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
     aiWarPlanAfter = null;
   }
 
+  private void setAiWarPlanTargets(final String value) throws GameParseException {
+    for (final String name : splitOnColon(value)) {
+      if (getData().getMap().getTerritoryOrNull(name) == null) {
+        throw new GameParseException(
+            "aiWarPlanTargets: no territory called " + name + thisErrorMsg());
+      }
+    }
+    aiWarPlanTargets = value.intern();
+  }
+
+  private void resetAiWarPlanTargets() {
+    aiWarPlanTargets = null;
+  }
+
   private void setDuringOwnCombatMove(final Boolean value) {
     duringOwnCombatMove = value;
   }
@@ -426,6 +442,12 @@ public class PoliticalActionAttachment extends AbstractUserActionAttachment {
           Optional.of(
               MutableProperty.ofString(
                   this::setAiWarPlanAfter, this::getAiWarPlanAfter, this::resetAiWarPlanAfter));
+      case "aiWarPlanTargets" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setAiWarPlanTargets,
+                  this::getAiWarPlanTargets,
+                  this::resetAiWarPlanTargets));
       case "offeredAfterCapturing" ->
           Optional.of(
               MutableProperty.ofString(

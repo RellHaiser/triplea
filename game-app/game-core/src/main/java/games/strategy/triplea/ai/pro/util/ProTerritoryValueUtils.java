@@ -42,6 +42,7 @@ public final class ProTerritoryValueUtils {
         ProMatches.territoryHasInfraFactoryAndIsEnemyLand(player).test(t) ? 1 : 0;
     double value = 3.0 * TerritoryAttachment.getProduction(t) * (isEnemyFactory + 1);
     value += 3.0 * victoryCityValue(proData, t);
+    value += 3.0 * ProWarAims.value(proData.getData(), player, t);
     if (ProUtils.isNeutralLand(t)) {
       final double strength =
           ProBattleUtils.estimateStrength(
@@ -442,7 +443,8 @@ public final class ProTerritoryValueUtils {
         double value =
             TerritoryAttachment.getProduction(nearbyEnemyTerritory)
                 + victoryCityValue(proData, nearbyEnemyTerritory)
-                + ProNationalObjectiveUtils.value(proData, player, nearbyEnemyTerritory);
+                + ProNationalObjectiveUtils.value(proData, player, nearbyEnemyTerritory)
+                + ProWarAims.value(data, player, nearbyEnemyTerritory);
         if (ProUtils.isNeutralLand(nearbyEnemyTerritory)) {
           // find neutral value
           value = findTerritoryAttackValue(proData, player, nearbyEnemyTerritory) / 3;
@@ -460,6 +462,9 @@ public final class ProTerritoryValueUtils {
     double value = nearbyEnemyValue * landMassSize / maxLandMassSize + capitalOrFactoryValue;
     if (ProMatches.territoryHasInfraFactoryAndIsLand().test(t)) {
       value *= 1.1; // prefer territories with factories
+    }
+    if (!t.getOwner().isNull() && !player.isAtWar(t.getOwner())) {
+      value += ProWarAims.value(data, player, t); // to hold: victory points, objectives
     }
 
     return value;

@@ -1,6 +1,7 @@
 package games.strategy.engine.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -60,6 +61,7 @@ import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProTreaties;
 import games.strategy.triplea.ai.pro.util.ProUpgradeUtils;
+import games.strategy.triplea.ai.pro.util.ProWarAims;
 import games.strategy.triplea.ai.pro.util.ProWarByMove;
 import games.strategy.triplea.ai.pro.util.ProWarPlans;
 import games.strategy.triplea.attachments.CanalAttachment;
@@ -2988,10 +2990,17 @@ class Gw1936SmokeTest {
         new UndoablePlacement(new CompositeChange(), capeTown, capeTown, placed);
     Interdiction.interdictPlacements(bridge(data, britain, 11), britain, List.of(placement));
     assertThat(capeTown.getUnits()).as("a miss").containsAll(placed);
-    Interdiction.interdictPlacements(bridge(data, britain, 0), britain, List.of(placement));
+    final IDelegateBridge oneHit = bridge(data, britain, 0);
+    Interdiction.interdictPlacements(oneHit, britain, List.of(placement));
     assertThat(capeTown.getUnits().stream().filter(placed::contains).count())
         .as("one hit, one unit")
         .isEqualTo(1);
+    // the owner is asked which to lose, with arguments that can go to a remote player
+    verify(oneHit.getRemotePlayer(britain))
+        .selectUnitsQuery(
+            eq(capeTown),
+            org.mockito.ArgumentMatchers.argThat(java.io.Serializable.class::isInstance),
+            anyString());
 
     // a raider interdicts too; each escort rolls against the submarine, and not against the raider
     final Territory a54 = territory(data, "A54");
@@ -7116,6 +7125,80 @@ class Gw1936SmokeTest {
     create(data, territory(data, "Moscow"), ussr, "infantry", 5);
     data.getSequence().setRoundAndStep(14, "Combat Move", germany);
     assertThat(ProWarPlans.due(data, germany, barbarossa)).isFalse();
+  }
+
+  /**
+   * Milestone 8 step 3: what the AI values for winning: a victory point worth more as the game end
+   * nears, its war plan's targets once the war is due, the zones around an enemy city before the
+   * city, and the Game End Capitals by who leads.
+   */
+  @Test
+  void warAimsValueVictoryPointsTargetsAndSurrounding() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = player(germany, "France");
+    final Territory moscow = territory(data, "Moscow");
+    assertThat(ProWarAims.inUse(data)).isTrue();
+
+    // a victory point: modest until four rounds before the first game end roll (round 17)
+    data.getSequence().setRoundAndStep(13, "Combat Move", germany);
+    assertThat(ProWarAims.vpWorth(data)).isEqualTo(ProWarAims.VP_EARLY);
+    data.getSequence().setRoundAndStep(15, "Combat Move", germany);
+    assertThat(ProWarAims.vpWorth(data)).isEqualTo((ProWarAims.VP_EARLY + ProWarAims.VP_LATE) / 2);
+    data.getSequence().setRoundAndStep(19, "Combat Move", germany);
+    assertThat(ProWarAims.vpWorth(data)).isEqualTo(ProWarAims.VP_LATE);
+
+    // Moscow: a victory city, and a target of Germany's war on the USSR once that is due
+    data.getSequence().setRoundAndStep(2, "Combat Move", germany);
+    final double before = ProWarAims.value(data, germany, moscow);
+    assertThat(before).isGreaterThanOrEqualTo(ProWarAims.VP_EARLY);
+    assertThat(ProWarPlans.targets(data, germany)).doesNotContain(moscow);
+    data.performChange(
+        ChangeFactory.attachmentPropertyChange(PlayerAttachment.get(france), true, "surrendered"));
+    data.getSequence().setRoundAndStep(9, "Combat Move", germany);
+    assertThat(ProWarPlans.targets(data, germany)).contains(moscow);
+    assertThat(ProWarAims.value(data, germany, moscow) - before)
+        .isCloseTo(ProWarAims.TARGET, within(1e-9));
+
+    // Paris: the zones around it are worth a share of it while it is not surrounded, more as
+    // fewer are left to take; it is stormed only with good odds until then
+    final GameData war = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany2 = war.getPlayerList().getPlayerId("Germany");
+    final Territory paris2 = territory(war, "Paris");
+    final Territory picardy2 = territory(war, "Picardy");
+    war.getSequence().setRoundAndStep(3, "Combat Move", germany2);
+    assertThat(ProWarAims.surroundValue(war, germany2, picardy2)).as("not at war").isZero();
+    assertThat(ProWarAims.waitsToSurround(germany2, paris2)).isFalse();
+    declare(war, "Germany", "France");
+    assertThat(ProWarAims.waitsToSurround(germany2, paris2)).isTrue();
+    final List<Territory> around =
+        new ArrayList<>(war.getMap().getNeighbors(paris2, Matches.territoryIsLand()));
+    assertThat(around).contains(picardy2);
+    final double share = ProWarAims.surroundValue(war, germany2, picardy2);
+    assertThat(share).isPositive();
+    final Territory other = around.stream().filter(t -> !t.equals(picardy2)).findFirst().get();
+    war.performChange(ChangeFactory.changeOwner(other, germany2));
+    assertThat(ProWarAims.surroundValue(war, germany2, picardy2))
+        .isCloseTo(share * around.size() / (around.size() - 1), within(1e-9));
+    for (final Territory t : around) {
+      war.performChange(ChangeFactory.changeOwner(t, germany2));
+    }
+    war.performChange(ChangeFactory.removeUnits(paris2, new ArrayList<>(paris2.getUnits())));
+    assertThat(ProWarAims.waitsToSurround(germany2, paris2)).as("surrounded").isFalse();
+    assertThat(ProWarAims.surroundValue(war, germany2, picardy2)).as("German now").isZero();
+
+    // the Game End Capitals: worth a point to take while leading, to hold while trailing
+    final int lead = ProWarAims.lead(war, germany2);
+    final Map<String, Integer> points = VictoryPoints.byAlliance(war);
+    assertThat(points).containsKeys("Axis", "Allies");
+    final int axis = points.get("Axis");
+    final int best =
+        points.entrySet().stream()
+            .filter(e -> !e.getKey().equals("Axis"))
+            .mapToInt(Map.Entry::getValue)
+            .max()
+            .orElse(0);
+    assertThat(lead).isEqualTo(Integer.compare(axis, best));
   }
 
   /** Milestone 8 step 2: a planned war on a Minor Power is opened by moving in, in its window. */

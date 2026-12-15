@@ -467,7 +467,8 @@ public final class Interdiction {
             .getRemotePlayer(player)
             .selectUnitsQuery(
                 producer,
-                units,
+                // remote arguments must be serializable, and a map's key set is not
+                new ArrayList<>(units),
                 "Interdiction: choose "
                     + count
                     + (count == 1 ? " unit" : " units")

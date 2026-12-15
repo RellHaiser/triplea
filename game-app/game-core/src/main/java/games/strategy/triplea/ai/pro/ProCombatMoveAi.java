@@ -29,6 +29,7 @@ import games.strategy.triplea.ai.pro.util.ProSortMoveOptionsUtils;
 import games.strategy.triplea.ai.pro.util.ProTerritoryValueUtils;
 import games.strategy.triplea.ai.pro.util.ProTransportUtils;
 import games.strategy.triplea.ai.pro.util.ProUtils;
+import games.strategy.triplea.ai.pro.util.ProWarAims;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.CityBombing;
 import games.strategy.triplea.delegate.Matches;
@@ -265,6 +266,7 @@ public class ProCombatMoveAi {
       ProductionAndIsCapital productionAndIsCapital = getProductionAndIsCapital(t);
       productionAndIsCapital.production +=
           (int) Math.round(ProNationalObjectiveUtils.value(proData, player, t));
+      productionAndIsCapital.production += (int) Math.round(ProWarAims.value(data, player, t));
 
       // Calculate attack value for prioritization
       double attackValue =
@@ -451,7 +453,7 @@ public class ProCombatMoveAi {
       final ProBattleResult result = patd.getBattleResult();
       if (!patd.isStrafing()
           && estimate < patd.getStrengthEstimate()
-          && capturesTooRarely(result)) {
+          && capturesTooRarely(patd.getTerritory(), result)) {
         areSuccessful = false;
       }
     }
@@ -462,12 +464,16 @@ public class ProCombatMoveAi {
    * Whether an attack wins too rarely to plan. Hard Beta counts only wins that keep a land unit to
    * take the territory; the average survivors can include one when the capture is a coin flip.
    */
-  private boolean capturesTooRarely(final ProBattleResult result) {
+  private boolean capturesTooRarely(final Territory t, final ProBattleResult result) {
+    // a city not yet surrounded only with good odds (ProWarAims: surround it first)
+    final double needed =
+        ProWarAims.waitsToSurround(player, t)
+            ? proData.getWinPercentage()
+            : proData.getMinWinPercentage();
     if (proData.isBeta()) {
-      return result.getCapturePercentage() < proData.getMinWinPercentage();
+      return result.getCapturePercentage() < needed;
     }
-    return result.getWinPercentage() < proData.getMinWinPercentage()
-        || !result.isHasLandUnitRemaining();
+    return result.getWinPercentage() < needed || !result.isHasLandUnitRemaining();
   }
 
   /**
@@ -1609,7 +1615,7 @@ public class ProCombatMoveAi {
 
         // Determine whether to remove attack
         if (!patd.isStrafing()
-            && (capturesTooRarely(result)
+            && (capturesTooRarely(t, result)
                 || ProScoring.isNotWorthAttacking(
                     isNeutral,
                     canHold,
