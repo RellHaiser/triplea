@@ -17,6 +17,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -199,6 +200,27 @@ public final class ShipRepairs {
     lines.forEach(line -> bridge.getHistoryWriter().addChildToEvent(line));
     bridge.addChange(ChangeFactory.unitsHit(newHits, where));
     byZone.forEach((zone, ships) -> MoveDelegate.repairedChangeInto(ships, zone, bridge));
+  }
+
+  /**
+   * The sea zones where {@code ship} would be repaired by one of {@code player}'s facilities that
+   * repairs its type and has repair slots left after the repairs planned now ({@link
+   * #plannedSlots}): it must then stay there a whole turn. Empty if the ship is undamaged.
+   */
+  public static Set<Territory> repairZones(
+      final GameData data, final GamePlayer player, final Unit ship) {
+    final Set<Territory> zones = new LinkedHashSet<>();
+    if (ship.getHits() <= 0 || !inUse(data)) {
+      return zones;
+    }
+    final IntegerMap<Unit> planned = plannedSlots(data, player);
+    for (final Yard yard : yards(data, player)) {
+      if (yard.unit().getUnitAttachment().getRepairsUnits().getInt(ship.getType()) > 0
+          && slots(data, yard.unit()) - planned.getInt(yard.unit()) > 0) {
+        zones.addAll(seaZones(data, yard));
+      }
+    }
+    return zones;
   }
 
   /**

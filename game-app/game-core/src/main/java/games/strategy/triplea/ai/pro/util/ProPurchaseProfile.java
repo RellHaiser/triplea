@@ -176,7 +176,7 @@ public final class ProPurchaseProfile {
     if (other == null || other.isNull() || other.equals(player)) {
       return false;
     }
-    if (player.isAtWar(other) || "Human".equalsIgnoreCase(other.getPlayerType().id)) {
+    if (player.isAtWar(other) || ProUtils.isHuman(other)) {
       return true;
     }
     return ProWarPlans.warSoon(data, player, other, SOON)

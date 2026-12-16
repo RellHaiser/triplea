@@ -37,6 +37,7 @@ import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
 import games.strategy.triplea.ai.pro.data.ProTerritory;
 import games.strategy.triplea.ai.pro.util.ProAbilities;
 import games.strategy.triplea.ai.pro.util.ProAirPatrol;
+import games.strategy.triplea.ai.pro.util.ProBattleUtils;
 import games.strategy.triplea.ai.pro.util.ProCivilWar;
 import games.strategy.triplea.ai.pro.util.ProConvoyRaids;
 import games.strategy.triplea.ai.pro.util.ProDak;
@@ -64,6 +65,7 @@ import games.strategy.triplea.ai.pro.util.ProStrategicNaval;
 import games.strategy.triplea.ai.pro.util.ProStrategicRail;
 import games.strategy.triplea.ai.pro.util.ProTreaties;
 import games.strategy.triplea.ai.pro.util.ProUpgradeUtils;
+import games.strategy.triplea.ai.pro.util.ProUtils;
 import games.strategy.triplea.ai.pro.util.ProWarAims;
 import games.strategy.triplea.ai.pro.util.ProWarByMove;
 import games.strategy.triplea.ai.pro.util.ProWarPlans;
@@ -182,6 +184,10 @@ import games.strategy.triplea.delegate.power.calculator.PowerStrengthAndRolls;
 import games.strategy.triplea.delegate.remote.IAbstractPlaceDelegate;
 import games.strategy.triplea.odds.calculator.AggregateResults;
 import games.strategy.triplea.odds.calculator.ConcurrentBattleCalculator;
+import games.strategy.triplea.odds.calculator.adapter.GameDataBattleAdapter;
+import games.strategy.triplea.odds.calculator.context.model.BattleOptions;
+import games.strategy.triplea.odds.calculator.context.model.BattleScenario;
+import games.strategy.triplea.odds.calculator.context.model.Force;
 import games.strategy.triplea.settings.ClientSetting;
 import games.strategy.triplea.ui.mapdata.MapData;
 import games.strategy.triplea.util.TuvCostsCalculator;
@@ -299,9 +305,30 @@ class Gw1936SmokeTest {
    * {@link #allAiGameRunsWithoutErrors} and the milestone 8 playtests ({@link Gw1936Playtests}).
    */
   static void playAllAiGame(final Path xml, final int rounds, final String report) {
+    playAllAiGame(xml, rounds, report, Set.of());
+  }
+
+  /**
+   * As {@link #playAllAiGame(Path, int, String)}, with the {@code passive} seats left to a passive
+   * person.
+   */
+  static void playAllAiGame(
+      final Path xml, final int rounds, final String report, final Set<String> passive) {
+    final PlayerTypes.Type ai =
+        "beta".equals(System.getenv("GW1936_AI")) ? hardBeta() : PlayerTypes.PRO_AI;
     final ServerGame game =
         GameTestUtils.setUpGameWithAis(
-            xml, "beta".equals(System.getenv("GW1936_AI")) ? hardBeta() : PlayerTypes.PRO_AI);
+            xml,
+            passive.isEmpty()
+                ? ai
+                : new PlayerTypes.Type(ai.getLabel()) {
+                  @Override
+                  public Player newPlayerWithName(final String name) {
+                    return passive.contains(name)
+                        ? new Gw1936PassivePlayer(name)
+                        : ai.newPlayerWithName(name);
+                  }
+                });
     game.setStopGameOnDelegateExecutionStop(true);
     // the game end roll ends the game through signalGameOver, which reads the client settings
     ClientSetting.setPreferences(new MemoryPreferences());
@@ -326,7 +353,10 @@ class Gw1936SmokeTest {
       playtest.write(
           report,
           over,
-          (over ? "The game ended by the game end roll. " : "")
+          (passive.isEmpty()
+                  ? ""
+                  : "Seats left to a passive person: " + String.join(", ", passive) + ". ")
+              + (over ? "The game ended by the game end roll. " : "")
               + "Victory points: "
               + VictoryPoints.byAlliance(data)
               + ".");
@@ -1852,6 +1882,13 @@ class Gw1936SmokeTest {
     sea.getUnitCollection().addAll(ships);
     data.performChange(
         ChangeFactory.unitsHit(IntegerMap.of(Map.of(ships.get(0), 1, ships.get(1), 1)), List.of()));
+    // where the AI sends a damaged ship: beside a yard with a slot not planned for another ship
+    sea.getUnitCollection().removeAll(ships);
+    assertThat(ShipRepairs.repairZones(data, germany, ships.get(0))).contains(sea);
+    sea.getUnitCollection().addAll(ships);
+    assertThat(ShipRepairs.repairZones(data, germany, ships.get(0)))
+        .as("its one slot is planned")
+        .isEmpty();
 
     ShipRepairs.repair(bridge(data, germany, 0), germany);
     assertThat(sea.getUnitCollection().getUnitCount(battleship)).as("one slot").isEqualTo(1);
@@ -7131,6 +7168,59 @@ class Gw1936SmokeTest {
   }
 
   /**
+   * Milestone 8 step 5: the AI beside people. It makes no weakening attacks for a person or a
+   * passive player to follow up; a person's units count as defenders of its zones only when every
+   * player at war with it moves before that person's next turn; the Commonwealth's units are moved
+   * by Great Britain.
+   */
+  @Test
+  void aiCountsOnPeopleOnlyWhereSure() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer britain = player(germany, "Great_Britain");
+    final GamePlayer fec = player(germany, "FEC");
+    final GamePlayer france = player(germany, "France");
+    final GamePlayer usa = player(germany, "USA");
+    assertThat(ProUtils.mover(fec)).as("the Commonwealth's").isEqualTo(britain);
+    assertThat(ProUtils.mover(france)).isEqualTo(france);
+    britain.setWhoAmI("AI:" + PlayerTypes.PRO_AI.getLabel());
+    france.setWhoAmI("Human:" + PlayerTypes.PLAYER_TYPE_HUMAN_LABEL);
+    usa.setWhoAmI("AI:" + PlayerTypes.DOES_NOTHING_PLAYER_LABEL);
+    assertThat(ProUtils.isHuman(france)).isTrue();
+    assertThat(ProUtils.isHuman(usa)).isFalse();
+    // no weakening attacks for a person or a passive player to follow up
+    assertThat(ProUtils.movesAsAi(britain)).isTrue();
+    assertThat(ProUtils.movesAsAi(france)).isFalse();
+    assertThat(ProUtils.movesAsAi(usa)).isFalse();
+    assertThat(ProUtils.movesAsAi(ProUtils.mover(fec))).isTrue();
+
+    // a person's units defend Britain's zones only if every enemy of Britain moves before them
+    data.getSequence().setRoundAndStep(1, "Combat Move", britain);
+    final List<GamePlayer> order = ProUtils.getOtherPlayersInTurnOrder(britain);
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final Unit french = infantry.create(1, france).get(0);
+    final Unit british = infantry.create(1, britain).get(0);
+    final Unit american = infantry.create(1, usa).get(0);
+    final Unit commonwealth = infantry.create(1, fec).get(0);
+    assertThat(ProUtils.unitStaysToDefend(britain).test(french)).as("no enemy").isTrue();
+    declareWar(data, germany, britain);
+    assertThat(ProUtils.unitStaysToDefend(britain).test(french))
+        .isEqualTo(ProUtils.isPlayersTurnFirst(order, germany, france));
+    final GamePlayer later =
+        order.subList(order.indexOf(france) + 1, order.size()).stream()
+            .filter(p -> !p.isAllied(britain) && PlayerAttachment.get(p) != null)
+            .filter(p -> PlayerAttachment.get(p).isMajorPower())
+            .findFirst()
+            .orElseThrow();
+    declareWar(data, later, britain);
+    final Predicate<Unit> stays = ProUtils.unitStaysToDefend(britain);
+    assertThat(stays.test(french)).as(later + " moves after France").isFalse();
+    assertThat(stays.test(british)).isTrue();
+    assertThat(stays.test(commonwealth)).isTrue();
+    assertThat(stays.test(american)).as("a passive player's stay").isTrue();
+  }
+
+  /**
    * Milestone 8 step 4: a purchase profile counts only the attacks of the players that threaten it
    * (ProOtherMoveOptions.retainOnly): other players' units leave the largest attacks, and
    * territories only they could attack leave the estimate.
@@ -9794,6 +9884,17 @@ class Gw1936SmokeTest {
             defenseIn(data, american, other, effects, 2, usDestroyer)
                 - defenseIn(data, american, other, effects, 1, usDestroyer))
         .isZero();
+    // the AI's estimates count it too: its strength estimate and the quick battle estimate
+    final List<Unit> attacking = List.of(fighter);
+    final double surprised = ProBattleUtils.estimateStrength(zone, american, attacking, false);
+    final int quick =
+        strongest(quickEstimate(japan, usa, zone, attacking, american).defenders(), false);
+    data.getSequence().setRoundAndStep(1, "Combat Move", usa);
+    assertThat(ProBattleUtils.estimateStrength(zone, american, attacking, false))
+        .isGreaterThan(surprised);
+    assertThat(strongest(quickEstimate(japan, usa, zone, attacking, american).defenders(), false))
+        .isEqualTo(quick + 1);
+    data.getSequence().setRoundAndStep(1, "Combat Move", japan);
     // no scrambling, no facility anti-aircraft fire, no round limit
     assertThat(SurpriseAttack.noScramble(data, zone)).isTrue();
     assertThat(SurpriseAttack.noScramble(data, landing)).isTrue();
@@ -10152,10 +10253,31 @@ class Gw1936SmokeTest {
     data.getSequence().setRoundAndStep(11, "Combat Move", germany);
     assertThat(Blitzkrieg.available(data, germany)).as("not from July 1941").isFalse();
 
-    // the AI uses it at war with a Major Power next to its land units
+    // the AI uses it when its land units next to a Major Power at war with it are clearly stronger
+    // than the defenders of the zone: not at peace, nor against France's border as it stands
     assertThat(ProAbilities.useAbility(germany, Blitzkrieg.KIND)).isFalse();
     declareWar(data, germany, france);
-    assertThat(ProAbilities.useAbility(germany, Blitzkrieg.KIND)).isTrue();
+    assertThat(ProAbilities.useAbility(germany, Blitzkrieg.KIND))
+        .as("France's border is held")
+        .isFalse();
+    final Territory open =
+        data.getMap().getTerritories().stream()
+            .filter(t -> !t.isWater() && france.equals(t.getOwner()))
+            .filter(
+                t ->
+                    data.getMap().getNeighbors(t, Matches.territoryIsLand()).stream()
+                        .anyMatch(
+                            n ->
+                                n.anyUnitsMatch(
+                                    Matches.unitIsOwnedBy(germany)
+                                        .and(Matches.unitIsLand())
+                                        .and(Matches.unitIsNotInfrastructure()))))
+            .findFirst()
+            .orElseThrow();
+    final List<Unit> defending = open.getMatches(Matches.unitIsNotInfrastructure());
+    open.getUnitCollection().removeAll(defending);
+    assertThat(ProAbilities.useAbility(germany, Blitzkrieg.KIND)).as(open + " empty").isTrue();
+    open.getUnitCollection().addAll(defending);
     assertThat(ProAbilities.useAbility(germany, "kamikaze")).isFalse();
 
     final Comparator<Territory> byName = Comparator.comparing(Territory::getName);
@@ -10213,8 +10335,11 @@ class Gw1936SmokeTest {
     assertThat(Blitzkrieg.usedThisTurn(data, germany)).isTrue();
     assertThat(Blitzkrieg.available(data, germany)).as("once per game").isFalse();
     assertThat(Blitzkrieg.skips(data, second)).isFalse();
-    // no city penalty for its attacking vehicles that turn
+    // no city penalty for its attacking vehicles that turn, in the AI's quick estimate too
     assertThat(strengthAgainst(data, armor, parisians, paris, true, armor.get(0))).isEqualTo(6);
+    assertThat(quickEstimate(germany, france, paris, armor, parisians).attackers())
+        .extracting(f -> strongest(f, true))
+        .isEqualTo(6);
 
     // the first sequence captures the land zone next door
     assertThat(moves.performMove(new MoveDescription(infantry, new Route(from, target)))).isEmpty();
@@ -10259,6 +10384,36 @@ class Gw1936SmokeTest {
     assertThat(Blitzkrieg.skips(data, second)).isTrue();
     assertThat(Blitzkrieg.closedToLandPassage(germany, target)).isFalse();
     assertThat(strengthAgainst(data, armor, parisians, paris, true, armor.get(0))).isEqualTo(4);
+    assertThat(quickEstimate(germany, france, paris, armor, parisians).attackers())
+        .extracting(f -> strongest(f, true))
+        .isEqualTo(4);
+  }
+
+  /** The odds calculator's quick estimate of a battle (GameDataBattleAdapter). */
+  private static BattleScenario quickEstimate(
+      final GamePlayer attacker,
+      final GamePlayer defender,
+      final Territory t,
+      final List<Unit> attacking,
+      final List<Unit> defending) {
+    return new GameDataBattleAdapter()
+        .toScenario(
+            attacker,
+            defender,
+            t,
+            attacking,
+            defending,
+            List.of(),
+            TerritoryEffectHelper.getEffects(t),
+            new BattleOptions(false, List.of(), List.of()));
+  }
+
+  /** The highest attack (or defense) of a force's units in a quick estimate. */
+  private static int strongest(final Force force, final boolean attack) {
+    return force.counts().keySet().stream()
+        .mapToInt(k -> attack ? k.profile().attack() : k.profile().defense())
+        .max()
+        .orElse(0);
   }
 
   /**

@@ -619,6 +619,7 @@ public final class ProMatches {
         Matches.unitIsOwnedBy(player)
             .negate()
             .and(Matches.isUnitAllied(player))
+            .and(ProUtils.unitStaysToDefend(player))
             .and(
                 Matches.unitIsBeingTransportedByOrIsDependentOfSomeUnitInThisList(
                         t.getUnits(), player, false)

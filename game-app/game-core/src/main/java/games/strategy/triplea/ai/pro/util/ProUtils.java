@@ -12,6 +12,7 @@ import games.strategy.engine.data.RelationshipTracker;
 import games.strategy.engine.data.Resource;
 import games.strategy.engine.data.Territory;
 import games.strategy.engine.data.Unit;
+import games.strategy.engine.framework.startup.ui.PlayerTypes;
 import games.strategy.triplea.Constants;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.PlayerAttachment;
@@ -19,6 +20,7 @@ import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.Matches;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -67,6 +69,51 @@ public final class ProUtils {
     final List<GamePlayer> players = getOtherPlayersInTurnOrder(player);
     players.removeIf(currentPlayer -> relationshipTracker.isAllied(player, currentPlayer));
     return players;
+  }
+
+  /** Whether a person plays {@code player}: the AI cannot know their moves. */
+  public static boolean isHuman(final GamePlayer player) {
+    return "Human".equalsIgnoreCase(player.getPlayerType().id);
+  }
+
+  /** Whether an AI that makes moves plays {@code player} (not a person, nor "Does Nothing"). */
+  public static boolean movesAsAi(final GamePlayer player) {
+    return player.isAi()
+        && !PlayerTypes.DOES_NOTHING_PLAYER_LABEL.equals(player.getPlayerType().name);
+  }
+
+  /**
+   * Who moves {@code owner}'s units: the player it gives them to (e.g. FEC's to Great Britain, the
+   * Commonwealth's), or itself.
+   */
+  public static GamePlayer mover(final GamePlayer owner) {
+    final PlayerAttachment pa = PlayerAttachment.get(owner);
+    return pa == null || pa.getGiveUnitControl().isEmpty()
+        ? owner
+        : pa.getGiveUnitControl().iterator().next();
+  }
+
+  /**
+   * Allied units {@code player} may count on to defend where they are: its own and an AI's, and a
+   * person's only when every player at war with {@code player} moves before that person's next
+   * turn, since a person may move them away first. APPROX: by player, not by the attacker of each
+   * zone.
+   */
+  public static Predicate<Unit> unitStaysToDefend(final GamePlayer player) {
+    final Map<GamePlayer, Boolean> stays = new HashMap<>();
+    return u ->
+        stays.computeIfAbsent(
+            mover(u.getOwner()),
+            m -> {
+              if (m.equals(player) || !isHuman(m)) {
+                return true;
+              }
+              final RelationshipTracker relationships = player.getData().getRelationshipTracker();
+              final List<GamePlayer> order = getOtherPlayersInTurnOrder(player);
+              return order.stream()
+                  .filter(e -> relationships.isAtWar(player, e))
+                  .allMatch(e -> isPlayersTurnFirst(order, e, m));
+            });
   }
 
   public static boolean isPlayersTurnFirst(

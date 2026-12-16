@@ -75,6 +75,9 @@ public final class ProBattleUtils {
                     .lhtrHeavyBombers(Properties.getLhtrHeavyBombers(data.getProperties()))
                     .gameDiceSides(data.getDiceSides())
                     .territoryEffects(TerritoryEffectHelper.getEffects(t))
+                    // the battle's first round: a Surprise Attack's -1 (Global War 1936)
+                    .battleSite(t)
+                    .battleRound(1)
                     .build())
             .calculateTotalPower();
     final List<Unit> defendersWithHitPoints =
@@ -154,6 +157,9 @@ public final class ProBattleUtils {
                     .lhtrHeavyBombers(Properties.getLhtrHeavyBombers(data.getProperties()))
                     .gameDiceSides(data.getDiceSides())
                     .territoryEffects(TerritoryEffectHelper.getEffects(t))
+                    // the battle's first round: a Surprise Attack's -1 (Global War 1936)
+                    .battleSite(t)
+                    .battleRound(1)
                     .build())
             .calculateTotalPower();
     return (myPower * 6.0 / data.getDiceSides());

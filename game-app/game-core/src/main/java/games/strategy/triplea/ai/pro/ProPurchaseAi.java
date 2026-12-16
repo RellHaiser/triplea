@@ -1337,7 +1337,8 @@ class ProPurchaseAi {
     for (final ProPurchaseTerritory ppt : purchaseTerritories.values()) {
       for (final ProPlaceTerritory placeTerritory : ppt.getCanPlaceTerritories()) {
         final Territory t = placeTerritory.getTerritory();
-        final List<Unit> units = t.getMatches(Matches.isUnitAllied(player));
+        final List<Unit> units =
+            t.getMatches(Matches.isUnitAllied(player).and(ProUtils.unitStaysToDefend(player)));
         placeTerritory.setDefendingUnits(units);
         ProLogger.debug(t + " has numDefenders=" + units.size());
       }
@@ -1703,7 +1704,9 @@ class ProPurchaseAi {
       }
       final ProPlaceTerritory place =
           new ProPurchaseTerritory(t, data, player, 0).getCanPlaceTerritories().get(0);
-      final List<Unit> defenders = new ArrayList<>(t.getMatches(Matches.isUnitAllied(player)));
+      final List<Unit> defenders =
+          new ArrayList<>(
+              t.getMatches(Matches.isUnitAllied(player).and(ProUtils.unitStaysToDefend(player))));
       defenders.addAll(ProPurchaseUtils.getPlaceUnits(t, purchaseTerritories));
       place.setDefendingUnits(defenders);
       final ProBattleResult result = battleAgainstMaxAttack(t, defenders);
@@ -2300,7 +2303,8 @@ class ProPurchaseAi {
       } else {
 
         // Find current battle result
-        final List<Unit> defenders = t.getMatches(Matches.isUnitAllied(player));
+        final List<Unit> defenders =
+            t.getMatches(Matches.isUnitAllied(player).and(ProUtils.unitStaysToDefend(player)));
         final Set<Unit> enemyAttackingUnits =
             new HashSet<>(enemyAttackOptions.getMax(t).getMaxUnits());
         enemyAttackingUnits.addAll(enemyAttackOptions.getMax(t).getMaxAmphibUnits());

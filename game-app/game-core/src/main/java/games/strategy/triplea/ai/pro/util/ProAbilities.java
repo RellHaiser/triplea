@@ -18,6 +18,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * The AI and the national special abilities of combat movement ({@link Abilities}): before its
@@ -32,30 +33,48 @@ public final class ProAbilities {
   private ProAbilities() {}
 
   /**
-   * Whether the AI uses its special ability of {@code kind} now. Blitzkrieg (rule 15.1): when a
-   * Major Power it is at war with possesses a land zone next to one where it has land units.
+   * How much stronger than the defenders (ProBattleUtils.estimateStrengthDifference, 50 for equal)
+   * the land units next to an Enemy Major Power's land zone must be for Blitzkrieg to pay.
+   */
+  static final double BLITZKRIEG_STRENGTH = 65;
+
+  /**
+   * Whether the AI uses its special ability of {@code kind} now. Blitzkrieg (rule 15.1): when it
+   * can attack a land zone of a Major Power it is at war with, with its land units next to the zone
+   * clearly stronger than the defenders ({@link #BLITZKRIEG_STRENGTH}), so that the second sequence
+   * has an attack to follow.
    */
   public static boolean useAbility(final GamePlayer nation, final String kind) {
     if (!Blitzkrieg.KIND.equals(kind)) {
       return false;
     }
     final GameData data = nation.getData();
-    for (final Territory t : data.getMap().getTerritories()) {
-      if (t.isWater()
-          || !t.anyUnitsMatch(
-              Matches.unitIsOwnedBy(nation)
-                  .and(Matches.unitIsLand())
-                  .and(Matches.unitIsNotInfrastructure()))) {
+    final Predicate<Unit> attacker =
+        Matches.unitIsOwnedBy(nation)
+            .and(Matches.unitIsLand())
+            .and(Matches.unitIsNotInfrastructure())
+            .and(Matches.unitHasMovementLeft());
+    for (final Territory n : data.getMap().getTerritories()) {
+      final PlayerAttachment pa = n.isWater() ? null : PlayerAttachment.get(n.getOwner());
+      if (pa == null
+          || !pa.isMajorPower()
+          || !data.getRelationshipTracker().isAtWar(nation, n.getOwner())) {
         continue;
       }
-      for (final Territory n : data.getMap().getNeighbors(t)) {
-        final PlayerAttachment pa = n.isWater() ? null : PlayerAttachment.get(n.getOwner());
-        if (pa != null
-            && pa.isMajorPower()
-            && data.getRelationshipTracker().isAtWar(nation, n.getOwner())) {
-          ProLogger.info(nation.getName() + " uses Blitzkrieg: an Enemy Major Power next to " + t);
-          return true;
-        }
+      final List<Unit> attackers = new ArrayList<>();
+      for (final Territory t : data.getMap().getNeighbors(n, Matches.territoryIsLand())) {
+        attackers.addAll(t.getMatches(attacker));
+      }
+      if (attackers.isEmpty()) {
+        continue;
+      }
+      final List<Unit> defenders =
+          n.getMatches(Matches.enemyUnit(nation).and(Matches.unitIsNotInfrastructure()));
+      final double strength = ProBattleUtils.estimateStrengthDifference(n, attackers, defenders);
+      if (strength >= BLITZKRIEG_STRENGTH) {
+        ProLogger.info(
+            nation.getName() + " uses Blitzkrieg: " + n + " can be attacked, strength " + strength);
+        return true;
       }
     }
     return false;

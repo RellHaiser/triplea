@@ -39,6 +39,7 @@ import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.AbstractMoveDelegate;
 import games.strategy.triplea.delegate.GameStepPropertiesHelper;
 import games.strategy.triplea.delegate.Matches;
+import games.strategy.triplea.delegate.ShipRepairs;
 import games.strategy.triplea.delegate.data.MoveValidationResult;
 import games.strategy.triplea.delegate.move.validation.MoveValidator;
 import games.strategy.triplea.delegate.remote.IMoveDelegate;
@@ -57,6 +58,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.mutable.MutableObject;
@@ -1872,12 +1874,14 @@ class ProNonCombatMoveAi {
         // A damaged ship only heals at a facility, so prefer a safe one; fall back to any zone if
         // none has positive value
         final Set<Territory> repairTerritories =
-            proData.isBeta()
-                ? ProRepairUtils.findRepairTerritories(player, u, currentUnitMoveMap.get(u))
-                    .stream()
-                    .filter(t -> moveMap.get(t).isCanHold())
-                    .collect(Collectors.toSet())
-                : Set.of();
+            ShipRepairs.inUse(data)
+                ? towardsRepair(u, currentUnitMoveMap.get(u), moveMap)
+                : proData.isBeta()
+                    ? ProRepairUtils.findRepairTerritories(player, u, currentUnitMoveMap.get(u))
+                        .stream()
+                        .filter(t -> moveMap.get(t).isCanHold())
+                        .collect(Collectors.toSet())
+                    : Set.of();
         final List<Collection<Territory>> candidatePasses =
             repairTerritories.isEmpty()
                 ? List.of(currentUnitMoveMap.get(u))
@@ -1904,7 +1908,9 @@ class ProNonCombatMoveAi {
                   String.format(
                       "%s, value=%s, seaValue=%s, tValue=%s, transports=%s, isSafeForEvader=%s",
                       t, value, seaValue, proTerritory.getValue(), transports, isSafeForEvader));
-              if (value > maxValue) {
+              // a damaged ship takes the best of its repair zones even if none has value
+              if (value > maxValue
+                  || (maxValueTerritory == null && candidates == repairTerritories)) {
                 maxValue = value;
                 maxValueTerritory = t;
               }
@@ -2670,5 +2676,45 @@ class ProNonCombatMoveAi {
       ProLogger.traceUnitCounts(
           "  --- Enemy bombard units ---", proTerritory.getMaxEnemyBombardUnits());
     }
+  }
+
+  /**
+   * With repair slots (ShipRepairs): the safe zones a damaged ship should move to, those beside a
+   * yard of its owner with a slot free where it is repaired after a whole turn there, or else those
+   * nearest such a zone by sea, if nearer than where it is. Ships needed to defend a sea zone were
+   * given their zones before this. Empty if it is undamaged, has no such yard, or cannot get nearer
+   * safely.
+   */
+  private Set<Territory> towardsRepair(
+      final Unit ship,
+      final Collection<Territory> reachable,
+      final Map<Territory, ProTerritory> moveMap) {
+    final Set<Territory> yards = ShipRepairs.repairZones(data, player, ship);
+    if (yards.isEmpty()) {
+      return Set.of();
+    }
+    final List<Territory> safe =
+        reachable.stream().filter(t -> t.isWater() && moveMap.get(t).isCanHold()).toList();
+    final Set<Territory> there =
+        safe.stream().filter(yards::contains).collect(Collectors.toCollection(HashSet::new));
+    if (!there.isEmpty()) {
+      return there;
+    }
+    final ToIntFunction<Territory> distance =
+        t ->
+            yards.stream()
+                .mapToInt(y -> data.getMap().getDistance(t, y, Matches.territoryIsWater()))
+                .filter(d -> d >= 0)
+                .min()
+                .orElse(Integer.MAX_VALUE);
+    final Territory from = unitTerritoryMap.get(ship);
+    final int now = from == null ? Integer.MAX_VALUE : distance.applyAsInt(from);
+    final int best = safe.stream().mapToInt(distance).min().orElse(Integer.MAX_VALUE);
+    if (best >= now || best == Integer.MAX_VALUE) {
+      return Set.of();
+    }
+    return safe.stream()
+        .filter(t -> distance.applyAsInt(t) == best)
+        .collect(Collectors.toCollection(HashSet::new));
   }
 }

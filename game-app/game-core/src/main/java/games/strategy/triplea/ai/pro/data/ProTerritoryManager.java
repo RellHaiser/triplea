@@ -219,8 +219,10 @@ public class ProTerritoryManager {
           final GamePlayer alliedPlayer = CollectionUtils.getAny(alliedUnits).getOwner();
           final Optional<Territory> optionalCapital =
               TerritoryAttachment.getFirstOwnedCapitalOrFirstUnownedCapital(alliedPlayer, gameMap);
+          // not for a person or a passive player, who may not attack there
           if (optionalCapital.isPresent()
-              && !gameMap.getNeighbors(optionalCapital.get()).contains(t)) {
+              && !gameMap.getNeighbors(optionalCapital.get()).contains(t)
+              && ProUtils.movesAsAi(ProUtils.mover(alliedPlayer))) {
 
             // Get max enemy defenders
             final Set<Unit> additionalEnemyDefenders = new HashSet<>();

@@ -10,6 +10,8 @@ import games.strategy.engine.data.UnitTypeList;
 import games.strategy.triplea.Properties;
 import games.strategy.triplea.attachments.UnitAttachment;
 import games.strategy.triplea.attachments.UnitSupportAttachment;
+import games.strategy.triplea.delegate.Blitzkrieg;
+import games.strategy.triplea.delegate.SurpriseAttack;
 import games.strategy.triplea.delegate.TechTracker;
 import games.strategy.triplea.delegate.TerritoryEffectHelper;
 import games.strategy.triplea.odds.calculator.context.model.BattleOptions;
@@ -111,27 +113,40 @@ public class GameDataBattleAdapter {
     final SupportModel support = supportModel(data, attacker, defender);
     final boolean seaBattle = location.isWater();
     final boolean alliedAirIndependent = Properties.getAlliedAirIndependent(data.getProperties());
+    // Blitzkrieg (Global War 1936 rule 15.1): no city penalty for the attacker's units that turn
+    final Collection<TerritoryEffect> offenseEffects =
+        attackers.stream()
+            .filter(u -> u.isOwnedBy(attacker))
+            .findFirst()
+            .map(u -> Blitzkrieg.attackEffects(u, effects))
+            .orElse(effects);
+    // a Surprise Attack's -1 (Global War 1936 rule 15.4) on the defenders; APPROX: in every round
+    // of the estimate, where the rule has it in the first
+    final int surprise =
+        defenders.isEmpty() ? 0 : SurpriseAttack.defensePenalty(defenders.get(0), location, 1);
     return new BattleScenario(
         toForce(
             attackers,
             attacker,
             Side.OFFENSE,
-            effects,
+            offenseEffects,
             support,
             seaBattle,
             rules.lhtrHeavyBombers(),
             true,
             alliedAirIndependent),
-        toForce(
-            defenders,
-            defender,
-            Side.DEFENSE,
-            effects,
-            support,
-            seaBattle,
-            rules.lhtrHeavyBombers(),
-            false,
-            true),
+        withDefensePenalty(
+            toForce(
+                defenders,
+                defender,
+                Side.DEFENSE,
+                effects,
+                support,
+                seaBattle,
+                rules.lhtrHeavyBombers(),
+                false,
+                true),
+            surprise),
         seaBattle
             ? new Force(Map.of())
             : toBombardForce(bombarders, attacker, effects, support, rules.lhtrHeavyBombers()),
@@ -267,6 +282,43 @@ public class GameDataBattleAdapter {
       counts.merge(new Key(profile, Lifecycle.ACTIVE), 1, Integer::sum);
     }
     return new Force(Map.copyOf(counts));
+  }
+
+  /** {@code force} with {@code penalty} less defense for each unit but anti-aircraft guns. */
+  private static Force withDefensePenalty(final Force force, final int penalty) {
+    if (penalty <= 0) {
+      return force;
+    }
+    final Map<Key, Integer> counts = new LinkedHashMap<>();
+    force
+        .counts()
+        .forEach(
+            (key, count) ->
+                counts.merge(
+                    new Key(withDefense(key.profile(), penalty), key.state()),
+                    count,
+                    Integer::sum));
+    return new Force(counts);
+  }
+
+  private static CombatProfile withDefense(final CombatProfile profile, final int penalty) {
+    if (profile.flags().contains(CombatFlag.IS_AA)) {
+      return profile;
+    }
+    return new CombatProfile(
+        profile.type(),
+        profile.attack(),
+        Math.max(0, profile.defense() - penalty),
+        profile.rolls(),
+        profile.maxRoundsAa(),
+        profile.maxAaAttacks(),
+        profile.hitPoints(),
+        profile.domain(),
+        profile.damage(),
+        profile.gives(),
+        profile.receives(),
+        profile.flags(),
+        profile.next() == null ? null : withDefense(profile.next(), penalty));
   }
 
   /** The same profile, and every damaged successor, with {@code added} flags set. */
