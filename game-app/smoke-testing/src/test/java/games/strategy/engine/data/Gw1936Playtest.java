@@ -1,6 +1,7 @@
 package games.strategy.engine.data;
 
 import games.strategy.triplea.Constants;
+import games.strategy.triplea.ai.pro.util.ProPurchaseProfile;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
 import games.strategy.triplea.delegate.Objectives;
@@ -12,10 +13,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +46,12 @@ final class Gw1936Playtest {
   private final Map<GamePlayer, Long> nanos = new LinkedHashMap<>();
   // IPP left unspent after each nation's Place Units step, before income is collected
   private final Map<GamePlayer, Integer> left = new LinkedHashMap<>();
+  // what each nation's Purchase step spent this round: land, air, naval, facilities, other (stage
+  // payments, upgrades, repairs)
+  private final Map<GamePlayer, int[]> bought = new LinkedHashMap<>();
+  // each nation's IPP and units in hand after the last step, to see what a Purchase step spent
+  private final Map<GamePlayer, Integer> ippBefore = new LinkedHashMap<>();
+  private final Map<GamePlayer, Set<Unit>> handBefore = new LinkedHashMap<>();
   private final Map<String, Integer> firstRound = new LinkedHashMap<>();
   private final Map<Integer, List<String>> events = new TreeMap<>();
   private final List<String> rows = new ArrayList<>();
@@ -70,10 +79,43 @@ final class Gw1936Playtest {
       if (step.getName().endsWith("Place")) {
         left.put(player, player.getResources().getQuantity(Constants.PUS));
       }
+      if (step.getName().endsWith("Purchase") && ippBefore.containsKey(player)) {
+        noteBought(player);
+      }
+    }
+    for (final GamePlayer p : nations) {
+      ippBefore.put(p, p.getResources().getQuantity(Constants.PUS));
+      handBefore.put(p, new HashSet<>(p.getUnits()));
     }
     if (data.getSequence().getRound() != roundBefore) {
       endOfRound(roundBefore);
     }
+  }
+
+  /** What {@code player}'s Purchase step bought: the new units in hand, by kind, and the rest. */
+  private void noteBought(final GamePlayer player) {
+    final int spent = ippBefore.get(player) - player.getResources().getQuantity(Constants.PUS);
+    final Map<UnitType, Integer> cost = new LinkedHashMap<>();
+    for (final ProductionRule rule : player.getProductionFrontier().getRules()) {
+      final int pus =
+          rule.getCosts().keySet().stream()
+              .filter(r -> r.getName().equals(Constants.PUS))
+              .mapToInt(r -> rule.getCosts().getInt(r))
+              .sum();
+      rule.getResults().keySet().stream()
+          .filter(UnitType.class::isInstance)
+          .forEach(k -> cost.put((UnitType) k, pus / Math.max(1, rule.getResults().getInt(k))));
+    }
+    final int[] row = bought.computeIfAbsent(player, p -> new int[5]);
+    int units = 0;
+    for (final Unit u : player.getUnits()) {
+      if (!handBefore.get(player).contains(u)) {
+        final int c = cost.getOrDefault(u.getType(), 0);
+        row[ProPurchaseProfile.kind(u.getType()).ordinal()] += c;
+        units += c;
+      }
+    }
+    row[4] += spent - units;
   }
 
   private void endOfRound(final int round) {
@@ -105,7 +147,7 @@ final class Gw1936Playtest {
       final double seconds = nanos.getOrDefault(p, 0L) / 1e9;
       rows.add(
           String.format(
-              "| %d | %s | %s | %d | %d | %d | %s | %d | %d | %d | %d | %.0f | %s |",
+              "| %d | %s | %s | %d | %d | %d | %s | %s | %d | %d | %d | %d | %.0f | %s |",
               round,
               date(round),
               p.getName(),
@@ -113,6 +155,11 @@ final class Gw1936Playtest {
               production,
               p.getResources().getQuantity(Constants.PUS),
               left.containsKey(p) ? String.valueOf(left.get(p)) : "-",
+              bought.containsKey(p)
+                  ? java.util.Arrays.stream(bought.get(p))
+                      .mapToObj(String::valueOf)
+                      .collect(Collectors.joining("/"))
+                  : "-",
               units.size(),
               tuv,
               VictoryPoints.of(data, p),
@@ -142,6 +189,7 @@ final class Gw1936Playtest {
         String.format("%.0f", (System.nanoTime() - start) / 6e10));
     nanos.clear();
     left.clear();
+    bought.clear();
   }
 
   /** Wars begun and surrenders since the last call, recorded as happening in {@code round}. */
@@ -245,10 +293,10 @@ final class Gw1936Playtest {
 
 ## Nations by round
 
-Zones: land zones owned; Prod: their production; IPP: held at the end of the round, after income; Left: IPP left unspent after its Place Units step; TUV: the value of its units; VP: its victory points; Obj: strategic objectives met; Sec: seconds its AI spent in the round; Wars: the nations listed here it is at war with.
+Zones: land zones owned; Prod: their production; IPP: held at the end of the round, after income; Left: IPP left unspent after its Place Units step; Bought: IPP its Purchase step spent on land, air and naval units, facilities, and other things (stage payments, upgrades, repairs); TUV: the value of its units; VP: its victory points; Obj: strategic objectives met; Sec: seconds its AI spent in the round; Wars: the nations listed here it is at war with.
 
-| Round | Date | Nation | Zones | Prod | IPP | Left | Units | TUV | VP | Obj | Sec | Wars |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Round | Date | Nation | Zones | Prod | IPP | Left | Bought | Units | TUV | VP | Obj | Sec | Wars |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 """);
     rows.forEach(r -> out.append(r).append('\n'));
     return out.toString();

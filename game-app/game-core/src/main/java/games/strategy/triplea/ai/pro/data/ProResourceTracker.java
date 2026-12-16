@@ -11,6 +11,8 @@ public class ProResourceTracker {
 
   private final IntegerMap<Resource> resources;
   private IntegerMap<Resource> tempPurchases = new IntegerMap<>();
+  // held back for a later part of the purchase (e.g. a purchase profile's naval share)
+  private IntegerMap<Resource> held = new IntegerMap<>();
 
   public ProResourceTracker(final GamePlayer player) {
     resources = player.getResources().getResourcesCopy();
@@ -58,6 +60,21 @@ public class ProResourceTracker {
     tempPurchases = new IntegerMap<>();
   }
 
+  /**
+   * Holds back {@code pus} PUs (at most those remaining) from what the purchase may spend, until
+   * {@link #release}; replaces what was held before.
+   */
+  public void hold(final int pus, final GameState data) {
+    held = new IntegerMap<>();
+    final Resource resource = data.getResourceList().getResourceOrThrow(Constants.PUS);
+    held.put(resource, Math.max(0, Math.min(pus, getRemaining().getInt(resource))));
+  }
+
+  /** Makes everything held back available again. */
+  public void release() {
+    held = new IntegerMap<>();
+  }
+
   public boolean isEmpty() {
     final IntegerMap<Resource> remaining = getRemaining();
     return !remaining.isEmpty() && remaining.allValuesEqual(0);
@@ -81,6 +98,7 @@ public class ProResourceTracker {
   private IntegerMap<Resource> getRemaining() {
     final IntegerMap<Resource> combinedResources = new IntegerMap<>(resources);
     combinedResources.subtract(tempPurchases);
+    combinedResources.subtract(held);
     return combinedResources;
   }
 }

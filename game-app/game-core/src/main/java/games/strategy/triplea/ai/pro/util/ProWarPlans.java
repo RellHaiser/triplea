@@ -151,6 +151,24 @@ public final class ProWarPlans {
   }
 
   /**
+   * Whether a war {@code player} plans on {@code other} may come within {@code rounds} rounds: its
+   * window opens by then and its conditions hold now (or its or-from round comes by then), whatever
+   * the strength.
+   */
+  public static boolean warSoon(
+      final GameData data, final GamePlayer player, final GamePlayer other, final int rounds) {
+    final int round = data.getSequence().getRound() + rounds;
+    return PoliticalActionAttachment.getPoliticalActionAttachments(player).stream()
+        .filter(a -> a.getAiWarPlan() != null)
+        .filter(a -> enemies(data, player, a).contains(other))
+        .anyMatch(
+            a ->
+                of(a)
+                    .map(p -> round >= p.earliest() && afterHolds(data, player, p, round))
+                    .orElse(false));
+  }
+
+  /**
    * The targets (aiWarPlanTargets) of {@code player}'s planned wars that are on (it is at war with
    * a nation the declaration is on) or due by window and conditions, whatever the strength.
    */

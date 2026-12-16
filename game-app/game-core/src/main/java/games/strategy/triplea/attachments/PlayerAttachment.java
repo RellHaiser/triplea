@@ -349,6 +349,12 @@ public class PlayerAttachment extends DefaultAttachment {
   @Getter private int shipsFreeFrom = 0;
   //
   @Getter private @Nullable String shipsKeepOutOf = null;
+  // the AI's purchase profile (e.g. Global War 1936 milestone 8): "land:air:naval" shares of its
+  // spending in percent, at peace and at war, and the technologies to roll for first
+  // ("Name:Name"), see ProPurchaseProfile
+  @Getter private @Nullable String aiPurchasePeace = null;
+  @Getter private @Nullable String aiPurchaseWar = null;
+  @Getter private @Nullable String aiResearch = null;
   //
   @Getter private @Nullable String escortSeas = null;
   // rules 1.8, 1.13: "Passage:Nation", passages the player permits a nation (recorded by the
@@ -798,6 +804,53 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetEscortSeas() {
     escortSeas = null;
+  }
+
+  private static String purchaseShares(final String name, final String value)
+      throws GameParseException {
+    final String[] s = value.split(":");
+    try {
+      if (s.length == 3) {
+        int total = 0;
+        for (final String share : s) {
+          final int n = Integer.parseInt(share);
+          if (n < 0) {
+            throw new NumberFormatException(share);
+          }
+          total += n;
+        }
+        if (total > 0) {
+          return value.intern();
+        }
+      }
+    } catch (final NumberFormatException e) {
+      // reported below
+    }
+    throw new GameParseException(name + " must be land:air:naval shares, got " + value);
+  }
+
+  private void setAiPurchasePeace(final String value) throws GameParseException {
+    aiPurchasePeace = purchaseShares("aiPurchasePeace", value);
+  }
+
+  private void resetAiPurchasePeace() {
+    aiPurchasePeace = null;
+  }
+
+  private void setAiPurchaseWar(final String value) throws GameParseException {
+    aiPurchaseWar = purchaseShares("aiPurchaseWar", value);
+  }
+
+  private void resetAiPurchaseWar() {
+    aiPurchaseWar = null;
+  }
+
+  private void setAiResearch(final String value) {
+    aiResearch = value.intern();
+  }
+
+  private void resetAiResearch() {
+    aiResearch = null;
   }
 
   private void setPassageGranted(final String value) {
@@ -2815,6 +2868,18 @@ public class PlayerAttachment extends DefaultAttachment {
           Optional.of(
               MutableProperty.ofString(
                   this::setEscortSeas, this::getEscortSeas, this::resetEscortSeas));
+      case "aiPurchasePeace" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setAiPurchasePeace, this::getAiPurchasePeace, this::resetAiPurchasePeace));
+      case "aiPurchaseWar" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setAiPurchaseWar, this::getAiPurchaseWar, this::resetAiPurchaseWar));
+      case "aiResearch" ->
+          Optional.of(
+              MutableProperty.ofString(
+                  this::setAiResearch, this::getAiResearch, this::resetAiResearch));
       case "passageGranted" ->
           Optional.of(
               MutableProperty.of(

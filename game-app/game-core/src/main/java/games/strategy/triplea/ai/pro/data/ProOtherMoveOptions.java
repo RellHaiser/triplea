@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.triplea.java.collections.CollectionUtils;
 
 /** The result of an AI movement analysis for another player's possible moves. */
@@ -43,6 +44,24 @@ public class ProOtherMoveOptions {
       return result;
     }
     return new ArrayList<>();
+  }
+
+  /**
+   * Keeps only the units that {@code keep} holds for in the largest moves, and only the territories
+   * those can still reach (e.g. the attacks of the players that threaten a purchase profile, see
+   * ProPurchaseProfile.threatens).
+   */
+  public void retainOnly(final Predicate<Unit> keep) {
+    maxMoveMap
+        .values()
+        .forEach(
+            t -> {
+              t.getMaxUnits().removeIf(keep.negate());
+              t.getMaxAmphibUnits().removeIf(keep.negate());
+              t.getMaxBombardUnits().removeIf(keep.negate());
+            });
+    maxMoveMap.values().removeIf(t -> t.getMaxUnits().isEmpty() && t.getMaxAmphibUnits().isEmpty());
+    moveMaps.keySet().retainAll(maxMoveMap.keySet());
   }
 
   @Override

@@ -32,7 +32,9 @@ import games.strategy.triplea.ai.AiRandom;
 import games.strategy.triplea.ai.BorderFacingChoice;
 import games.strategy.triplea.ai.pro.ProAi;
 import games.strategy.triplea.ai.pro.ProData;
+import games.strategy.triplea.ai.pro.data.ProOtherMoveOptions;
 import games.strategy.triplea.ai.pro.data.ProPurchaseOptionMap;
+import games.strategy.triplea.ai.pro.data.ProTerritory;
 import games.strategy.triplea.ai.pro.util.ProAbilities;
 import games.strategy.triplea.ai.pro.util.ProAirPatrol;
 import games.strategy.triplea.ai.pro.util.ProCivilWar;
@@ -53,6 +55,7 @@ import games.strategy.triplea.ai.pro.util.ProObjectivePlacement;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.ai.pro.util.ProPortAttacks;
 import games.strategy.triplea.ai.pro.util.ProPorts;
+import games.strategy.triplea.ai.pro.util.ProPurchaseProfile;
 import games.strategy.triplea.ai.pro.util.ProRecruitment;
 import games.strategy.triplea.ai.pro.util.ProRedAid;
 import games.strategy.triplea.ai.pro.util.ProScreening;
@@ -7125,6 +7128,167 @@ class Gw1936SmokeTest {
     create(data, territory(data, "Moscow"), ussr, "infantry", 5);
     data.getSequence().setRoundAndStep(14, "Combat Move", germany);
     assertThat(ProWarPlans.due(data, germany, barbarossa)).isFalse();
+  }
+
+  /**
+   * Milestone 8 step 4: a purchase profile counts only the attacks of the players that threaten it
+   * (ProOtherMoveOptions.retainOnly): other players' units leave the largest attacks, and
+   * territories only they could attack leave the estimate.
+   */
+  @Test
+  void enemyAttacksKeepOnlyThreats() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer poland = player(germany, "Poland");
+    final GamePlayer france = player(germany, "France");
+    final List<Territory> land =
+        data.getMap().getTerritoriesOwnedBy(germany).stream()
+            .filter(t -> !t.isWater())
+            .limit(2)
+            .toList();
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    final ProData proData = new ProData();
+    // Poland may attack the first territory, with France's ships bombarding; France the second
+    final ProTerritory fromPoland = new ProTerritory(land.get(0), proData);
+    fromPoland.getMaxUnits().addAll(infantry.create(2, poland));
+    fromPoland.getMaxBombardUnits().addAll(infantry.create(1, france));
+    final ProTerritory fromFrance = new ProTerritory(land.get(1), proData);
+    fromFrance.getMaxUnits().addAll(infantry.create(1, france));
+    final ProOtherMoveOptions attacks =
+        new ProOtherMoveOptions(
+            List.of(Map.of(land.get(0), fromPoland), Map.of(land.get(1), fromFrance)),
+            germany,
+            true);
+    assertThat(attacks.getMax(land.get(1))).isNotNull();
+
+    attacks.retainOnly(u -> u.getOwner().equals(poland));
+    assertThat(attacks.getMax(land.get(0)).getMaxUnits()).hasSize(2);
+    assertThat(attacks.getMax(land.get(0)).getMaxBombardUnits()).isEmpty();
+    assertThat(attacks.getMax(land.get(1))).isNull();
+    assertThat(attacks.getAll(land.get(1))).isEmpty();
+  }
+
+  /**
+   * Milestone 8 step 4: a nation's purchase profile (data/rules/purchases.toml). Its peace shares
+   * until it is at war with anyone, then its war shares; each turn's budget leans towards the kind
+   * its forces are short of; what a purchase buys; who threatens it (at war, a person, or a planned
+   * war within two rounds); the technologies it rolls for first; where a border defense pays.
+   */
+  @Test
+  void purchaseProfilesSteerSharesThreatsAndResearch() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    Assumptions.assumeTrue(ProPurchaseProfile.inUse(germany), "the full map only");
+    final GamePlayer poland = player(germany, "Poland");
+    final GamePlayer france = player(germany, "France");
+    assertThat(ProPurchaseProfile.inUse(poland)).isFalse();
+    assertThat(ProPurchaseProfile.shares(poland)).isEmpty();
+
+    final var land = ProPurchaseProfile.Kind.LAND;
+    final var air = ProPurchaseProfile.Kind.AIR;
+    final var naval = ProPurchaseProfile.Kind.NAVAL;
+    assertThat(ProPurchaseProfile.shares(germany).orElseThrow())
+        .as("at peace")
+        .containsEntry(land, .55)
+        .containsEntry(air, .30)
+        .containsEntry(naval, .15);
+
+    // what a purchase buys
+    final Function<String, ProPurchaseProfile.Kind> kind =
+        name -> ProPurchaseProfile.kind(data.getUnitTypeList().getUnitTypeOrThrow(name));
+    assertThat(kind.apply("infantry")).isEqualTo(land);
+    assertThat(kind.apply("fighter")).isEqualTo(air);
+    assertThat(kind.apply("destroyer")).isEqualTo(naval);
+    assertThat(kind.apply("advance_battleship_queue2")).as("a stage payment").isEqualTo(naval);
+    assertThat(kind.apply("upgrade_motorized")).as("an upgrade").isEqualTo(land);
+    assertThat(kind.apply("fortification")).isEqualTo(ProPurchaseProfile.Kind.FACILITY);
+    final List<Unit> army = new ArrayList<>();
+    army.addAll(data.getUnitTypeList().getUnitTypeOrThrow("infantry").create(2, germany));
+    army.addAll(data.getUnitTypeList().getUnitTypeOrThrow("fighter").create(1, germany));
+    assertThat(ProPurchaseProfile.force(germany, army))
+        .containsEntry(land, 6.0)
+        .containsEntry(air, 10.0)
+        .containsEntry(naval, 0.0);
+
+    // the budget leans towards what the forces are short of, at most double, at least half
+    final Map<ProPurchaseProfile.Kind, Double> shares = Map.of(land, .6, air, .3, naval, .1);
+    final Map<ProPurchaseProfile.Kind, Double> even =
+        ProPurchaseProfile.budget(shares, Map.of(land, 60.0, air, 30.0, naval, 10.0));
+    assertThat(even.get(land)).isCloseTo(.6, within(1e-9));
+    assertThat(even.get(naval)).isCloseTo(.1, within(1e-9));
+    final Map<ProPurchaseProfile.Kind, Double> landOnly =
+        ProPurchaseProfile.budget(shares, Map.of(land, 100.0, air, 0.0, naval, 0.0));
+    // land .6 x .6, air .3 x 2, naval .1 x 2, over their sum 1.16
+    assertThat(landOnly.get(land)).isCloseTo(.36 / 1.16, within(1e-9));
+    assertThat(landOnly.get(air)).isCloseTo(.6 / 1.16, within(1e-9));
+    assertThat(landOnly.values().stream().mapToDouble(Double::doubleValue).sum())
+        .isCloseTo(1, within(1e-9));
+    assertThat(ProPurchaseProfile.budget(Map.of(land, 1.0, air, 0.0, naval, 0.0), Map.of()))
+        .containsEntry(land, 1.0)
+        .containsEntry(naval, 0.0);
+
+    // threats: none at peace early; Poland once Germany's war on it is two rounds off; a person
+    assertThat(ProPurchaseProfile.threatens(data, germany, poland)).isFalse();
+    assertThat(ProPurchaseProfile.threatens(data, germany, france)).isFalse();
+    data.getSequence().setRoundAndStep(3, "Purchase", germany);
+    assertThat(ProPurchaseProfile.threatens(data, germany, poland))
+        .as("Germany's war on Poland may come from round 5")
+        .isTrue();
+    assertThat(ProPurchaseProfile.threatens(data, poland, germany)).isTrue();
+    assertThat(ProPurchaseProfile.threatens(data, germany, france)).isFalse();
+    final Territory paris = territory(data, "Paris");
+    final List<Unit> french = paris.getUnitCollection().getMatches(Matches.unitIsOwnedBy(france));
+    assertThat(ProPurchaseProfile.threatening(data, germany, french)).isEmpty();
+    france.setWhoAmI("Human:Human");
+    assertThat(ProPurchaseProfile.threatens(data, germany, france)).as("a person").isTrue();
+    assertThat(ProPurchaseProfile.threatening(data, germany, french)).hasSameSizeAs(french);
+    france.setWhoAmI("AI:Hard (AI)");
+    declareWar(data, germany, france);
+    assertThat(ProPurchaseProfile.threatens(data, germany, france)).isTrue();
+    assertThat(ProPurchaseProfile.shares(germany).orElseThrow())
+        .as("at war")
+        .containsEntry(land, .60)
+        .containsEntry(naval, .10);
+
+    // research: the profile's list first, in its order
+    assertThat(ProPurchaseProfile.research(germany)).startsWith("Heavy Armor");
+    assertThat(ProPurchaseProfile.research(player(germany, "FEC"))).isEmpty();
+    final var rolls = ProStagedTechUtils.choose(data, germany, Set.of());
+    assertThat(rolls).isNotEmpty();
+    assertThat(rolls.get(0).getName()).isEqualTo("Heavy Armor");
+    assertThat(ProStagedTechUtils.choose(data, germany, Set.of("Heavy Armor")))
+        .extracting(TechnologyFrontier::getName)
+        .doesNotContain("Heavy Armor");
+
+    // a fortification faces a threatening neighbour, in the zone most worth it
+    final UnitType fortification = data.getUnitTypeList().getUnitTypeOrThrow("fortification");
+    final List<Territory> german = data.getMap().getTerritoriesOwnedBy(germany);
+    final Predicate<Territory> frenchLand = t -> !t.isWater() && t.isOwnedBy(france);
+    final Territory site =
+        ProPurchaseProfile.borderDefenseSite(
+                fortification,
+                german,
+                frenchLand,
+                t -> true,
+                t -> TerritoryAttachment.get(t).map(TerritoryAttachment::getProduction).orElse(0))
+            .orElseThrow();
+    assertThat(site.isOwnedBy(germany)).isTrue();
+    assertThat(data.getMap().getNeighbors(site).stream().anyMatch(frenchLand)).isTrue();
+    assertThat(
+            ProPurchaseProfile.borderDefenseSite(
+                fortification, german, frenchLand, t -> false, t -> 1))
+        .as("not threatened")
+        .isEmpty();
+    assertThat(
+            ProPurchaseProfile.borderDefenseSite(
+                fortification, german, t -> false, t -> true, t -> 1))
+        .as("no threatening neighbour")
+        .isEmpty();
+    final UnitType coastal = data.getUnitTypeList().getUnitTypeOrThrow("coastal_artillery");
+    final Territory coast =
+        ProPurchaseProfile.borderDefenseSite(coastal, german, Territory::isWater, t -> true, t -> 1)
+            .orElseThrow();
+    assertThat(data.getMap().getNeighbors(coast).stream().anyMatch(Territory::isWater)).isTrue();
   }
 
   /**

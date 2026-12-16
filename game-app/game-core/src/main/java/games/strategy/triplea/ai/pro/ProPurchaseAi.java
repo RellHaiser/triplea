@@ -34,6 +34,7 @@ import games.strategy.triplea.ai.pro.util.ProClockUtils;
 import games.strategy.triplea.ai.pro.util.ProFacilityRepairUtils;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
+import games.strategy.triplea.ai.pro.util.ProPurchaseProfile;
 import games.strategy.triplea.ai.pro.util.ProPurchaseUtils;
 import games.strategy.triplea.ai.pro.util.ProPurchaseValidationUtils;
 import games.strategy.triplea.ai.pro.util.ProTerritoryValueUtils;
@@ -83,6 +84,14 @@ class ProPurchaseAi {
   private ProResourceTracker resourceTracker;
   private ProTerritoryManager territoryManager;
   private final ProCaptureChainUtils.Cache chains = new ProCaptureChainUtils.Cache();
+  // whether the player has a purchase profile (ProPurchaseProfile), outside bids
+  private boolean profiled;
+  // a purchase profile's air and naval shares left unspent, saved from round to round until they
+  // buy a unit (a share smaller than a unit's cost would otherwise never buy one); savedBefore is
+  // what was saved at the start of savedRound, so a second purchase in a round starts from it too
+  private Map<ProPurchaseProfile.Kind, Integer> saved = Map.of();
+  private Map<ProPurchaseProfile.Kind, Integer> savedBefore = Map.of();
+  private int savedRound = -1;
   private boolean isBid = false;
 
   ProPurchaseAi(final AbstractProAi ai) {
@@ -551,6 +560,7 @@ class ProPurchaseAi {
   private void setGameDataAndPlayerFromProData() {
     data = proData.getData();
     player = proData.getPlayer();
+    profiled = ProPurchaseProfile.inUse(player);
   }
 
   Map<Territory, ProPurchaseTerritory> purchase(
@@ -591,6 +601,7 @@ class ProPurchaseAi {
 
     // Determine max enemy attack units and current allied defenders
     territoryManager.populateEnemyAttackOptions(List.of(), placeTerritories);
+    keepThreats();
     findDefendersInPlaceTerritories(purchaseTerritories);
 
     // A cooked capital buys first, so other defenders can't spend the PUs its defence or its
@@ -616,6 +627,10 @@ class ProPurchaseAi {
     final Map<Territory, ProPurchaseTerritory> withoutFactoryTerritories = new HashMap<>();
     purchaseDefendersWithoutFactory(
         purchaseTerritories, withoutFactoryTerritories, purchaseOptions.getWithoutFactoryOptions());
+    final Map<Territory, ProPurchaseTerritory> borderDefenseTerritories = new HashMap<>();
+    if (profiled) {
+      purchaseBorderDefense(purchaseTerritories, borderDefenseTerritories, purchaseOptions);
+    }
 
     // Find strategic value for each territory
     ProLogger.info("Find strategic value for place territories");
@@ -639,9 +654,40 @@ class ProPurchaseAi {
     // Prioritize land place options purchase AA then land units
     final List<ProPlaceTerritory> prioritizedLandTerritories =
         prioritizeLandTerritories(purchaseTerritories);
+    // a purchase profile holds back its air and naval shares while land units are bought
+    int airBudget = 0;
+    int navalBudget = 0;
+    if (profiled) {
+      final Map<ProPurchaseProfile.Kind, Double> budget =
+          ProPurchaseProfile.budget(
+              ProPurchaseProfile.shares(player).orElseThrow(),
+              ProPurchaseProfile.force(player, ProPurchaseProfile.units(data, player)));
+      final int round = data.getSequence().getRound();
+      if (round != savedRound) {
+        savedBefore = saved;
+        savedRound = round;
+      }
+      final int pus = resourceTracker.getRemainingPUs(data);
+      final int savedAir = Math.min(savedBefore.getOrDefault(ProPurchaseProfile.Kind.AIR, 0), pus);
+      final int savedNaval =
+          Math.min(savedBefore.getOrDefault(ProPurchaseProfile.Kind.NAVAL, 0), pus - savedAir);
+      final int fresh = pus - savedAir - savedNaval;
+      airBudget = (int) Math.round(fresh * budget.get(ProPurchaseProfile.Kind.AIR)) + savedAir;
+      navalBudget =
+          canPlaceShips(purchaseTerritories)
+              ? (int) Math.round(fresh * budget.get(ProPurchaseProfile.Kind.NAVAL)) + savedNaval
+              : 0;
+      ProLogger.info(
+          "Purchase profile: of " + pus + " PUs, air " + airBudget + ", naval " + navalBudget);
+      resourceTracker.hold(airBudget + navalBudget, data);
+    }
     purchaseAaUnits(
         purchaseTerritories, prioritizedLandTerritories, purchaseOptions.getAaOptions());
     purchaseLandUnits(purchaseTerritories, prioritizedLandTerritories, purchaseOptions);
+    if (profiled) {
+      resourceTracker.hold(airBudget, data);
+    }
+    final int beforeSea = resourceTracker.getRemainingPUs(data);
 
     // Prioritize sea territories that need defended and purchase additional defenders
     final List<ProPlaceTerritory> needToDefendSeaTerritories =
@@ -668,6 +714,37 @@ class ProPurchaseAi {
         prioritizeSeaTerritories(purchaseTerritories);
     final boolean shouldSaveUpForAFleet =
         purchaseSeaAndAmphibUnits(purchaseTerritories, prioritizedSeaTerritories, purchaseOptions);
+    IntegerMap<ProductionRule> started = new IntegerMap<>();
+    if (profiled) {
+      final int navalLeft = navalBudget - (beforeSea - resourceTracker.getRemainingPUs(data));
+      final int beforeNaval = resourceTracker.getRemainingPUs(data);
+      started =
+          purchaseNavalShare(
+              purchaseTerritories, prioritizedSeaTerritories, purchaseOptions, navalLeft);
+      final int navalUnspent =
+          Math.max(0, navalLeft - (beforeNaval - resourceTracker.getRemainingPUs(data)));
+      resourceTracker.release();
+      // the air share goes on aircraft, before the leftovers (which would buy land units too)
+      final int airUnspent =
+          Math.max(
+              0,
+              airBudget
+                  - purchaseShare(
+                      purchaseTerritories,
+                      prioritizedLandTerritories,
+                      purchaseOptions.getAirOptions(),
+                      airBudget,
+                      "air"));
+      // what is left of the shares is saved, up to the cost of the dearest unit it may buy
+      saved =
+          Map.of(
+              ProPurchaseProfile.Kind.AIR,
+              Math.min(airUnspent, mostCost(purchaseOptions.getAirOptions())),
+              ProPurchaseProfile.Kind.NAVAL,
+              Math.min(navalUnspent, mostCost(purchaseOptions.getSeaDefenseOptions())));
+      resourceTracker.hold(saved.values().stream().mapToInt(Integer::intValue).sum(), data);
+      ProLogger.info("Purchase profile saves " + saved);
+    }
 
     // Try to use any remaining PUs on high value units, except if we need to save up for a fleet.
     // Beta never banks PUs: unspent production goes to fighters instead.
@@ -697,11 +774,15 @@ class ProPurchaseAi {
     final IntegerMap<ProductionRule> upgrades =
         purchaseUpgradesWithRemainingPUs(purchaseOptions.getUpgradeOptions());
     // and on starting a capital ship
-    final IntegerMap<ProductionRule> started =
-        startCapitalShipWithRemainingPUs(purchaseOptions, purchaseTerritories);
+    if (started.isEmpty()) {
+      started = startCapitalShipWithRemainingPUs(purchaseOptions, purchaseTerritories);
+    }
+    // the saved shares stay unspent
+    resourceTracker.release();
 
     // Add factory purchase territory to list
     purchaseTerritories.putAll(factoryPurchaseTerritories);
+    purchaseTerritories.putAll(borderDefenseTerritories);
     mergeWithoutFactory(purchaseTerritories, withoutFactoryTerritories);
 
     // Determine final count of each production rule
@@ -782,6 +863,260 @@ class ProPurchaseAi {
       }
     }
     return finished;
+  }
+
+  /**
+   * A purchase profile buys and places defence only against the players that threaten it
+   * (ProPurchaseProfile.threatens): their attacks are the only ones it counts.
+   */
+  private void keepThreats() {
+    if (!profiled) {
+      return;
+    }
+    final Map<GamePlayer, Boolean> threats = new HashMap<>();
+    territoryManager
+        .getEnemyAttackOptions()
+        .retainOnly(
+            u ->
+                threats.computeIfAbsent(
+                    u.getOwner(), o -> ProPurchaseProfile.threatens(data, player, o)));
+  }
+
+  private static int mostCost(final List<ProPurchaseOption> options) {
+    return options.stream().mapToInt(ProPurchaseOption::getCost).max().orElse(0);
+  }
+
+  private static boolean canPlaceShips(
+      final Map<Territory, ProPurchaseTerritory> purchaseTerritories) {
+    return purchaseTerritories.values().stream()
+        .flatMap(ppt -> ppt.getCanPlaceTerritories().stream())
+        .anyMatch(ppt -> ppt.getTerritory().isWater());
+  }
+
+  /**
+   * Spends what is left of a purchase profile's naval share ({@code budget} PUs,
+   * ProPurchaseProfile) after the sea purchases: a capital ship if none is under construction, then
+   * the warships (submarines too) with the most attack and defence per PU, in the sea zones that
+   * matter most. Returns the capital ship started.
+   */
+  private IntegerMap<ProductionRule> purchaseNavalShare(
+      final Map<Territory, ProPurchaseTerritory> purchaseTerritories,
+      final List<ProPlaceTerritory> prioritizedSeaTerritories,
+      final ProPurchaseOptionMap purchaseOptions,
+      final int budget) {
+    final IntegerMap<ProductionRule> started = new IntegerMap<>();
+    int left = Math.min(budget, resourceTracker.getRemainingPUs(data));
+    if (left <= 0) {
+      return started;
+    }
+    ProLogger.info("Purchase naval share: " + left + " PUs");
+    final boolean building =
+        player
+            .getUnitCollection()
+            .anyMatch(
+                BuildStages.unitIsUnderConstruction()
+                    .and(
+                        u ->
+                            ProPurchaseProfile.kind(u.getType()) == ProPurchaseProfile.Kind.NAVAL));
+    if (!building) {
+      final int before = resourceTracker.getRemainingPUs(data);
+      final Optional<ProPurchaseOption> capitalShip =
+          ProBuildStageUtils.capitalShipToStart(
+                  purchaseOptions.getBuildStageStartOptions(),
+                  purchaseOptions.getStagePaymentOptions(),
+                  player)
+              .filter(o -> o.getCost() <= before);
+      if (capitalShip.isPresent() && capitalShip.get().getCost() <= Math.max(left, 0)) {
+        resourceTracker.purchase(capitalShip.get());
+        started.add(capitalShip.get().getProductionRule(), 1);
+        left -= capitalShip.get().getCost();
+        ProLogger.info("Naval share starts capital ship: " + capitalShip.get().getUnitType());
+      }
+    }
+    final List<ProPurchaseOption> warships =
+        new ArrayList<>(purchaseOptions.getSeaDefenseOptions());
+    purchaseOptions.getSeaSubOptions().stream()
+        .filter(o -> !warships.contains(o))
+        .forEach(warships::add);
+    warships.removeIf(o -> o.isTransport() || (o.getAttack() <= 0 && o.getDefense() <= 0));
+    purchaseShare(purchaseTerritories, prioritizedSeaTerritories, warships, left, "naval");
+    return started;
+  }
+
+  /**
+   * Spends a purchase profile's share ({@code budget} PUs, ProPurchaseProfile) on {@code choices},
+   * those with the most attack and defence per PU, in {@code places} in their order. When what is
+   * left of the share is less than the unit's cost, the unit is bought with the chance of the one
+   * over the other (if the PUs are there), so that a share smaller than a unit's cost still buys
+   * one now and then, as often as the share pays for. Returns the PUs spent.
+   */
+  private int purchaseShare(
+      final Map<Territory, ProPurchaseTerritory> purchaseTerritories,
+      final List<ProPlaceTerritory> places,
+      final List<ProPurchaseOption> choices,
+      final int budget,
+      final String share) {
+    int left = Math.min(budget, resourceTracker.getRemainingPUs(data));
+    final int start = left;
+    for (final ProPlaceTerritory placeTerritory : places) {
+      if (left <= 0) {
+        break;
+      }
+      final Territory t = placeTerritory.getTerritory();
+      final List<Unit> unitsToPlace = new ArrayList<>();
+      for (final ProPurchaseTerritory purchaseTerritory :
+          getPurchaseTerritories(placeTerritory, purchaseTerritories)) {
+        int remainingUnitProduction = purchaseTerritory.getRemainingUnitProduction(t);
+        final List<ProPurchaseOption> options =
+            ProPurchaseValidationUtils.findPurchaseOptionsForTerritory(
+                proData, player, choices, t, purchaseTerritory.getTerritory(), isBid);
+        while (remainingUnitProduction > 0 && left > 0) {
+          ProPurchaseValidationUtils.removeInvalidPurchaseOptions(
+              proData,
+              player,
+              startOfTurnData,
+              options,
+              resourceTracker,
+              remainingUnitProduction,
+              unitsToPlace,
+              purchaseTerritories,
+              0,
+              t);
+          final Map<ProPurchaseOption, Double> efficiencies = new HashMap<>();
+          for (final ProPurchaseOption ppo : options) {
+            efficiencies.put(
+                ppo, Math.pow(ppo.getAttackEfficiency() + ppo.getDefenseEfficiency(), 30));
+          }
+          final Optional<ProPurchaseOption> selected =
+              ProPurchaseUtils.randomizePurchaseOption(efficiencies, share + " share");
+          if (selected.isEmpty()) {
+            break;
+          }
+          if (selected.get().getCost() > left && Math.random() * selected.get().getCost() >= left) {
+            left = 0;
+            break;
+          }
+          resourceTracker.purchase(selected.get());
+          remainingUnitProduction -= selected.get().getQuantity();
+          left -= selected.get().getCost();
+          unitsToPlace.addAll(selected.get().createTempUnits());
+        }
+      }
+      if (!unitsToPlace.isEmpty()) {
+        addUnitsToPlaceTerritory(placeTerritory, unitsToPlace, purchaseTerritories);
+        ProLogger.info(t + ", " + share + " share: " + summarizeUnits(unitsToPlace));
+      }
+    }
+    return start - left;
+  }
+
+  /**
+   * A purchase profile's border defense (ProPurchaseProfile): at most one a turn, costing at most
+   * {@link ProPurchaseProfile#BORDER_DEFENSE_SHARE} of the PUs left, where it pays most: a
+   * fortification in a land territory that land units of a threatening player can attack, with a
+   * free border towards one, coastal artillery where a threatening player's ships can bombard or
+   * land; the most worth a capital, victory city, factory and production give.
+   */
+  private void purchaseBorderDefense(
+      final Map<Territory, ProPurchaseTerritory> purchaseTerritories,
+      final Map<Territory, ProPurchaseTerritory> borderDefenseTerritories,
+      final ProPurchaseOptionMap purchaseOptions) {
+    final int pus = resourceTracker.getRemainingPUs(data);
+    final List<ProPurchaseOption> options =
+        ProPurchaseProfile.borderDefenses(
+            ProPurchaseOption::getUnitType,
+            purchaseOptions.getBuildStageStartOptions(),
+            purchaseOptions.getLandZeroMoveOptions());
+    if (options.isEmpty() || pus <= 0) {
+      return;
+    }
+    final ProOtherMoveOptions enemyAttackOptions = territoryManager.getEnemyAttackOptions();
+    final Map<GamePlayer, Boolean> threats = new HashMap<>();
+    final Predicate<GamePlayer> threatens =
+        p -> threats.computeIfAbsent(p, o -> ProPurchaseProfile.threatens(data, player, o));
+    final List<Territory> candidates =
+        CollectionUtils.getMatches(
+            data.getMap().getTerritoriesOwnedBy(player),
+            Matches.territoryIsLand()
+                .and(ProMatches.territoryIsNotConqueredUnlessPlacementCapturedAllowed(player)));
+    ProPurchaseOption best = null;
+    Territory bestSite = null;
+    double bestWorth = 0;
+    for (final ProPurchaseOption o : options) {
+      if (o.getCost() > pus * ProPurchaseProfile.BORDER_DEFENSE_SHARE
+          || !resourceTracker.hasEnough(o)) {
+        continue;
+      }
+      final UnitType finished =
+          o.getUnitType().getUnitAttachment().getFinishedType(o.getUnitType());
+      final boolean seaOnly = finished.getUnitAttachment().isBorderDefenseSeaOnly();
+      final Predicate<Territory> threatened =
+          t -> {
+            final ProTerritory max = enemyAttackOptions.getMax(t);
+            if (max == null) {
+              return false;
+            }
+            final Collection<Unit> attackers = new ArrayList<>();
+            if (seaOnly) {
+              attackers.addAll(max.getMaxAmphibUnits());
+              attackers.addAll(max.getMaxBombardUnits());
+            } else {
+              attackers.addAll(CollectionUtils.getMatches(max.getMaxUnits(), Matches.unitIsLand()));
+            }
+            return attackers.stream().anyMatch(u -> threatens.test(u.getOwner()))
+                && !ProPurchaseValidationUtils.findPurchaseOptionsForTerritory(
+                        proData, player, List.of(o), t, isBid)
+                    .isEmpty();
+          };
+      final Optional<Territory> site =
+          ProPurchaseProfile.borderDefenseSite(
+              finished,
+              candidates,
+              n -> n.isWater() ? seaOnly : !seaOnly && threatens.test(n.getOwner()),
+              threatened,
+              this::borderDefenseWorth);
+      if (site.isPresent() && borderDefenseWorth(site.get()) > bestWorth) {
+        best = o;
+        bestSite = site.get();
+        bestWorth = borderDefenseWorth(site.get());
+      }
+    }
+    if (best == null) {
+      return;
+    }
+    final List<Unit> units = best.createTempUnits();
+    resourceTracker.purchase(best);
+    final Territory site = bestSite;
+    final Optional<ProPlaceTerritory> existing =
+        purchaseTerritories.values().stream()
+            .flatMap(ppt -> ppt.getCanPlaceTerritories().stream())
+            .filter(ppt -> ppt.getTerritory().equals(site))
+            .findFirst();
+    if (existing.isPresent()) {
+      addUnitsToPlace(existing.get(), units);
+    } else {
+      final ProPurchaseTerritory ppt = new ProPurchaseTerritory(site, data, player, 0);
+      borderDefenseTerritories.put(site, ppt);
+      ppt.getCanPlaceTerritories().stream()
+          .filter(p -> p.getTerritory().equals(site))
+          .findFirst()
+          .ifPresent(p -> addUnitsToPlace(p, units));
+    }
+    ProLogger.info("Border defense: " + best.getUnitType().getName() + " in " + site);
+  }
+
+  /** What a border defense in {@code t} protects: a capital, victory city, factory, production. */
+  private double borderDefenseWorth(final Territory t) {
+    final Optional<TerritoryAttachment> ta = TerritoryAttachment.get(t);
+    double worth = ta.map(TerritoryAttachment::getProduction).orElse(0);
+    worth += 5.0 * ta.map(TerritoryAttachment::getVictoryCity).orElse(0);
+    if (ta.flatMap(TerritoryAttachment::getCapital).isPresent()) {
+      worth += 5;
+    }
+    if (ProMatches.territoryHasInfraFactoryAndIsOwnedLand(player).test(t)) {
+      worth += 2;
+    }
+    return worth;
   }
 
   /**
@@ -920,6 +1255,7 @@ class ProPurchaseAi {
     // Determine max enemy attack units and current allied defenders
     territoryManager.populateEnemyAttackOptions(
         new ArrayList<>(), new ArrayList<>(placeTerritories));
+    keepThreats();
     findDefendersInPlaceTerritories(placeNonConstructionTerritories);
 
     // Prioritize land territories that need defended and place additional defenders

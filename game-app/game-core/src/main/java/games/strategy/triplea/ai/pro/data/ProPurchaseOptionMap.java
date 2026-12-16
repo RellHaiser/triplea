@@ -29,7 +29,7 @@ public class ProPurchaseOptionMap {
   @Getter private final List<ProPurchaseOption> seaDefenseOptions;
   @Getter private final List<ProPurchaseOption> seaTransportOptions;
   private final List<ProPurchaseOption> seaCarrierOptions;
-  private final List<ProPurchaseOption> seaSubOptions;
+  @Getter private final List<ProPurchaseOption> seaSubOptions;
   @Getter private final List<ProPurchaseOption> aaOptions;
   @Getter private final List<ProPurchaseOption> factoryOptions;
   private final List<ProPurchaseOption> specialOptions;
