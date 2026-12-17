@@ -140,6 +140,10 @@ public class PlayerAttachment extends DefaultAttachment {
   // scenario's controller plays, or one its national sheet gives them, e.g. CCP); others make
   // them only while Controlled. Never a Major Power (Recruitment)
   @Getter private boolean recruits = false;
+  // national sheets: "start:Player:amount" or "complete:Player:amount", an income increase for the
+  // player each time this one starts (buys) or completes (places) a Capital Ship
+  // (CapitalShipIncome)
+  private @Nullable List<String> capitalShipIncome = null;
   // rule 12.7: what a recruitment roll may give, "type" or "type*count", instead of the
   // game property Recruitment Units (e.g. Vichy's Foreign Legion)
   private @Nullable List<String> recruitmentUnits = null;
@@ -889,6 +893,25 @@ public class PlayerAttachment extends DefaultAttachment {
 
   private void resetPassageUsed() {
     passageUsed = null;
+  }
+
+  private void setCapitalShipIncome(final String value) {
+    if (capitalShipIncome == null) {
+      capitalShipIncome = new ArrayList<>();
+    }
+    capitalShipIncome.add(value.intern());
+  }
+
+  private void setCapitalShipIncome(final List<String> value) {
+    capitalShipIncome = value;
+  }
+
+  public List<String> getCapitalShipIncome() {
+    return getListProperty(capitalShipIncome);
+  }
+
+  private void resetCapitalShipIncome() {
+    capitalShipIncome = null;
   }
 
   private void setRecruits(final Boolean value) {
@@ -2898,6 +2921,13 @@ public class PlayerAttachment extends DefaultAttachment {
           Optional.of(
               MutableProperty.ofMapper(
                   DefaultAttachment::getBool, this::setRecruits, this::isRecruits, () -> false));
+      case "capitalShipIncome" ->
+          Optional.of(
+              MutableProperty.of(
+                  this::setCapitalShipIncome,
+                  this::setCapitalShipIncome,
+                  this::getCapitalShipIncome,
+                  this::resetCapitalShipIncome));
       case "recruitmentUnits" ->
           Optional.of(
               MutableProperty.of(

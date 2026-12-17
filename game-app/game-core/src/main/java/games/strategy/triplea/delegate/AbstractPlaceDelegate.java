@@ -84,6 +84,13 @@ public abstract class AbstractPlaceDelegate extends BaseTripleADelegate
     if (Interdiction.inUse(getData())) {
       Interdiction.interdictPlacements(bridge, bridge.getGamePlayer(), placements);
     }
+    // Capital Ships completed and placed (e.g. Global War 1936: Great Britain's income for
+    // Germany's)
+    CapitalShipIncome.apply(
+        bridge,
+        bridge.getGamePlayer(),
+        placements.stream().flatMap(p -> p.getUnits().stream()).toList(),
+        CapitalShipIncome.COMPLETE);
     // then the Condor Legion goes to Spain (e.g. Global War 1936 rule 15.1)
     if (CivilWar.inUse(getData())) {
       CivilWar.transferCondorLegion(bridge, bridge.getGamePlayer());

@@ -43,6 +43,9 @@ public final class ProWarPlans {
   static final double NOT_OUTMATCHED = .8;
   static final double BADLY_OUTMATCHED = .5;
 
+  /** How many rounds before a planned war's window the AI starts gathering on its targets. */
+  static final int GATHER_ROUNDS = 2;
+
   /** The first round in which a planned player may attack a neutral its plan does not list. */
   public static final int UNPLANNED_FROM = 13;
 
@@ -169,6 +172,23 @@ public final class ProWarPlans {
   }
 
   /**
+   * Whether {@code other}, which an AI plays by a war plan, stays at peace with {@code player} for
+   * the next {@code rounds} rounds by both nations' plans: they are not at war, and no war between
+   * them comes within that by either's plan (whatever the strength). Then {@code player}'s AI
+   * neither defends against it nor values its land as an enemy's (milestone 8 step 6: Germany kept
+   * its army at home against the USSR's). A person, or a nation without a plan, may go to war at
+   * any time.
+   */
+  public static boolean peaceHolds(
+      final GameData data, final GamePlayer player, final GamePlayer other, final int rounds) {
+    return !player.isAtWar(other)
+        && hasPlan(other)
+        && !ProUtils.isHuman(other)
+        && !warSoon(data, other, player, rounds)
+        && !warSoon(data, player, other, rounds);
+  }
+
+  /**
    * The targets (aiWarPlanTargets) of {@code player}'s planned wars that are on (it is at war with
    * a nation the declaration is on) or due by window and conditions, whatever the strength.
    */
@@ -179,19 +199,57 @@ public final class ProWarPlans {
       if (a.getAiWarPlanTargets() == null || a.getAiWarPlan() == null) {
         continue;
       }
-      final boolean on =
-          a.getRelationshipChanges().stream()
-              .anyMatch(
-                  c ->
-                      (c.player1.equals(player) && player.isAtWar(c.player2))
-                          || (c.player2.equals(player) && player.isAtWar(c.player1)));
-      if (on || of(a).flatMap(plan -> neededRatio(data, player, plan)).isPresent()) {
-        for (final String name : a.getAiWarPlanTargets().split(":")) {
-          final Territory t = data.getMap().getTerritoryOrNull(name);
-          if (t != null) {
-            out.add(t);
-          }
-        }
+      if (isOn(player, a) || of(a).flatMap(plan -> neededRatio(data, player, plan)).isPresent()) {
+        out.addAll(targetsOf(data, a));
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The land targets of {@code player}'s planned wars that are not on yet but near, where it
+   * gathers its land units before the war: from {@link #GATHER_ROUNDS} rounds before the plan's
+   * window opens, once its conditions hold (or that many rounds before its orFrom round).
+   */
+  public static Set<Territory> gatherTargets(final GameData data, final GamePlayer player) {
+    final int round = data.getSequence().getRound();
+    final Set<Territory> out = new HashSet<>();
+    for (final PoliticalActionAttachment a :
+        PoliticalActionAttachment.getPoliticalActionAttachments(player)) {
+      if (a.getAiWarPlanTargets() == null || isOn(player, a)) {
+        continue;
+      }
+      final Optional<Plan> plan = of(a);
+      if (plan.isPresent()
+          && round >= plan.get().earliest() - GATHER_ROUNDS
+          && afterHolds(data, player, plan.get(), round + GATHER_ROUNDS)) {
+        targetsOf(data, a).stream()
+            .filter(t -> !t.isWater() && !t.isOwnedBy(player) && !player.isAllied(t.getOwner()))
+            .forEach(out::add);
+      }
+    }
+    return out;
+  }
+
+  /** Whether {@code player} is at war with a nation {@code action} declares war on. */
+  private static boolean isOn(final GamePlayer player, final PoliticalActionAttachment action) {
+    return action.getRelationshipChanges().stream()
+        .anyMatch(
+            c ->
+                (c.player1.equals(player) && player.isAtWar(c.player2))
+                    || (c.player2.equals(player) && player.isAtWar(c.player1)));
+  }
+
+  private static List<Territory> targetsOf(
+      final GameData data, final PoliticalActionAttachment action) {
+    final List<Territory> out = new ArrayList<>();
+    if (action.getAiWarPlanTargets() == null) {
+      return out;
+    }
+    for (final String name : action.getAiWarPlanTargets().split(":")) {
+      final Territory t = data.getMap().getTerritoryOrNull(name);
+      if (t != null) {
+        out.add(t);
       }
     }
     return out;

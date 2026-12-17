@@ -341,21 +341,35 @@ public final class ProTerritoryValueUtils {
     // remove them)
     final GameState data = player.getData();
     final List<Territory> allTerritories = data.getMap().getTerritories();
+    // not the nations the war plans keep at peace with the player while it could gather on them
+    final List<GamePlayer> potentialEnemies = ProUtils.getPotentialEnemyPlayers(player);
+    potentialEnemies.removeIf(
+        e -> ProWarPlans.peaceHolds(player.getData(), player, e, ProWarPlans.GATHER_ROUNDS));
     final Set<Territory> enemyCapitalsAndFactories =
         new HashSet<>(
             CollectionUtils.getMatches(
                 allTerritories,
                 ProMatches.territoryHasInfraFactoryAndIsOwnedByPlayersOrCantBeHeld(
-                    player, ProUtils.getPotentialEnemyPlayers(player), territoriesThatCantBeHeld)));
+                    player, potentialEnemies, territoriesThatCantBeHeld)));
     final int numPotentialEnemyTerritories =
         CollectionUtils.countMatches(
-            allTerritories,
-            Matches.isTerritoryOwnedByAnyOf(ProUtils.getPotentialEnemyPlayers(player)));
+            allTerritories, Matches.isTerritoryOwnedByAnyOf(potentialEnemies));
     if (enemyCapitalsAndFactories.size() * 2 >= numPotentialEnemyTerritories) {
       enemyCapitalsAndFactories.clear();
     }
     enemyCapitalsAndFactories.addAll(ProUtils.getLiveEnemyCapitals(data, player));
+    // the targets of a planned war that is near: land units gather toward them beforehand
+    final Set<Territory> gather = ProWarPlans.gatherTargets(player.getData(), player);
+    enemyCapitalsAndFactories.addAll(gather);
     enemyCapitalsAndFactories.removeAll(territoriesToAttack);
+
+    // a target to gather on is worth the most valuable of them (Belgium as Paris: the way in)
+    final double gatherWorth =
+        gather.stream()
+            .mapToDouble(
+                t -> Math.max(TerritoryAttachment.getProduction(t), ProUtils.capitalValue(t, data)))
+            .max()
+            .orElse(0);
 
     // Find value for each enemy capital and factory
     final Map<Territory, Double> enemyCapitalsAndFactoriesMap = new HashMap<>();
@@ -368,13 +382,15 @@ public final class ProTerritoryValueUtils {
 
       // A liberated capital lost again pays its owner's income to the captor
       final double playerProduction =
-          ProUtils.capitalValue(t, data)
-              + (territoriesThatCantBeHeld.contains(t)
-                  ? 0
-                  : ProUtils.liberationValue(t, player, data));
+          Math.max(
+              gather.contains(t) ? gatherWorth : 0,
+              ProUtils.capitalValue(t, data)
+                  + (territoriesThatCantBeHeld.contains(t)
+                      ? 0
+                      : ProUtils.liberationValue(t, player, data)));
 
-      // Calculate value
-      final int isNeutral = ProUtils.isNeutralLand(t) ? 1 : 0;
+      // Calculate value (a target to gather on as an enemy's)
+      final int isNeutral = ProUtils.isNeutralLand(t) && !gather.contains(t) ? 1 : 0;
       final int landMassSize =
           1
               + data.getMap()

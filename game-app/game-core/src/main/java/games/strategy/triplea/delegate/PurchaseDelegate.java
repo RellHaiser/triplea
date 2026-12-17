@@ -442,6 +442,8 @@ public class PurchaseDelegate extends BaseTripleADelegate
     stageLines.forEach(line -> bridge.getHistoryWriter().addChildToEvent(line));
     // commit changes
     bridge.addChange(changes);
+    // Capital Ships started (e.g. Global War 1936: the USA's income for Japan's)
+    CapitalShipIncome.apply(bridge, player, totalUnits, CapitalShipIncome.START);
     return null;
   }
 

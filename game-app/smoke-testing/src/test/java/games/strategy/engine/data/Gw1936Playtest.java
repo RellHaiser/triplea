@@ -4,6 +4,7 @@ import games.strategy.triplea.Constants;
 import games.strategy.triplea.ai.pro.util.ProPurchaseProfile;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.Objectives;
 import games.strategy.triplea.delegate.VictoryPoints;
 import games.strategy.triplea.util.TuvCostsCalculator;
@@ -56,6 +57,8 @@ final class Gw1936Playtest {
   private final Map<Integer, List<String>> events = new TreeMap<>();
   private final List<String> rows = new ArrayList<>();
   private final List<String> allianceRows = new ArrayList<>();
+  private final List<String> frontRows = new ArrayList<>();
+  private final List<String> armyRows = new ArrayList<>();
   private final long start = System.nanoTime();
 
   Gw1936Playtest(final GameData data) {
@@ -179,6 +182,20 @@ final class Gw1936Playtest {
             points.entrySet().stream()
                 .map(e -> e.getKey() + " " + e.getValue())
                 .collect(Collectors.joining(", "))));
+    final String fronts = fronts(costs);
+    if (!fronts.isEmpty()) {
+      frontRows.add(String.format("| %d | %s | %s |", round, date(round), fronts));
+    }
+    for (final GamePlayer p : nations) {
+      if (!ARMIES.contains(p.getName())) {
+        continue;
+      }
+      final String armies = armies(p, costs);
+      if (!armies.isEmpty()) {
+        armyRows.add(
+            String.format("| %d | %s | %s | %s |", round, date(round), shortName(p), armies));
+      }
+    }
     noteChanges(round);
     log.info(
         "GW1936 round {} ({}): zones/production/VP{}; Alliances {}; {} min",
@@ -190,6 +207,78 @@ final class Gw1936Playtest {
     nanos.clear();
     left.clear();
     bought.clear();
+  }
+
+  /**
+   * For each two listed nations at war that border each other by land: the value of the land units
+   * each has in its own land zones next to the other's.
+   */
+  private String fronts(final TuvCostsCalculator costs) {
+    final List<String> out = new ArrayList<>();
+    for (int i = 0; i < nations.size(); i++) {
+      for (int j = i + 1; j < nations.size(); j++) {
+        final GamePlayer a = nations.get(i);
+        final GamePlayer b = nations.get(j);
+        if (!a.isAtWar(b)) {
+          continue;
+        }
+        final int ab = front(a, b, costs);
+        final int ba = front(b, a, costs);
+        if (ab >= 0 && ba >= 0) {
+          out.add(String.format("%s %d v %s %d", shortName(a), ab, shortName(b), ba));
+        }
+      }
+    }
+    return String.join("; ", out);
+  }
+
+  /** The Major Powers whose armies the report lists. */
+  private static final List<String> ARMIES =
+      List.of("Germany", "Italy", "Japan", "France", "Great_Britain", "USSR");
+
+  /** The value of {@code p}'s land units in each land zone, the largest five, largest first. */
+  private String armies(final GamePlayer p, final TuvCostsCalculator costs) {
+    final Map<String, Integer> by = new LinkedHashMap<>();
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (t.isWater()) {
+        continue;
+      }
+      final List<Unit> units =
+          t.getUnitCollection().getUnits().stream()
+              .filter(u -> u.isOwnedBy(p) && Matches.unitIsLand().test(u))
+              .toList();
+      final int tuv = TuvUtils.getTuv(units, costs.getCostsForTuv(p));
+      if (tuv > 0) {
+        by.put(t.getName(), tuv);
+      }
+    }
+    return by.entrySet().stream()
+        .sorted(
+            Map.Entry.<String, Integer>comparingByValue()
+                .reversed()
+                .thenComparing(Map.Entry.comparingByKey()))
+        .limit(5)
+        .map(e -> e.getKey() + " " + e.getValue())
+        .collect(Collectors.joining(", "));
+  }
+
+  /** {@code p}'s land units in its land zones next to {@code o}'s; -1 if none border them. */
+  private int front(final GamePlayer p, final GamePlayer o, final TuvCostsCalculator costs) {
+    boolean borders = false;
+    final List<Unit> units = new ArrayList<>();
+    for (final Territory t : data.getMap().getTerritories()) {
+      if (t.isWater()
+          || !t.isOwnedBy(p)
+          || data.getMap().getNeighbors(t).stream()
+              .noneMatch(n -> !n.isWater() && n.isOwnedBy(o))) {
+        continue;
+      }
+      borders = true;
+      t.getUnitCollection().getUnits().stream()
+          .filter(u -> u.isOwnedBy(p) && Matches.unitIsLand().test(u))
+          .forEach(units::add);
+    }
+    return borders ? TuvUtils.getTuv(units, costs.getCostsForTuv(p)) : -1;
   }
 
   /** Wars begun and surrenders since the last call, recorded as happening in {@code round}. */
@@ -288,6 +377,28 @@ final class Gw1936Playtest {
 |---|---|---|
 """);
     allianceRows.forEach(r -> out.append(r).append('\n'));
+    out.append(
+"""
+
+## Fronts
+
+For each two nations at war that border each other by land, the value (TUV) of the land units each has in its own land zones next to the other's, at the end of the round.
+
+| Round | Date | Fronts |
+|---|---|---|
+""");
+    frontRows.forEach(r -> out.append(r).append('\n'));
+    out.append(
+"""
+
+## Armies
+
+The value (TUV) of each listed Major Power's land units in its five largest land forces, by land zone, at the end of the round.
+
+| Round | Date | Nation | Largest land forces |
+|---|---|---|---|
+""");
+    armyRows.forEach(r -> out.append(r).append('\n'));
     out.append(
 """
 

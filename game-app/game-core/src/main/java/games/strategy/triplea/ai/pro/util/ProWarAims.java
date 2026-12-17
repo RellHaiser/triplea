@@ -238,7 +238,9 @@ public final class ProWarAims {
 
   /**
    * Whether the AI should storm {@code t} only with good odds: an enemy city that can be surrounded
-   * and is not yet (rule 1.7.7), where victory points are in use.
+   * and is not yet (rule 1.7.7), where victory points are in use. Not a target of the player's war
+   * plan (aiWarPlanTargets, {@link ProWarPlans#targets}): the plan's pace comes first (Warsaw in
+   * the round after the war on Poland opens).
    */
   public static boolean waitsToSurround(final GamePlayer player, final Territory t) {
     return !t.isWater()
@@ -246,6 +248,7 @@ public final class ProWarAims {
         && !t.getOwner().isNull()
         && player.isAtWar(t.getOwner())
         && TerritoryEffectHelper.canBeSurrounded(t)
-        && !TerritoryEffectHelper.isSurrounded(t);
+        && !TerritoryEffectHelper.isSurrounded(t)
+        && !ProWarPlans.targets(t.getData(), player).contains(t);
   }
 }

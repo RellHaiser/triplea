@@ -88,6 +88,7 @@ import games.strategy.triplea.delegate.Blitzkrieg;
 import games.strategy.triplea.delegate.BorderDefenses;
 import games.strategy.triplea.delegate.BuildStages;
 import games.strategy.triplea.delegate.Campaign;
+import games.strategy.triplea.delegate.CapitalShipIncome;
 import games.strategy.triplea.delegate.Capitals;
 import games.strategy.triplea.delegate.ChineseConquests;
 import games.strategy.triplea.delegate.ChineseWarlords;
@@ -2065,6 +2066,95 @@ class Gw1936SmokeTest {
     assertThat(berlin.getUnitCollection().getUnitCount(factory2)).isZero();
     final Unit back = berlin.getMatches(Matches.unitIsOfType(factory3)).get(0);
     assertThat(back.getUnitDamage()).isEqualTo(2);
+  }
+
+  /**
+   * The national sheets' income increases for Capital Ships: each one Japan starts gives the USA
+   * +1, each one Germany completes and places gives Great Britain +1 (rule 5.2: at once, up to Full
+   * Production); other ships give nothing.
+   */
+  @Test
+  void capitalShipsRaiseIncome() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    Assumptions.assumeTrue(
+        germany != null && data.getUnitTypeList().getUnitType("battleship_queue3").isPresent(),
+        "the full map only");
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer britain = data.getPlayerList().getPlayerId("Great_Britain");
+    final GamePlayer usa = data.getPlayerList().getPlayerId("USA");
+    final UnitType battleship = data.getUnitTypeList().getUnitTypeOrThrow("battleship");
+    final UnitType submarine = data.getUnitTypeList().getUnitTypeOrThrow("submarine");
+    assertThat(CapitalShipIncome.isCapitalShip(battleship)).isTrue();
+    assertThat(
+            CapitalShipIncome.isCapitalShip(
+                data.getUnitTypeList().getUnitTypeOrThrow("battleship_queue3")))
+        .isTrue();
+    assertThat(CapitalShipIncome.isCapitalShip(submarine)).isFalse();
+    assertThat(PlayerAttachment.get(germany).getCapitalShipIncome())
+        .containsExactly("complete:Great_Britain:1");
+    assertThat(PlayerAttachment.get(japan).getCapitalShipIncome())
+        .containsExactlyInAnyOrder("start:USA:1", "complete:FEC:1", "complete:USA:1");
+    final int usaBefore = PlayerAttachment.getIncomeShortfall(usa);
+    final int britainBefore = PlayerAttachment.getIncomeShortfall(britain);
+    Assumptions.assumeTrue(usaBefore > 1 && britainBefore > 0, "below Full Production");
+    final Resource pus = data.getResourceList().getResourceOrThrow("PUs");
+
+    // Japan starts a battleship and a submarine: the USA +1
+    final Map<String, ProductionRule> japanRules = new HashMap<>();
+    japan
+        .getProductionFrontier()
+        .getRules()
+        .forEach(r -> japanRules.put(r.getAnyResultKey().getName(), r));
+    japan.getResources().addResource(pus, 100);
+    final PurchaseDelegate purchase = new PurchaseDelegate();
+    purchase.initialize("purchase", "purchase");
+    purchase.setDelegateBridgeAndPlayer(bridge(data, japan, 0));
+    purchase.start();
+    assertThat(
+            purchase.purchase(
+                IntegerMap.of(
+                    Map.of(
+                        japanRules.get("battleship_queue3"), 1,
+                        japanRules.get("submarine"), 1))))
+        .isNull();
+    assertThat(PlayerAttachment.getIncomeShortfall(usa)).isEqualTo(usaBefore - 1);
+    purchase.end();
+
+    // Germany pays the last two stages of its battleship: nothing until it is placed
+    final Map<String, ProductionRule> rules = new HashMap<>();
+    germany
+        .getProductionFrontier()
+        .getRules()
+        .forEach(r -> rules.put(r.getAnyResultKey().getName(), r));
+    germany.getResources().addResource(pus, 100);
+    purchase.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+    purchase.start();
+    assertThat(purchase.purchase(IntegerMap.of(Map.of(rules.get("advance_battleship_queue3"), 1))))
+        .isNull();
+    purchase.end();
+    purchase.start();
+    assertThat(purchase.purchase(IntegerMap.of(Map.of(rules.get("advance_battleship_queue2"), 1))))
+        .isNull();
+    purchase.end();
+    assertThat(PlayerAttachment.getIncomeShortfall(britain)).isEqualTo(britainBefore);
+    final List<Unit> finished = germany.getMatches(Matches.unitIsOfType(battleship));
+    assertThat(finished).hasSize(1);
+
+    // placed on the map: Great Britain +1
+    final PlaceDelegate place = new PlaceDelegate();
+    place.initialize("place", "place");
+    place.setDelegateBridgeAndPlayer(bridge(data, germany, 0));
+    place.start();
+    final Territory sea =
+        data.getMap().getTerritories().stream()
+            .filter(t -> t.isWater() && !place.getPlaceableUnits(finished, t).getUnits().isEmpty())
+            .findFirst()
+            .orElseThrow();
+    assertThat(place.placeUnits(finished, sea)).isEmpty();
+    place.end();
+    assertThat(PlayerAttachment.getIncomeShortfall(britain)).isEqualTo(britainBefore - 1);
+    assertThat(PlayerAttachment.getIncomeShortfall(usa)).isEqualTo(usaBefore - 1);
   }
 
   /**
@@ -7168,6 +7258,78 @@ class Gw1936SmokeTest {
   }
 
   /**
+   * Milestone 8 step 6: a nation an AI plays by a war plan, at peace with the player by both plans
+   * for the coming rounds, is neither a threat to the player's AI nor an enemy whose land it
+   * values; a person may go to war at any time.
+   */
+  @Test
+  void warPlansKeepThePeaceOutOfTheAisThreats() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer ussr = player(germany, "USSR");
+    final GamePlayer france = player(germany, "France");
+    data.getSequence().setRoundAndStep(3, "Combat Move", germany);
+    assertThat(ProWarPlans.peaceHolds(data, germany, ussr, 1)).isTrue();
+    assertThat(ProWarPlans.peaceHolds(data, germany, france, 1)).isTrue();
+    ussr.setWhoAmI("Human:" + PlayerTypes.PLAYER_TYPE_HUMAN_LABEL);
+    assertThat(ProWarPlans.peaceHolds(data, germany, ussr, 1)).as("a person").isFalse();
+    ussr.setWhoAmI("AI:" + PlayerTypes.PRO_AI.getLabel());
+
+    // France goes to war once Germany has declared war on another nation
+    data.getSequence().setRoundAndStep(7, "Combat Move", germany);
+    declare(data, "Germany", "Poland");
+    assertThat(ProWarPlans.peaceHolds(data, germany, france, 1)).isFalse();
+
+    // Barbarossa: after France's surrender, or from round 12
+    assertThat(ProWarPlans.peaceHolds(data, germany, ussr, 1)).isTrue();
+    data.getSequence().setRoundAndStep(10, "Combat Move", germany);
+    assertThat(ProWarPlans.peaceHolds(data, germany, ussr, 1)).isTrue();
+    assertThat(ProWarPlans.peaceHolds(data, germany, ussr, 2)).isFalse();
+    data.getSequence().setRoundAndStep(11, "Combat Move", germany);
+    assertThat(ProWarPlans.peaceHolds(data, germany, ussr, 1)).isFalse();
+  }
+
+  /**
+   * Milestone 8 step 6: the AI gathers its land units on the targets of a planned war from two
+   * rounds before the war's window, once its conditions hold, until the war is on.
+   */
+  @Test
+  void warPlansGatherOnTheirTargetsBeforehand() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer japan = player(germany, "Japan");
+    final Territory warsaw = territory(data, "Warsaw");
+    final Territory paris = territory(data, "Paris");
+
+    // Japan on China: history's round 3, from round 1; by Beiping, next to Japan's Rehe
+    data.getSequence().setRoundAndStep(1, "Combat Move", japan);
+    assertThat(ProWarPlans.gatherTargets(data, japan))
+        .contains(
+            territory(data, "Beiping"), territory(data, "Nanking"), territory(data, "Shantung"));
+
+    // Germany on Poland: history's round 7 and not before, however strong; gathering from round 5
+    data.getSequence().setRoundAndStep(4, "Combat Move", germany);
+    assertThat(ProWarPlans.gatherTargets(data, germany)).isEmpty();
+    data.getSequence().setRoundAndStep(5, "Combat Move", germany);
+    assertThat(ProWarPlans.gatherTargets(data, germany)).containsExactly(warsaw);
+    final PoliticalActionAttachment poland = declaration(data, "Germany", "Poland");
+    data.getSequence().setRoundAndStep(6, "Combat Move", germany);
+    assertThat(ProWarPlans.due(data, germany, poland)).isFalse();
+    data.getSequence().setRoundAndStep(7, "Combat Move", germany);
+    assertThat(ProWarPlans.due(data, germany, poland)).isTrue();
+
+    // the West waits for Warsaw, or round 10: gathering from round 8
+    data.getSequence().setRoundAndStep(7, "Combat Move", germany);
+    assertThat(ProWarPlans.gatherTargets(data, germany)).doesNotContain(paris);
+    data.getSequence().setRoundAndStep(8, "Combat Move", germany);
+    assertThat(ProWarPlans.gatherTargets(data, germany)).contains(paris);
+
+    // once at war, the targets are an enemy's: no more gathering
+    declare(data, "Germany", "Poland");
+    assertThat(ProWarPlans.gatherTargets(data, germany)).doesNotContain(warsaw);
+  }
+
+  /**
    * Milestone 8 step 5: the AI beside people. It makes no weakening attacks for a person or a
    * passive player to follow up; a person's units count as defenders of its zones only when every
    * player at war with it moves before that person's next turn; the Commonwealth's units are moved
@@ -7320,9 +7482,13 @@ class Gw1936SmokeTest {
     // threats: none at peace early; Poland once Germany's war on it is two rounds off; a person
     assertThat(ProPurchaseProfile.threatens(data, germany, poland)).isFalse();
     assertThat(ProPurchaseProfile.threatens(data, germany, france)).isFalse();
-    data.getSequence().setRoundAndStep(3, "Purchase", germany);
+    data.getSequence().setRoundAndStep(4, "Purchase", germany);
     assertThat(ProPurchaseProfile.threatens(data, germany, poland))
-        .as("Germany's war on Poland may come from round 5")
+        .as("Germany's war on Poland comes from round 7")
+        .isFalse();
+    data.getSequence().setRoundAndStep(5, "Purchase", germany);
+    assertThat(ProPurchaseProfile.threatens(data, germany, poland))
+        .as("Germany's war on Poland may come from round 7")
         .isTrue();
     assertThat(ProPurchaseProfile.threatens(data, poland, germany)).isTrue();
     assertThat(ProPurchaseProfile.threatens(data, germany, france)).isFalse();
@@ -7415,7 +7581,8 @@ class Gw1936SmokeTest {
         .isCloseTo(ProWarAims.TARGET, within(1e-9));
 
     // Paris: the zones around it are worth a share of it while it is not surrounded, more as
-    // fewer are left to take; it is stormed only with good odds until then
+    // fewer are left to take; it is stormed only with good odds until then, unless the war plan
+    // targets it (milestone 8 step 6: Germany's, not Italy's)
     final GameData war = GameParser.parse(xml, false).orElseThrow();
     final GamePlayer germany2 = war.getPlayerList().getPlayerId("Germany");
     final Territory paris2 = territory(war, "Paris");
@@ -7424,7 +7591,12 @@ class Gw1936SmokeTest {
     assertThat(ProWarAims.surroundValue(war, germany2, picardy2)).as("not at war").isZero();
     assertThat(ProWarAims.waitsToSurround(germany2, paris2)).isFalse();
     declare(war, "Germany", "France");
-    assertThat(ProWarAims.waitsToSurround(germany2, paris2)).isTrue();
+    assertThat(ProWarPlans.targets(war, germany2)).contains(paris2);
+    assertThat(ProWarAims.waitsToSurround(germany2, paris2)).isFalse();
+    final GamePlayer italy2 = war.getPlayerList().getPlayerId("Italy");
+    declare(war, "Italy", "France");
+    assertThat(ProWarPlans.targets(war, italy2)).doesNotContain(paris2);
+    assertThat(ProWarAims.waitsToSurround(italy2, paris2)).isTrue();
     final List<Territory> around =
         new ArrayList<>(war.getMap().getNeighbors(paris2, Matches.territoryIsLand()));
     assertThat(around).contains(picardy2);
@@ -7438,7 +7610,7 @@ class Gw1936SmokeTest {
       war.performChange(ChangeFactory.changeOwner(t, germany2));
     }
     war.performChange(ChangeFactory.removeUnits(paris2, new ArrayList<>(paris2.getUnits())));
-    assertThat(ProWarAims.waitsToSurround(germany2, paris2)).as("surrounded").isFalse();
+    assertThat(ProWarAims.waitsToSurround(italy2, paris2)).as("surrounded").isFalse();
     assertThat(ProWarAims.surroundValue(war, germany2, picardy2)).as("German now").isZero();
 
     // the Game End Capitals: worth a point to take while leading, to hold while trailing
@@ -7499,6 +7671,52 @@ class Gw1936SmokeTest {
     } finally {
       AiRandom.setSource(null);
     }
+  }
+
+  /**
+   * Milestone 8 step 6: a planned war may open by a landing, where no land unit is next to the
+   * nation: Japan's war on China (once the Hopeh warlord has joined the Dadao Government, Japan's
+   * land zones border none of China's), from Korea by its transports beside China's coast.
+   */
+  @Test
+  void warPlansOpenByLanding() {
+    final GameData data = warByMoveData();
+    final GamePlayer japan = data.getPlayerList().getPlayerId("Japan");
+    final GamePlayer kmt = player(japan, "KMT");
+    for (final Territory t : data.getMap().getTerritories()) {
+      data.performChange(
+          ChangeFactory.removeUnits(
+              t,
+              t.getMatches(
+                  Matches.unitIsOwnedBy(japan)
+                      .and(Matches.unitIsLand())
+                      .and(Matches.unitIsNotInfrastructure()))));
+    }
+    final IDelegateBridge bridge = bridge(data, japan, 0);
+    remote(bridge);
+    final MoveDelegate moves = combatMove(data, bridge, japan);
+    PoliticalActionAttachment.getPoliticalActionAttachments(japan).stream()
+        .filter(a -> !a.getAnnexes().isEmpty())
+        .forEach(
+            a ->
+                data.performChange(
+                    ChangeFactory.attachmentPropertyChange(a, 0, "attemptsLeftThisTurn")));
+    // Korea borders no Chinese land zone, only the sea beside Shantung and Nanking
+    final Territory korea = territory(data, "Korea");
+    create(data, korea, japan, "infantry", 8);
+    data.getSequence().setRoundAndStep(3, "Combat Move", japan);
+    assertThat(ProWarByMove.attack(data, japan, moves)).isTrue();
+    assertThat(japan.isAtWar(kmt)).isTrue();
+    assertThat(
+            data.getMap().getTerritories().stream()
+                .filter(t -> !t.isWater() && t.anyUnitsMatch(Matches.unitIsOwnedBy(japan)))
+                .filter(t -> OriginalOwnerTracker.getOriginalOwner(t).orElse(null) == kmt)
+                .toList())
+        .as("landed in a KMT zone")
+        .isNotEmpty();
+    assertThat(korea.getMatches(Matches.unitIsOwnedBy(japan).and(Matches.unitIsLand())))
+        .as("only the units it needed")
+        .isNotEmpty();
   }
 
   /**

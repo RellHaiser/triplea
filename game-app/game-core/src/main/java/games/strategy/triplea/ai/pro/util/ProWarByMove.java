@@ -17,17 +17,22 @@ import games.strategy.triplea.delegate.Treaties;
 import games.strategy.triplea.delegate.WarByMove;
 import games.strategy.triplea.delegate.remote.IMoveDelegate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import javax.annotation.Nullable;
 
 /**
  * The AI's wars declared by moving in ({@link WarByMove}). Before it plans its combat moves it may
  * attack one nation that way, out of the territories next to it, where it is clearly stronger; the
- * plan then goes on with the war. It never pays for a war, and leaves the units that face an enemy
+ * plan then goes on with the war. A war its plan has due may also open by a landing, from its
+ * transports beside the zone. It never pays for a war, and leaves the units that face an enemy
  * already at war where they are, and makes no war on a nation it may still Annex from.
  */
 public final class ProWarByMove {
@@ -49,7 +54,23 @@ public final class ProWarByMove {
 
   private ProWarByMove() {}
 
-  private record Attack(Territory target, List<Unit> units, double value) {}
+  private record Attack(Territory target, List<Unit> units, double value, List<Landing> landings) {
+    Attack(final Territory target, final List<Unit> units, final double value) {
+      this(target, units, value, List.of());
+    }
+  }
+
+  /**
+   * A land unit landing from {@code transport} in {@code sea}: loaded there from {@code from}
+   * (null: already aboard), the transport first moving in from {@code transportFrom} (null: it is
+   * there).
+   */
+  private record Landing(
+      Unit unit,
+      @Nullable Territory from,
+      Territory sea,
+      Unit transport,
+      @Nullable Territory transportFrom) {}
 
   /**
    * Annexes what it may, then declares at most one war, by the moves that open it; returns whether
@@ -239,7 +260,13 @@ public final class ProWarByMove {
           continue;
         }
         planned.put(action, ProWarPlans.of(action).isPresent());
-        attackOn(data, player, Set.of(e.getValue().target()), e.getKey(), needed)
+        attackOn(
+                data,
+                player,
+                Set.of(e.getValue().target()),
+                e.getKey(),
+                needed,
+                planned.get(action))
             .ifPresent(a -> best.merge(action, a, (x, y) -> y.value() > x.value() ? y : x));
       }
       final Optional<Map.Entry<PoliticalActionAttachment, Attack>> chosen =
@@ -315,7 +342,13 @@ public final class ProWarByMove {
         .sorted(Comparator.comparing(e -> e.getKey().getName()))
         .forEach(
             e ->
-                attackOn(data, player, Set.of(e.getValue().target()), e.getKey(), STRONG_ENOUGH)
+                attackOn(
+                        data,
+                        player,
+                        Set.of(e.getValue().target()),
+                        e.getKey(),
+                        STRONG_ENOUGH,
+                        false)
                     .ifPresent(
                         a ->
                             best.merge(
@@ -354,13 +387,17 @@ public final class ProWarByMove {
     return ready;
   }
 
-  /** The fewest units next to {@code target} that are strong enough to take it, if any are. */
+  /**
+   * The fewest units next to {@code target}, and then (if {@code byLanding}) landing on it, that
+   * are strong enough to take it, if any are.
+   */
   private static Optional<Attack> attackOn(
       final GameData data,
       final GamePlayer player,
       final Set<GamePlayer> enemies,
       final Territory target,
-      final double strongEnough) {
+      final double strongEnough,
+      final boolean byLanding) {
     final List<Unit> ready = ready(data, player, target);
     final List<Unit> defenders =
         target.getMatches(
@@ -375,7 +412,110 @@ public final class ProWarByMove {
         return Optional.of(new Attack(target, going, (production + .5) / (defenders.size() + 1)));
       }
     }
+    if (!byLanding) {
+      return Optional.empty();
+    }
+    final List<Landing> landings = new ArrayList<>();
+    for (final Landing l : landings(data, player, target, ready)) {
+      going.add(l.unit());
+      landings.add(l);
+      if (ProBattleUtils.estimateStrengthDifference(target, going, defenders) >= strongEnough) {
+        final int production = TerritoryAttachment.getProduction(target);
+        return Optional.of(
+            new Attack(target, going, (production + .5) / (defenders.size() + 1), landings));
+      }
+    }
     return Optional.empty();
+  }
+
+  /**
+   * The landings {@code player} may make on {@code target} in this combat move: its land units
+   * aboard its transports in a sea zone beside it, then units loaded there, from its land zones
+   * beside that sea zone that face no enemy, onto its transports there or empty ones a sea zone
+   * away; none of {@code taken}, and none by a sea zone with an enemy's units in it.
+   */
+  private static List<Landing> landings(
+      final GameData data,
+      final GamePlayer player,
+      final Territory target,
+      final Collection<Unit> taken) {
+    final Comparator<Territory> byName = Comparator.comparing(Territory::getName);
+    final Comparator<Unit> strongestFirst =
+        Comparator.comparingInt((Unit u) -> -u.getUnitAttachment().getAttack(player))
+            .thenComparing(u -> u.getType().getName());
+    final Set<Unit> used = new HashSet<>(taken);
+    final List<Landing> out = new ArrayList<>();
+    for (final Territory sea :
+        data.getMap().getNeighbors(target, Matches.territoryIsWater()).stream()
+            .sorted(byName)
+            .toList()) {
+      if (sea.anyUnitsMatch(Matches.enemyUnit(player))) {
+        continue;
+      }
+      // each transport, with where it starts
+      final Map<Unit, Territory> transports = new LinkedHashMap<>();
+      sea.getMatches(Matches.unitIsOwnedBy(player).and(Matches.unitIsSeaTransport()))
+          .forEach(tr -> transports.put(tr, sea));
+      for (final Territory near :
+          data.getMap().getNeighbors(sea, Matches.territoryIsWater()).stream()
+              .sorted(byName)
+              .toList()) {
+        near.getMatches(
+                Matches.unitIsOwnedBy(player)
+                    .and(Matches.unitIsSeaTransport())
+                    .and(tr -> tr.getTransporting().isEmpty())
+                    .and(Matches.unitHasEnoughMovementForRoute(new Route(near, sea))))
+            .forEach(tr -> transports.putIfAbsent(tr, near));
+      }
+      final Map<Unit, Territory> loadable = new LinkedHashMap<>();
+      for (final Territory from :
+          data.getMap().getNeighbors(sea, Matches.territoryIsLand()).stream()
+              .sorted(byName)
+              .toList()) {
+        if (from.equals(target) || !from.isOwnedBy(player) || facesEnemy(data, player, from)) {
+          continue;
+        }
+        from
+            .getMatches(
+                ProMatches.unitCanBeMovedAndIsOwnedLand(player, true)
+                    .and(Matches.unitIsNotInfrastructure())
+                    .and(u -> u.getUnitAttachment().getAttack(player) > 0)
+                    .and(u -> u.getUnitAttachment().getTransportCost() > 0)
+                    .and(Matches.unitHasEnoughMovementForRoute(new Route(from, sea))))
+            .stream()
+            .filter(u -> !used.contains(u))
+            .sorted(strongestFirst)
+            .forEach(u -> loadable.put(u, from));
+      }
+      final List<Unit> order = loadable.keySet().stream().sorted(strongestFirst).toList();
+      final List<Unit> left = new ArrayList<>(order);
+      for (final Map.Entry<Unit, Territory> t : transports.entrySet()) {
+        final Unit transport = t.getKey();
+        final boolean there = t.getValue().equals(sea);
+        int room =
+            transport.getUnitAttachment().getTransportCapacity(player)
+                - transport.getTransporting().stream()
+                    .mapToInt(u -> u.getUnitAttachment().getTransportCost())
+                    .sum();
+        if (there) {
+          for (final Unit u : transport.getTransporting()) {
+            if (u.isOwnedBy(player) && u.getUnitAttachment().getAttack(player) > 0 && used.add(u)) {
+              out.add(new Landing(u, null, sea, transport, null));
+            }
+          }
+        }
+        for (final Iterator<Unit> it = left.iterator(); it.hasNext(); ) {
+          final Unit u = it.next();
+          final int cost = u.getUnitAttachment().getTransportCost();
+          if (cost <= room && used.add(u)) {
+            room -= cost;
+            out.add(new Landing(u, loadable.get(u), sea, transport, there ? null : t.getValue()));
+            it.remove();
+          }
+        }
+      }
+    }
+    return out;
   }
 
   /** Whether land units of a player at war with {@code player} are next to {@code from}. */
@@ -386,9 +526,12 @@ public final class ProWarByMove {
   }
 
   private static boolean perform(final Attack attack, final IMoveDelegate moveDel) {
+    final Set<Unit> landers = new HashSet<>();
+    attack.landings().forEach(l -> landers.add(l.unit()));
     final Map<Territory, List<Unit>> byStart = new LinkedHashMap<>();
     for (final Territory from : attack.target().getData().getMap().getNeighbors(attack.target())) {
-      final List<Unit> here = from.getMatches(attack.units()::contains);
+      final List<Unit> here =
+          from.getMatches(u -> attack.units().contains(u) && !landers.contains(u));
       if (!here.isEmpty()) {
         byStart.put(from, here);
       }
@@ -400,6 +543,49 @@ public final class ProWarByMove {
               new MoveDescription(e.getValue(), new Route(e.getKey(), attack.target())));
       if (error.isPresent()) {
         ProLogger.warn("Could not open the war in " + attack.target() + ": " + error.get());
+      } else {
+        moved = true;
+      }
+    }
+    // the landings, by sea zone: the transports that move in first, then the loading and landing
+    final Map<Territory, List<Landing>> bySea = new LinkedHashMap<>();
+    attack.landings().forEach(l -> bySea.computeIfAbsent(l.sea(), s -> new ArrayList<>()).add(l));
+    for (final Map.Entry<Territory, List<Landing>> e : bySea.entrySet()) {
+      final int mark = moveDel.getMovesMade().size();
+      final Set<Unit> movedIn = new HashSet<>();
+      final List<Unit> landing = new ArrayList<>();
+      Optional<String> error = Optional.empty();
+      for (final Landing l : e.getValue()) {
+        if (l.transportFrom() != null && movedIn.add(l.transport())) {
+          error =
+              moveDel.performMove(
+                  new MoveDescription(
+                      List.of(l.transport()), new Route(l.transportFrom(), l.sea())));
+        }
+        if (error.isEmpty() && l.from() != null) {
+          error =
+              moveDel.performMove(
+                  new MoveDescription(
+                      List.of(l.unit()),
+                      new Route(l.from(), l.sea()),
+                      Map.of(l.unit(), l.transport())));
+        }
+        if (error.isPresent()) {
+          break;
+        }
+        landing.add(l.unit());
+      }
+      if (error.isEmpty()) {
+        error =
+            moveDel.performMove(
+                new MoveDescription(landing, new Route(e.getKey(), attack.target())));
+      }
+      if (error.isPresent()) {
+        ProLogger.warn("Could not land in " + attack.target() + ": " + error.get());
+        // take back this sea zone's moves
+        while (moveDel.getMovesMade().size() > mark) {
+          moveDel.undoMove(moveDel.getMovesMade().size() - 1);
+        }
       } else {
         moved = true;
       }
