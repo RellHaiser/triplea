@@ -734,6 +734,7 @@ public class MoveValidator {
     // property.
     if (!Properties.getAllUnitsCanAttackFromContestedTerritories(data.getProperties())
         && !route.getStart().isWater()
+        && !Blitzkrieg.mayLeaveCaptured(data, player, route.getStart())
         && Matches.isAtWar(route.getStart().getOwner()).test(player)
         && (route.anyMatch(Matches.isTerritoryEnemy(player))
             && !route.allMatchMiddleSteps(Matches.isTerritoryEnemy(player).negate()))) {
@@ -751,6 +752,7 @@ public class MoveValidator {
     // Do not allow unless the territory is blitzable or allowed by property.
     if (!Properties.getAllUnitsCanAttackFromContestedTerritories(data.getProperties())
         && !route.getStart().isWater()
+        && !Blitzkrieg.mayLeaveCaptured(data, player, route.getStart())
         && !Matches.isAtWar(route.getStart().getOwner()).test(player)
         && (route.anyMatch(Matches.isTerritoryEnemy(player))
             && !route.allMatchMiddleSteps(Matches.isTerritoryEnemy(player).negate()))
@@ -814,9 +816,11 @@ public class MoveValidator {
         final Predicate<Territory> foughtOver =
             Matches.territoryWasFoughtOver(AbstractMoveDelegate.getBattleTracker(data));
         final Predicate<Territory> notEndWasFought = territoryIsNotEnd.and(foughtOver);
+        // a land zone captured in Blitzkrieg's first sequence does not hold back the second
         final boolean wasStartFoughtOver =
-            AbstractMoveDelegate.getBattleTracker(data).wasConquered(route.getStart())
-                || AbstractMoveDelegate.getBattleTracker(data).wasBlitzed(route.getStart());
+            (AbstractMoveDelegate.getBattleTracker(data).wasConquered(route.getStart())
+                    || AbstractMoveDelegate.getBattleTracker(data).wasBlitzed(route.getStart()))
+                && !Blitzkrieg.mayLeaveCaptured(data, player, route.getStart());
         nonBlitzingUnits.addAll(
             CollectionUtils.getMatches(
                 units,

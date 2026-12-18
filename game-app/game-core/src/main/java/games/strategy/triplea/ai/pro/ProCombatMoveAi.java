@@ -19,6 +19,7 @@ import games.strategy.triplea.ai.pro.util.ProAbilities;
 import games.strategy.triplea.ai.pro.util.ProAirliftPlanner;
 import games.strategy.triplea.ai.pro.util.ProBattleUtils;
 import games.strategy.triplea.ai.pro.util.ProCaptureChainUtils;
+import games.strategy.triplea.ai.pro.util.ProFall;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProMoveUtils;
 import games.strategy.triplea.ai.pro.util.ProNationalObjectiveUtils;
@@ -834,6 +835,11 @@ public class ProCombatMoveAi {
       if (enemyAttackMax != null) {
         final Set<Unit> enemyAttackingUnits = new HashSet<>(enemyAttackMax.getMaxUnits());
         enemyAttackingUnits.addAll(enemyAttackMax.getMaxAmphibUnits());
+        // taking a capital that makes its nation fall: its units are removed before they can
+        // counter-attack
+        if (ProFall.fallsWith(player, t)) {
+          enemyAttackingUnits.removeIf(Matches.unitIsOwnedBy(t.getOwner()));
+        }
         patd.setMaxEnemyUnits(enemyAttackingUnits);
         patd.setMaxEnemyBombardUnits(enemyAttackMax.getMaxBombardUnits());
       }

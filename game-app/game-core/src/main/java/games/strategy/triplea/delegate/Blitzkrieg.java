@@ -210,6 +210,21 @@ public final class Blitzkrieg {
         .orElse(Set.of());
   }
 
+  /**
+   * Whether {@code player}'s units may move from {@code t} into enemy land zones although it was
+   * conquered this turn: in the second sequence, a land zone captured in the first, with no enemy
+   * units left (rule 15.1: the units' movement is reset, and they may start a move there, only not
+   * pass through it). Otherwise a zone conquered this turn holds its units back (MoveValidator's
+   * "Cannot blitz out of a battle"), and the second sequence could not go on from the first.
+   */
+  public static boolean mayLeaveCaptured(
+      final GameState data, final GamePlayer player, final Territory t) {
+    return !t.isWater()
+        && inSecondSequence(data, player)
+        && captured(data, player).contains(t.getName())
+        && !t.getUnitCollection().anyMatch(Matches.enemyUnit(player));
+  }
+
   private static boolean inSecondSequence(final GameState data, final GamePlayer player) {
     return isSecondSequence(data) && player.equals(stepPlayer(data)) && usedThisTurn(data, player);
   }

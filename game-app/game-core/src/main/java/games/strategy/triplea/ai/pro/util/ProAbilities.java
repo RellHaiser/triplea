@@ -42,13 +42,32 @@ public final class ProAbilities {
    * Whether the AI uses its special ability of {@code kind} now. Blitzkrieg (rule 15.1): when it
    * can attack a land zone of a Major Power it is at war with, with its land units next to the zone
    * clearly stronger than the defenders ({@link #BLITZKRIEG_STRENGTH}), so that the second sequence
-   * has an attack to follow.
+   * has an attack to follow. While a target of its war plans is a capital whose loss makes the
+   * nation fall ({@link ProFall}, Paris), it keeps Blitzkrieg for the turn the two sequences can
+   * take it ({@link ProFall#reachable}), until the last round it may be used in.
    */
   public static boolean useAbility(final GamePlayer nation, final String kind) {
     if (!Blitzkrieg.KIND.equals(kind)) {
       return false;
     }
     final GameData data = nation.getData();
+    final int lastRound =
+        Abilities.of(nation, kind).stream()
+                .mapToInt(a -> a.integer("before"))
+                .findFirst()
+                .orElse(Integer.MAX_VALUE)
+            - 1;
+    final Set<Territory> falls = ProFall.targets(data, nation);
+    if (!falls.isEmpty() && data.getSequence().getRound() < lastRound) {
+      for (final Territory t : falls) {
+        if (ProFall.reachable(data, nation, t)) {
+          ProLogger.info(nation.getName() + " uses Blitzkrieg: " + t + " can be taken");
+          return true;
+        }
+      }
+      ProLogger.info(nation.getName() + " keeps Blitzkrieg for " + falls);
+      return false;
+    }
     final Predicate<Unit> attacker =
         Matches.unitIsOwnedBy(nation)
             .and(Matches.unitIsLand())

@@ -58,6 +58,10 @@ public final class ProMatches {
       return true;
     }
     final Territory start = route.getStart();
+    // Blitzkrieg's second sequence goes on from the land zones captured in the first
+    if (Blitzkrieg.mayLeaveCaptured(player.getData(), player, start)) {
+      return true;
+    }
     final boolean passesThroughEnemyTerritory =
         route.anyMatch(Matches.isTerritoryEnemy(player))
             && !route.allMatchMiddleSteps(Matches.isTerritoryEnemy(player).negate());

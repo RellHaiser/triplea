@@ -7290,6 +7290,61 @@ class Gw1936SmokeTest {
   }
 
   /**
+   * Milestone 8 step 6, tuning round 4: France falls when Paris is taken (rule 4.11), so its units
+   * do not counter-attack Paris; Germany keeps its Blitzkrieg for the turn its two sequences can
+   * take Paris, until round 10; and a planned war by move opens at even strength from its round.
+   */
+  @Test
+  void warPlansKeepBlitzkriegForParis() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = player(germany, "France");
+    final GamePlayer italy = player(germany, "Italy");
+    final Territory paris = territory(data, "Paris");
+    final Territory alsace = territory(data, "Alsace-Lorraine");
+    data.getSequence().setRoundAndStep(7, "Combat Move", germany);
+    assertThat(ProFall.fallsWith(germany, paris)).as("at peace").isFalse();
+    assertThat(ProFall.targets(data, germany)).isEmpty();
+    declareWar(data, germany, france);
+    assertThat(ProFall.fallsWith(germany, paris)).isTrue();
+    assertThat(ProFall.fallsWith(germany, alsace)).isFalse();
+    assertThat(ProFall.fallsWith(italy, paris)).as("Italy at peace with France").isFalse();
+    assertThat(ProFall.targets(data, germany)).containsExactly(paris);
+    assertThat(ProFall.fallingThisTurn(data, germany)).as("no Blitzkrieg this turn").isEmpty();
+
+    // Alsace-Lorraine left empty would pay, but Paris, well held, cannot be reached
+    final List<Unit> inAlsace = alsace.getMatches(Matches.unitIsNotInfrastructure());
+    alsace.getUnitCollection().removeAll(inAlsace);
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    paris.getUnitCollection().addAll(infantry.create(40, france));
+    assertThat(ProFall.reachable(data, germany, paris)).isFalse();
+    assertThat(ProAbilities.useAbility(germany, Blitzkrieg.KIND)).as("kept for Paris").isFalse();
+    data.getSequence().setRoundAndStep(10, "Combat Move", germany);
+    assertThat(ProAbilities.useAbility(germany, Blitzkrieg.KIND)).as("its last round").isTrue();
+    data.getSequence().setRoundAndStep(7, "Combat Move", germany);
+    paris.getUnitCollection().removeAll(paris.getMatches(Matches.unitIsNotInfrastructure()));
+    assertThat(ProFall.reachable(data, germany, paris)).as("through Alsace-Lorraine").isTrue();
+    assertThat(ProAbilities.useAbility(germany, Blitzkrieg.KIND)).isTrue();
+
+    // the war on the Low Countries: from round 8 once Germany has Warsaw, or round 9; at even
+    // strength
+    final GamePlayer belgium = player(germany, "Belgium");
+    final PoliticalActionAttachment west =
+        PoliticalActionAttachment.getPoliticalActionAttachments(germany).stream()
+            .filter(a -> a.getAiWarPlan() != null)
+            .filter(a -> ProWarPlans.enemies(data, germany, a).contains(belgium))
+            .findFirst()
+            .orElseThrow();
+    data.getSequence().setRoundAndStep(8, "Combat Move", germany);
+    assertThat(ProWarPlans.neededEstimate(data, germany, west)).as("Warsaw not taken").isEmpty();
+    data.getSequence().setRoundAndStep(9, "Combat Move", germany);
+    assertThat(ProWarPlans.neededEstimate(data, germany, west)).contains(50.0);
+    data.getSequence().setRoundAndStep(8, "Combat Move", germany);
+    data.performChange(ChangeFactory.changeOwner(territory(data, "Warsaw"), germany));
+    assertThat(ProWarPlans.neededEstimate(data, germany, west)).contains(50.0);
+  }
+
+  /**
    * Milestone 8 step 6: the AI gathers its land units on the targets of a planned war from two
    * rounds before the war's window, once its conditions hold, until the war is on.
    */
@@ -7318,10 +7373,10 @@ class Gw1936SmokeTest {
     data.getSequence().setRoundAndStep(7, "Combat Move", germany);
     assertThat(ProWarPlans.due(data, germany, poland)).isTrue();
 
-    // the West waits for Warsaw, or round 10: gathering from round 8
-    data.getSequence().setRoundAndStep(7, "Combat Move", germany);
+    // the West waits for Warsaw, or round 9: gathering from round 7
+    data.getSequence().setRoundAndStep(6, "Combat Move", germany);
     assertThat(ProWarPlans.gatherTargets(data, germany)).doesNotContain(paris);
-    data.getSequence().setRoundAndStep(8, "Combat Move", germany);
+    data.getSequence().setRoundAndStep(7, "Combat Move", germany);
     assertThat(ProWarPlans.gatherTargets(data, germany)).contains(paris);
 
     // once at war, the targets are an enemy's: no more gathering
@@ -10580,6 +10635,18 @@ class Gw1936SmokeTest {
     assertThat(Matches.unitHasMovementLeft().test(armor.get(0))).isTrue();
     assertThat(Blitzkrieg.closedToLandPassage(germany, target)).isTrue();
     assertThat(Blitzkrieg.closedToLandPassage(germany, from)).isFalse();
+    // but units may go on from it: the zone conquered this turn does not hold them back
+    assertThat(Blitzkrieg.mayLeaveCaptured(data, germany, target)).isTrue();
+    assertThat(Blitzkrieg.mayLeaveCaptured(data, germany, from)).isFalse();
+    assertThat(
+            ProMatches.landUnitCanLeaveContestedTerritory(
+                germany, infantry.get(0), new Route(target, beyond)))
+        .isTrue();
+    if (beyond.getOwner().equals(france)) {
+      assertThat(moves.performMove(new MoveDescription(infantry, new Route(target, beyond))))
+          .as("on from the zone captured")
+          .isEmpty();
+    }
     assertThat(moves.performMove(new MoveDescription(armor, new Route(from, target, beyond))))
         .hasValueSatisfying(e -> assertThat(e).contains("just captured"));
     assertThat(moves.performMove(new MoveDescription(coastal, new Route(coast, sea))))

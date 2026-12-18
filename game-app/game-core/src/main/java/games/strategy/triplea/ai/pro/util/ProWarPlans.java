@@ -43,6 +43,13 @@ public final class ProWarPlans {
   static final double NOT_OUTMATCHED = .8;
   static final double BADLY_OUTMATCHED = .5;
 
+  /**
+   * The estimate a war by combat move needs from its plan's round: as strong as the defenders. A
+   * war that waits for more lets the defender build up behind the border (Germany's war on the Low
+   * Countries waited until rounds 11 to 13, too late for Blitzkrieg against France).
+   */
+  static final double EVEN = 50;
+
   /** How many rounds before a planned war's window the AI starts gathering on its targets. */
   static final int GATHER_ROUNDS = 2;
 
@@ -116,13 +123,14 @@ public final class ProWarPlans {
 
   /**
    * The least estimate (ProBattleUtils.estimateStrengthDifference, 50 even) an attack that opens a
-   * planned war by combat move needs now; empty when the war is not due.
+   * planned war by combat move needs now; empty when the war is not due. Before the plan's round 90
+   * (clearly stronger), from it {@link #EVEN}.
    */
   public static Optional<Double> neededEstimate(
       final GameData data, final GamePlayer player, final PoliticalActionAttachment action) {
     return of(action)
         .flatMap(plan -> neededRatio(data, player, plan))
-        .map(ratio -> ratio >= CLEARLY_STRONGER ? 90.0 : ratio >= NOT_OUTMATCHED ? 80.0 : 70.0);
+        .map(ratio -> ratio >= CLEARLY_STRONGER ? 90.0 : EVEN);
   }
 
   /** Whether {@code action}, a war in the politics step, is due by {@code player}'s plan. */

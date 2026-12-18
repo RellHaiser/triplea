@@ -267,7 +267,9 @@ public abstract class AbstractProAi extends AbstractAi {
         ProPorts.enter(proData, calc, data, player, moveDel);
       }
     } else {
-      if (storedCombatMoveMap == null) {
+      // a Blitzkrieg turn that should end in a nation's fall: plan again, knowing it
+      if (storedCombatMoveMap == null || !ProFall.fallingThisTurn(data, player).isEmpty()) {
+        storedCombatMoveMap = null;
         rememberCanHold(combatMoveAi.doCombatMove(moveDel));
       } else {
         combatMoveAi.doMove(storedCombatMoveMap, moveDel, data, player);

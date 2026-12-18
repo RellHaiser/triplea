@@ -12,6 +12,7 @@ import games.strategy.engine.data.util.BreadthFirstSearch;
 import games.strategy.triplea.ai.pro.ProData;
 import games.strategy.triplea.ai.pro.logging.ProLogger;
 import games.strategy.triplea.ai.pro.util.ProBattleUtils;
+import games.strategy.triplea.ai.pro.util.ProFall;
 import games.strategy.triplea.ai.pro.util.ProMatches;
 import games.strategy.triplea.ai.pro.util.ProOddsCalculator;
 import games.strategy.triplea.ai.pro.util.ProTransportUtils;
@@ -526,9 +527,11 @@ public class ProTerritoryManager {
     final GameState data = proData.getData();
 
     // Get enemy players in order of turn: not those whose war plans keep the peace with the player
-    // through their next turn
+    // through their next turn, nor those it expects to fall this turn
     final List<GamePlayer> enemyPlayers = ProUtils.getEnemyPlayersInTurnOrder(player);
-    enemyPlayers.removeIf(e -> ProWarPlans.peaceHolds(proData.getData(), player, e, 1));
+    final Set<GamePlayer> falling = ProFall.fallingThisTurn(proData.getData(), player);
+    enemyPlayers.removeIf(
+        e -> ProWarPlans.peaceHolds(proData.getData(), player, e, 1) || falling.contains(e));
     final List<Map<Territory, ProTerritory>> enemyAttackMaps = new ArrayList<>();
     final Set<Territory> alliedTerritories = new HashSet<>();
     final List<Territory> enemyTerritories = new ArrayList<>(clearedTerritories);
