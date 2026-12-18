@@ -4,6 +4,8 @@ import games.strategy.triplea.Constants;
 import games.strategy.triplea.ai.pro.util.ProPurchaseProfile;
 import games.strategy.triplea.attachments.PlayerAttachment;
 import games.strategy.triplea.attachments.TerritoryAttachment;
+import games.strategy.triplea.delegate.Abilities;
+import games.strategy.triplea.delegate.Blitzkrieg;
 import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.Objectives;
 import games.strategy.triplea.delegate.VictoryPoints;
@@ -14,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,8 +29,9 @@ import lombok.extern.slf4j.Slf4j;
 
 /**
  * The milestone 8 playtest report of an all-AI game: a row per round and nation (the nations that
- * buy units), the wars begun and the surrenders by round, and history's dates beside the game's.
- * {@link #step} is called around every step the game runs; {@link #report} gives the Markdown.
+ * buy units), the wars begun, the Blitzkriegs and the surrenders by round, and history's dates
+ * beside the game's. {@link #step} is called around every step the game runs; {@link #report} gives
+ * the Markdown.
  */
 @Slf4j
 final class Gw1936Playtest {
@@ -295,6 +299,24 @@ final class Gw1936Playtest {
       final PlayerAttachment pa = PlayerAttachment.get(p);
       if (pa != null && pa.isSurrendered()) {
         note(round, p.getName() + " surrenders");
+      }
+      // a Blitzkrieg (rule 15.1), with the land zones its first sequence took, recorded when its
+      // second sequence starts
+      for (final Abilities.Ability a : Abilities.of(p, Blitzkrieg.KIND)) {
+        Abilities.recorded(p, a.name() + "#captured")
+            .map(v -> v.split("\\|"))
+            .ifPresent(
+                parts ->
+                    note(
+                        Integer.parseInt(parts[0]),
+                        p.getName()
+                            + " uses Blitzkrieg"
+                            + (parts.length > 1
+                                ? " (first sequence: "
+                                    + String.join(
+                                        ", ", Arrays.asList(parts).subList(1, parts.length))
+                                    + ")"
+                                : " (first sequence: no land zone)")));
       }
     }
   }

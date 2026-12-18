@@ -7230,7 +7230,7 @@ class Gw1936SmokeTest {
     assertThat(germany.isAtWar(player(germany, "France"))).isTrue();
     assertThat(ProWarPlans.due(data, britain, britainOnGermany)).isTrue();
 
-    // Germany on the USSR: after France's surrender, or from round 12; history's round is 10
+    // Germany on the USSR: after France's surrender, or from round 14; history's round is 10
     final PoliticalActionAttachment barbarossa = declaration(data, "Germany", "USSR");
     removeUnitsOf(data, ussr);
     // German units at the border, none of the USSR's
@@ -7239,7 +7239,9 @@ class Gw1936SmokeTest {
     assertThat(ProWarPlans.due(data, germany, barbarossa)).as("France fights on").isFalse();
     assertThat(ProWarPlans.wantsWarWith(data, germany, ussr)).isFalse();
     data.getSequence().setRoundAndStep(12, "Combat Move", germany);
-    assertThat(ProWarPlans.due(data, germany, barbarossa)).as("round 12").isTrue();
+    assertThat(ProWarPlans.due(data, germany, barbarossa)).as("France fights on").isFalse();
+    data.getSequence().setRoundAndStep(14, "Combat Move", germany);
+    assertThat(ProWarPlans.due(data, germany, barbarossa)).as("round 14").isTrue();
     data.performChange(
         ChangeFactory.attachmentPropertyChange(
             PlayerAttachment.get(player(germany, "France")), true, "surrendered"));
@@ -7280,12 +7282,12 @@ class Gw1936SmokeTest {
     declare(data, "Germany", "Poland");
     assertThat(ProWarPlans.peaceHolds(data, germany, france, 1)).isFalse();
 
-    // Barbarossa: after France's surrender, or from round 12
+    // Barbarossa: after France's surrender, or from round 14
     assertThat(ProWarPlans.peaceHolds(data, germany, ussr, 1)).isTrue();
-    data.getSequence().setRoundAndStep(10, "Combat Move", germany);
+    data.getSequence().setRoundAndStep(12, "Combat Move", germany);
     assertThat(ProWarPlans.peaceHolds(data, germany, ussr, 1)).isTrue();
     assertThat(ProWarPlans.peaceHolds(data, germany, ussr, 2)).isFalse();
-    data.getSequence().setRoundAndStep(11, "Combat Move", germany);
+    data.getSequence().setRoundAndStep(13, "Combat Move", germany);
     assertThat(ProWarPlans.peaceHolds(data, germany, ussr, 1)).isFalse();
   }
 
@@ -7342,6 +7344,43 @@ class Gw1936SmokeTest {
     data.getSequence().setRoundAndStep(8, "Combat Move", germany);
     data.performChange(ChangeFactory.changeOwner(territory(data, "Warsaw"), germany));
     assertThat(ProWarPlans.neededEstimate(data, germany, west)).contains(50.0);
+  }
+
+  /**
+   * Milestone 8 step 6, tuning round 5: while none of Germany's land zones borders Paris, the enemy
+   * zone beside it that Germany can best attack is the way in, worth Paris, so that its army masses
+   * beside it.
+   */
+  @Test
+  void warPlansMassOnTheWayInToParis() {
+    final GameData data = GameParser.parse(xml, false).orElseThrow();
+    final GamePlayer germany = data.getPlayerList().getPlayerId("Germany");
+    final GamePlayer france = player(germany, "France");
+    final Territory paris = territory(data, "Paris");
+    final Territory alsace = territory(data, "Alsace-Lorraine");
+    final Territory picardy = territory(data, "Picardy");
+    final Territory belgium = territory(data, "Belgium");
+    final UnitType infantry = data.getUnitTypeList().getUnitTypeOrThrow("infantry");
+    data.getSequence().setRoundAndStep(9, "Combat Move", germany);
+    assertThat(ProFall.waysIn(data, germany)).as("at peace").isEmpty();
+    declareWar(data, germany, france);
+    assertThat(ProFall.waysIn(data, germany))
+        .as("only Alsace-Lorraine borders Germany")
+        .containsOnlyKeys(alsace)
+        .containsEntry(alsace, paris);
+
+    // with Belgium taken: Picardy, while France's army holds Alsace-Lorraine
+    belgium.getUnitCollection().removeAll(belgium.getMatches(Matches.unitIsNotInfrastructure()));
+    data.performChange(ChangeFactory.changeOwner(belgium, germany));
+    alsace.getUnitCollection().addAll(infantry.create(30, france));
+    belgium.getUnitCollection().addAll(infantry.create(10, germany));
+    assertThat(ProFall.waysIn(data, germany))
+        .containsOnlyKeys(picardy)
+        .containsEntry(picardy, paris);
+
+    // a zone of Germany's beside Paris: no way in needed
+    data.performChange(ChangeFactory.changeOwner(picardy, germany));
+    assertThat(ProFall.waysIn(data, germany)).isEmpty();
   }
 
   /**

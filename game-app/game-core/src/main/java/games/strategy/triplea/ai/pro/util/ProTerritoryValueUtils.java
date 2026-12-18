@@ -361,6 +361,9 @@ public final class ProTerritoryValueUtils {
     // the targets of a planned war that is near: land units gather toward them beforehand
     final Set<Territory> gather = ProWarPlans.gatherTargets(player.getData(), player);
     enemyCapitalsAndFactories.addAll(gather);
+    // the way in to a capital whose loss makes its nation fall, out of reach: worth that capital
+    final Map<Territory, Territory> waysIn = ProFall.waysIn(player.getData(), player);
+    enemyCapitalsAndFactories.addAll(waysIn.keySet());
     enemyCapitalsAndFactories.removeAll(territoriesToAttack);
 
     // a target to gather on is worth the most valuable of them (Belgium as Paris: the way in)
@@ -383,7 +386,9 @@ public final class ProTerritoryValueUtils {
       // A liberated capital lost again pays its owner's income to the captor
       final double playerProduction =
           Math.max(
-              gather.contains(t) ? gatherWorth : 0,
+              Math.max(
+                  gather.contains(t) ? gatherWorth : 0,
+                  waysIn.containsKey(t) ? ProUtils.capitalValue(waysIn.get(t), data) : 0),
               ProUtils.capitalValue(t, data)
                   + (territoriesThatCantBeHeld.contains(t)
                       ? 0

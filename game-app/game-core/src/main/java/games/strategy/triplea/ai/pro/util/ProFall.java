@@ -17,6 +17,7 @@ import games.strategy.triplea.delegate.Matches;
 import games.strategy.triplea.delegate.NationFall;
 import games.strategy.triplea.delegate.remote.IMoveDelegate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -33,8 +34,9 @@ import lombok.experimental.UtilityClass;
  * <ul>
  *   <li>It surrenders at the end of the Combat Phase in which its enemies take its capital, and its
  *       units on the board are removed: a capital taken so is not counter-attacked by that nation
- *       ({@link #fallsWith}), and a Blitzkrieg ({@link Blitzkrieg}) whose second sequence can take
- *       it is worth keeping for it ({@link #reachable}).
+ *       ({@link #fallsWith}), a Blitzkrieg ({@link Blitzkrieg}) whose second sequence can take it
+ *       is worth keeping for it ({@link #reachable}), and while it is out of reach the way in to it
+ *       is worth as much ({@link #waysIn}).
  *   <li>The surrounded capital of a nation that surrendered this turn: at the start of non-combat
  *       movement, its land units beside it that have no movement left but into it go there, all but
  *       one from each land zone.
@@ -116,6 +118,36 @@ public final class ProFall {
       }
     }
     return false;
+  }
+
+  /**
+   * The way in to each of {@code player}'s {@link #targets} that none of its land zones borders,
+   * mapped to the target: of the enemy land zones beside the target that border one of the
+   * player's, the one its land units next to it can best attack ({@link #strength}; then the one
+   * with the fewest defenders). Valued as the target, so that the player's army masses beside it
+   * and takes it once it can hold it (milestone 8 step 6, tuning round 5: Picardy for Paris, when
+   * France's army holds Alsace-Lorraine).
+   */
+  public static Map<Territory, Territory> waysIn(final GameData data, final GamePlayer player) {
+    final Map<Territory, Territory> out = new HashMap<>();
+    for (final Territory t : targets(data, player)) {
+      final Set<Territory> beside = data.getMap().getNeighbors(t, Matches.territoryIsLand());
+      if (beside.stream().anyMatch(n -> n.isOwnedBy(player))) {
+        continue;
+      }
+      beside.stream()
+          .filter(n -> !n.getOwner().isNull() && player.isAtWar(n.getOwner()))
+          .filter(
+              n ->
+                  data.getMap().getNeighbors(n, Matches.territoryIsLand()).stream()
+                      .anyMatch(m -> m.isOwnedBy(player)))
+          .max(
+              Comparator.<Territory>comparingDouble(n -> strength(data, player, n))
+                  .thenComparing(n -> -defenders(player, n).size())
+                  .thenComparing(Territory::getName, Comparator.reverseOrder()))
+          .ifPresent(n -> out.put(n, t));
+    }
+    return out;
   }
 
   /** The estimate for {@code player}'s land units next to {@code t} attacking it (0: none). */
